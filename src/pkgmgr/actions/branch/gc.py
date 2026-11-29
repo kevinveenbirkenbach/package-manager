@@ -813,24 +813,6 @@ def _local_actions(
     tree: Worktree | None,
     held: Callable[[], dict[str, str]],
 ) -> list[str]:
-    """Settle the actions of an item planned with scope `local`.
-
-    Args:
-        repo: the planned repository; its default and merged-into lines are
-            the refs the branch tip must be an ancestor of.
-        item: the classified item; a merged-clean one whose tip is an
-            ancestor of none of them gets that as its skip.
-        tree: the worktree holding its branch, or None.
-        held: the snapshot's _held_branches of the repository, read on the
-            first call and reused for every later item of that snapshot.
-
-    Returns:
-        `local-branch` for a merged-clean local branch that no worktree,
-        worktree registration, rebase, bisect or symbolic ref holds and whose
-        tip is an ancestor of the default or a merged-into line, else
-        nothing; never a worktree, stack or remote action.
-
-    """
     if item.state != "merged-clean" or not item.local_sha or tree is not None:
         return []
     hold = held().get(item.branch)
