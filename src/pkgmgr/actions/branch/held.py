@@ -21,39 +21,12 @@ def _common_dir(cwd: str) -> str:
 
 
 def _symbolic(repo_root: str, prefix: str, git_dir: str = "") -> dict[str, str]:
-    """List the resolvable refs under a prefix with their symref targets.
-
-    Args:
-        repo_root: main worktree root of the repository.
-        prefix: a ref prefix such as `refs/heads` or `refs/remotes/origin`.
-        git_dir: the git common dir (shared refs plus the main worktree's own)
-            or a `worktrees/<id>` dir whose refs to list, or "" for the refs
-            as repo_root's worktree sees them.
-
-    Returns:
-        Full ref name -> the ref it points to, or "" for a plain ref.
-
-    """
     args = ["for-each-ref", "--format=%(refname)%00%(symref)", prefix]
     out = _git([f"--git-dir={git_dir}", *args] if git_dir else args, repo_root)
     return dict(line.split("\x00", 1) for line in out.splitlines())
 
 
 def _worktree_heads(repo_root: str, git_dirs: list[str]) -> dict[str, str]:
-    """Read the branch every worktree's HEAD names, on any ref backend.
-
-    Args:
-        repo_root: main worktree root of the repository.
-        git_dirs: the git common dir first, then each `worktrees/<id>`.
-
-    Returns:
-        Branch name -> skip reason, from `git --git-dir=<dir> symbolic-ref
-        HEAD` for each of them, whatever its id.
-
-    Raises:
-        GitBaseError: when a HEAD is neither readable nor detached.
-
-    """
     heads: dict[str, str] = {}
     for git_dir in git_dirs:
         try:
@@ -72,16 +45,6 @@ def _worktree_heads(repo_root: str, git_dirs: list[str]) -> dict[str, str]:
 
 
 def _git_dirs(repo_root: str) -> list[str]:
-    """List the git dirs of every worktree of the repository.
-
-    Args:
-        repo_root: main worktree root of the repository.
-
-    Returns:
-        The git common dir, then each entry of `<common>/worktrees/`, whatever
-        its id and whether `git worktree list` shows it.
-
-    """
     common = _common_dir(repo_root)
     base = os.path.join(common, "worktrees")
     entries = sorted(os.listdir(base)) if os.path.isdir(base) else []
@@ -89,26 +52,6 @@ def _git_dirs(repo_root: str) -> list[str]:
 
 
 def _held_branches(repo_root: str) -> dict[str, str]:
-    """Find the local branches that something besides a listed worktree holds.
-
-    Args:
-        repo_root: main worktree root of the repository.
-
-    Returns:
-        Branch name -> skip reason: a symbolic branch, the branch any symbolic
-        ref under `refs/` (also a tag or remote-tracking one) or under the
-        main worktree's or any registration's `refs/worktree/` names, the HEAD
-        of the main repository and of every `worktrees/<id>` registration,
-        also one `git worktree list` omits, each rebase-merge and rebase-apply
-        head-name, an interactive rebase's update-refs and BISECT_START; all
-        read through the git common dir, whichever worktree repo_root is.
-
-    Raises:
-        GitBaseError: when git cannot read a registration, symref or HEAD.
-        OSError: when a state file exists but cannot be read.
-        ValueError: when a state file is not UTF-8.
-
-    """
     git_dirs = _git_dirs(repo_root)
     held: dict[str, str] = {}
     _symref_holds(repo_root, git_dirs, held)
