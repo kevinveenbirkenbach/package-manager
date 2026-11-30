@@ -18,6 +18,11 @@ def add_gc_subparser(subparsers: argparse._SubParsersAction) -> None:
     add_apply_options(gc)
     add_scan_options(gc)
     add_min_age_option(gc)
+    _add_report_options(gc)
+    _add_risk_options(gc)
+
+
+def _add_report_options(gc: argparse.ArgumentParser) -> None:
     gc.add_argument(
         "--report",
         action="store_true",
@@ -46,6 +51,9 @@ def add_gc_subparser(subparsers: argparse._SubParsersAction) -> None:
         action="store_true",
         help="With --report: also read `docker system df`",
     )
+
+
+def _add_risk_options(gc: argparse.ArgumentParser) -> None:
     gc.add_argument(
         "--risk",
         choices=LEVELS,
@@ -53,7 +61,8 @@ def add_gc_subparser(subparsers: argparse._SubParsersAction) -> None:
             "Plan branches, worktrees, docker volumes, unused images, idle build "
             "cache, stopped containers and /tmp entries with a risk class each "
             "and print the items up to RISK; --apply removes exactly the low "
-            "items of that plan and needs --risk low"
+            "items of that plan and needs --risk low; with --branch only the "
+            "matching git items are planned"
         ),
     )
     gc.add_argument(

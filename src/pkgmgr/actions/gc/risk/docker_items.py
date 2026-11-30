@@ -29,7 +29,7 @@ def parse_time(text: object) -> float | None:
     if not match:
         return None
     clock, fraction, zone = match.groups()
-    micro = (fraction or "0")[:6].ljust(6, "0")
+    micro = (fraction or "")[:6].ljust(6, "0")
     return datetime.strptime(
         f"{clock}.{micro} {zone}", "%Y-%m-%d %H:%M:%S.%f %z"
     ).timestamp()

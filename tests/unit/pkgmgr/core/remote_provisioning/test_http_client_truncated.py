@@ -3,6 +3,8 @@ from __future__ import annotations
 import http.client
 import io
 import unittest
+import urllib.error
+from typing import NoReturn
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc_forge
@@ -30,7 +32,32 @@ def truncated_response(*_args, **_kwargs) -> http.client.HTTPResponse:
     return response
 
 
+class TruncatedBody(io.BytesIO):
+    def read(self, *_args) -> bytes:
+        raise http.client.IncompleteRead(b'{"message": "Bad', 64)
+
+
+def truncated_error(*_args, **_kwargs) -> NoReturn:
+    raise urllib.error.HTTPError(
+        "https://example.org/x",
+        502,
+        "Bad Gateway",
+        http.client.HTTPMessage(),
+        TruncatedBody(),
+    )
+
+
 class TestTruncatedResponse(unittest.TestCase):
+    def test_truncated_error_body_keeps_status_and_partial_body(self) -> None:
+        with (
+            patch("urllib.request.urlopen", side_effect=truncated_error),
+            self.assertRaises(HttpError) as caught,
+        ):
+            HttpClient(timeout_s=1).request_json("GET", "https://example.org/x")
+
+        self.assertEqual(caught.exception.status, 502)
+        self.assertEqual(caught.exception.body, '{"message": "Bad')
+
     def test_incomplete_read_becomes_http_error(self) -> None:
         with (
             patch("urllib.request.urlopen", side_effect=truncated_response),

@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 
 from pkgmgr.actions.branch.gc import (
     REFUSAL,
@@ -18,8 +19,44 @@ from .git_items import delete_worktree, git_items
 from .levels import LEVELS, LOW, rank
 from .tmp_items import delete_tmp, read_owners, tmp_items
 
-TMP_ROOT = "/tmp"
 DOCKER_KINDS = ("image", "build-cache", "container")
+NO_HOST_NS = "process and lock checks unavailable: not in the host PID namespace"
+INCLUDE_ONLY_GIT = (
+    "--branch selects git items only; docker and scratch items stay out of the plan"
+)
+
+
+@dataclass(frozen=True)
+class RiskRequest:
+    """
+    Args:
+        level: print the git, docker and scratch items up to this risk;
+            apply needs `low`.
+        apply: delete exactly the low items of the same plan, each
+            re-checked right before.
+        as_json: print the plan as JSON instead of text lines.
+        owners_file: optional JSON object of scratch path -> task status.
+        include: only git items whose branch or worktree path matches; when
+            set, docker and scratch items are neither planned nor deleted.
+        exclude: drop git items whose branch or worktree path matches.
+        merged_into: integration lines (refs) that also count as merged.
+        sizes: measure each worktree's disk usage into the plan.
+        min_age: skip git items younger than this many hours.
+        hooks: pinned hooks by managed repository root realpath.
+        tmp_root: the scratch directory whose direct children are listed.
+    """
+
+    level: str
+    apply: bool
+    as_json: bool
+    owners_file: str | None
+    include: list[str]
+    exclude: list[str]
+    merged_into: list[str]
+    sizes: bool
+    min_age: float | None
+    hooks: dict[str, dict[str, list[str]]]
+    tmp_root: str
 
 
 def _totals(entries: list[dict]) -> dict:
@@ -27,7 +64,9 @@ def _totals(entries: list[dict]) -> dict:
         level: {
             "count": sum(e["risk"] == level for e in entries),
             "size_bytes": sum(
-                e["size_bytes"] or 0 for e in entries if e["risk"] == level
+                e["size_bytes"]
+                for e in entries
+                if e["risk"] == level and e["size_bytes"] is not None
             ),
         }
         for level in LEVELS
@@ -70,93 +109,100 @@ def _delete(
     return f"skipped: {entry['kind']} is never deleted as low"
 
 
-def risk_cleanup(
-    repo_roots: list[str],
-    *,
-    level: str,
-    apply: bool,
-    as_json: bool,
-    owners_file: str | None,
-    include: list[str],
-    exclude: list[str],
-    merged_into: list[str],
-    sizes: bool,
-    min_age: float | None,
-    hooks: dict[str, dict[str, list[str]]],
-    tmp_root: str = TMP_ROOT,
+def _refusal(request: RiskRequest, host_ns: bool) -> str | None:
+    if request.apply and request.level != LOW:
+        return "Refusing: --apply removes only low items; use --risk low"
+    if request.apply and not host_ns:
+        return REFUSAL
+    return None
+
+
+def _git_options(request: RiskRequest) -> dict:
+    return {
+        "merged_into": request.merged_into,
+        "sizes": request.sizes,
+        "min_age": request.min_age,
+        "activity": False,
+        "hooks": request.hooks,
+    }
+
+
+def _host_items(
+    request: RiskRequest, owners: dict[str, str], now: float, host_ns: bool
+) -> tuple[list[dict], list[str]]:
+    notes = [] if host_ns else [NO_HOST_NS]
+    if request.include:
+        return [], [*notes, INCLUDE_ONLY_GIT]
+    docker, docker_warnings = docker_items(now)
+    cwds = _process_cwds() if host_ns else {}
+    scratch = tmp_items(request.tmp_root, owners, now, cwds)
+    return [*docker, *scratch], [*notes, *docker_warnings]
+
+
+def _apply(entries: list[dict], git: list, owners: dict[str, str], now: float) -> None:
+    git_by_name = {(e["repo"], e["name"]): (repo, it) for repo, it, e in git}
+    for entry in entries:
+        if entry["risk"] == LOW:
+            entry["result"] = _delete(entry, git_by_name, owners, now)
+            print(
+                f"[gc] {entry['kind']} {entry['name']}: {entry['result']}",
+                file=sys.stderr,
+            )
+
+
+def _report(
+    request: RiskRequest,
+    host_ns: bool,
+    now: float,
+    entries: list[dict],
+    warnings: list[str],
 ) -> int:
+    plan = {
+        "host_pid_namespace": host_ns,
+        "risk": request.level,
+        "generated_at": now,
+        "totals": _totals(entries),
+        "items": [e for e in entries if rank(e["risk"]) <= rank(request.level)],
+        "warnings": warnings,
+    }
+    print(json.dumps(plan, indent=2) if request.as_json else _render(plan))
+    failed = any((e["result"] or "").startswith("failed") for e in entries)
+    return 1 if failed else 0
+
+
+def risk_cleanup(repo_roots: list[str], request: RiskRequest) -> int:
     """
     Args:
         repo_roots: main worktree roots of the repositories to scan.
-        level: print the git, docker and scratch items up to this risk;
-            apply needs `low`.
-        apply: delete exactly the low items of the same plan, each
-            re-checked right before.
-        as_json: print the plan as JSON instead of text lines.
-        owners_file: optional JSON object of scratch path -> task status.
-        include: only git items whose branch or worktree path matches.
-        exclude: drop git items whose branch or worktree path matches.
-        merged_into: integration lines (refs) that also count as merged.
-        sizes: measure each worktree's disk usage into the plan.
-        min_age: skip git items younger than this many hours.
-        hooks: pinned hooks by managed repository root realpath.
-        tmp_root: the scratch directory whose direct children are listed.
+        request: what to plan, print and apply.
 
     Returns:
         2 when refused, 1 when an applied item failed, else 0.
+
+    Raises:
+        ValueError: for a level outside LEVELS.
     """
-    if level not in LEVELS:
-        raise ValueError(f"unknown risk {level!r}")
-    if apply and level != LOW:
-        print(
-            "Refusing: --apply removes only low items; use --risk low", file=sys.stderr
-        )
-        return 2
+    if request.level not in LEVELS:
+        raise ValueError(f"unknown risk {request.level!r}")
     host_ns = host_pid_namespace()
-    if apply and not host_ns:
-        print(REFUSAL, file=sys.stderr)
+    refusal = _refusal(request, host_ns)
+    if refusal:
+        print(refusal, file=sys.stderr)
         return 2
     try:
-        owners = read_owners(owners_file)
+        owners = read_owners(request.owners_file)
     except (OSError, ValueError) as exc:
         print(f"Refusing: owner file: {_describe(exc)}", file=sys.stderr)
         return 2
     now = time.time()
-    options = {
-        "merged_into": merged_into,
-        "sizes": sizes,
-        "min_age": min_age,
-        "activity": False,
-        "hooks": hooks,
-    }
-    planned = git_items(repo_roots, include, exclude, options)
+    planned = git_items(
+        repo_roots, request.include, request.exclude, _git_options(request)
+    )
     if planned is None:
         return 2
-    git, warnings, _ = planned
-    docker, docker_warnings = docker_items(now)
-    scratch = tmp_items(tmp_root, owners, now, _process_cwds() if host_ns else {})
-    entries = [*(entry for _, _, entry in git), *docker, *scratch]
-    if not host_ns:
-        warnings.append(
-            "process and lock checks unavailable: not in the host PID namespace"
-        )
-    git_by_name = {(e["repo"], e["name"]): (repo, it) for repo, it, e in git}
-    if apply:
-        for entry in entries:
-            if entry["risk"] == LOW:
-                entry["result"] = _delete(entry, git_by_name, owners, now)
-                print(
-                    f"[gc] {entry['kind']} {entry['name']}: {entry['result']}",
-                    file=sys.stderr,
-                )
-    plan = {
-        "host_pid_namespace": host_ns,
-        "risk": level,
-        "generated_at": now,
-        "totals": _totals(entries),
-        "items": [e for e in entries if rank(e["risk"]) <= rank(level)],
-        "warnings": [*warnings, *docker_warnings],
-    }
-    print(json.dumps(plan, indent=2) if as_json else _render(plan))
-    failed = any((e["result"] or "").startswith("failed") for e in entries)
-    return 1 if failed else 0
+    git, git_warnings, _ = planned
+    host, host_warnings = _host_items(request, owners, now, host_ns)
+    entries = [*(entry for _, _, entry in git), *host]
+    if request.apply:
+        _apply(entries, git, owners, now)
+    return _report(request, host_ns, now, entries, [*git_warnings, *host_warnings])

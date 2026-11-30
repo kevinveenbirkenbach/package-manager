@@ -57,6 +57,10 @@ def classify(repo: Repo, it: Item) -> tuple[str, str]:
         untracked change, whose head is on a remote, without compose stack
         and with nothing but the forge's absence holding it.
     """
+    return _state_verdict(it) or _tree_verdict(repo, it)
+
+
+def _state_verdict(it: Item) -> tuple[str, str] | None:
     if it.state == "protected":
         return HIGH, it.reason
     if it.state == "stale":
@@ -71,6 +75,10 @@ def classify(repo: Repo, it: Item) -> tuple[str, str]:
         if it.unpushed:
             return HIGH, f"{it.reason}; {it.unpushed} commits on no remote"
         return MEDIUM, it.reason
+    return None
+
+
+def _tree_verdict(repo: Repo, it: Item) -> tuple[str, str]:
     if it.merged_by not in LOCAL_PROOF or it.merged_into != repo.default:
         return MEDIUM, f"merged by {it.merged_by}, not locally into {repo.default}"
     if it.worktree_state != "clean" or any((it.staged, it.unstaged, it.untracked)):
@@ -151,6 +159,9 @@ def delete_worktree(repo: Repo, it: Item) -> str:
 
     Returns:
         The result execute settles, or skipped when it changed since the plan.
+
+    Raises:
+        RuntimeError: when execute settles no result.
     """
     tree_repo = replace(repo, scope="worktree")
     fresh = _rebuild(tree_repo, it)
@@ -158,4 +169,6 @@ def delete_worktree(repo: Repo, it: Item) -> str:
     if risk != LOW or fresh.head != it.head or fresh.worktree != it.worktree:
         return f"skipped: changed since plan ({reason})"
     execute(tree_repo, fresh)
-    return fresh.result or "skipped: nothing executed"
+    if fresh.result is None:
+        raise RuntimeError(f"execute settled no result for {it.worktree}")
+    return fresh.result

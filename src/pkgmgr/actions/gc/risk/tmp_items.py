@@ -6,7 +6,7 @@ import stat
 
 from pkgmgr.actions.branch.gc import _busy
 from pkgmgr.actions.branch.nofollow import canonical, remove_tree
-from pkgmgr.actions.gc.report.walk import walk
+from pkgmgr.actions.gc.report.walk import TreeStats, walk
 
 from .levels import HIGH, LOW, MEDIUM, TMP_AGE_S, item
 
@@ -36,28 +36,43 @@ def read_owners(path: str | None) -> dict[str, str]:
     return {os.path.abspath(k): v.lower() for k, v in data.items()}
 
 
+def _measure(path: str, st: os.stat_result) -> tuple[TreeStats | None, int, float]:
+    if not stat.S_ISDIR(st.st_mode):
+        return None, st.st_blocks * 512, st.st_mtime
+    stats = walk(path)
+    return stats, stats.size_bytes, max(stats.newest_mtime, st.st_mtime)
+
+
+def _held(
+    path: str, stats: TreeStats | None, status: str | None, cwds: dict
+) -> tuple[str, str] | None:
+    if stats is not None and os.path.lexists(os.path.join(path, ".git")):
+        return HIGH, "holds a git checkout: remove it as a worktree"
+    if status is not None and status not in ENDED:
+        return HIGH, f"owner task is {status}"
+    if stats is not None and (stats.foreign_entries or stats.unreadable):
+        return MEDIUM, "holds foreign or unreadable entries"
+    busy = _busy(cwds, path) if stats is not None else None
+    if busy:
+        return MEDIUM, busy
+    return None
+
+
+def _settled(status: str | None, age: float) -> tuple[str, str]:
+    if age <= TMP_AGE_S:
+        return MEDIUM, "changed within 24 h"
+    if status is None:
+        return MEDIUM, "no owner task known"
+    return LOW, f"owner task {status}, unchanged for 24 h"
+
+
 def _verdict(
     path: str, st: os.stat_result, owners: dict[str, str], now: float, cwds: dict
 ) -> tuple[str, str, int, float]:
-    is_dir = stat.S_ISDIR(st.st_mode)
-    stats = walk(path) if is_dir else None
-    size = stats.size_bytes if stats else st.st_blocks * 512
-    newest = max(stats.newest_mtime, st.st_mtime) if stats else st.st_mtime
+    stats, size, newest = _measure(path, st)
     status = owners.get(path)
-    if is_dir and os.path.lexists(os.path.join(path, ".git")):
-        return HIGH, "holds a git checkout: remove it as a worktree", size, newest
-    if status is not None and status not in ENDED:
-        return HIGH, f"owner task is {status}", size, newest
-    if stats and (stats.foreign_entries or stats.unreadable):
-        return MEDIUM, "holds foreign or unreadable entries", size, newest
-    busy = _busy(cwds, path) if is_dir else None
-    if busy:
-        return MEDIUM, busy, size, newest
-    if now - newest <= TMP_AGE_S:
-        return MEDIUM, "changed within 24 h", size, newest
-    if status is None:
-        return MEDIUM, "no owner task known", size, newest
-    return LOW, f"owner task {status}, unchanged for 24 h", size, newest
+    risk, reason = _held(path, stats, status, cwds) or _settled(status, now - newest)
+    return risk, reason, size, newest
 
 
 def tmp_items(
