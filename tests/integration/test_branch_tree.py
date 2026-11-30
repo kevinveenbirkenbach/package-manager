@@ -110,7 +110,7 @@ class TestBranchTree(unittest.TestCase):
             patch.object(gc, "_process_cwds", return_value={}),
             patch.object(
                 tree,
-                "secret_service_token",
+                "_forge_access",
                 return_value=(None, "Secret Service locked"),
             ),
         ]
@@ -389,7 +389,7 @@ class TestBranchTree(unittest.TestCase):
             open_heads={},
         )
         with (
-            patch.object(tree, "secret_service_token", return_value=("t0ken", None)),
+            patch.object(tree, "_forge_access", return_value=("t0ken", None)),
             patch.object(tree, "facts_with_token", return_value=facts) as live,
         ):
             first = self._by_branch(self._entry())
@@ -408,7 +408,7 @@ class TestBranchTree(unittest.TestCase):
             (False, "Secret Service locked"),
         )
         self.assertEqual(data["repos"][0]["forge"], "cached")
-        with patch.object(tree, "secret_service_token", return_value=("t0ken", None)):
+        with patch.object(tree, "_forge_access", return_value=("t0ken", None)):
             self.assertTrue(json.loads(self._tree())["delete_ready"])
 
     def test_an_unwritable_cache_keeps_the_scan_and_names_it(self) -> None:
@@ -417,7 +417,7 @@ class TestBranchTree(unittest.TestCase):
         self._write(self.root, "cache-is-a-file", "")
         with (
             patch.dict(os.environ, {"XDG_CACHE_HOME": blocker}),
-            patch.object(tree, "secret_service_token", return_value=("t0ken", None)),
+            patch.object(tree, "_forge_access", return_value=("t0ken", None)),
             patch.object(tree, "facts_with_token", return_value=ForgeFacts()),
         ):
             entry = self._entry()

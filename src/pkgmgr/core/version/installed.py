@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
@@ -127,7 +128,7 @@ def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | No
     # Preferred: JSON output
     rc, out, _ = _run_nix(["nix", "profile", "list", "--json"])
     if rc == 0 and out.strip():
-        try:
+        with contextlib.suppress(json.JSONDecodeError, AttributeError):
             data = json.loads(out)
             elements = data.get("elements") or data.get("items") or {}
             if isinstance(elements, dict):
@@ -145,8 +146,6 @@ def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | No
                             guess = _extract_version_from_store_path(sp)
                             if guess:
                                 return InstalledVersion(name=name, version=guess)
-        except (json.JSONDecodeError, AttributeError):
-            pass
 
     # Fallback: text mode
     rc, out, _ = _run_nix(["nix", "profile", "list"])

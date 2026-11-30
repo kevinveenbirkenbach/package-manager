@@ -4,7 +4,6 @@ import unittest
 from unittest.mock import patch
 
 import pkgmgr.actions.install as install_module
-from pkgmgr.actions.install import install_repos
 from pkgmgr.actions.install.installers.base import BaseInstaller
 
 
@@ -141,7 +140,7 @@ class TestInstallReposIntegration(unittest.TestCase):
                 old_installers = install_module.INSTALLERS
                 install_module.INSTALLERS = [DummyInstaller()]
                 try:
-                    install_repos(
+                    install_module.install_repos(
                         selected_repos=selected_repos,
                         repositories_base_dir=tmp_base,
                         bin_dir=tmp_bin,

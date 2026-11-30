@@ -149,7 +149,7 @@ class TestGitRun(unittest.TestCase):
                 self.assertEqual(self._kept(env), ["GIT_CEILING_DIRECTORIES"])
                 self.assertIsNone(env.get("GIT_CONFIG_NOSYSTEM"))
                 self.assertEqual(env.get("HOME"), home)
-                self.assertFalse("XDG_CONFIG_HOME" in env)
+                self.assertNotIn("XDG_CONFIG_HOME", env)
 
     def test_failure_raises_giterror_with_details(self) -> None:
         # Build a CalledProcessError with stdout/stderr populated

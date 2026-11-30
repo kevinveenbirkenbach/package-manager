@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 from pathlib import Path
 from unittest.mock import patch
 
@@ -339,10 +339,8 @@ class TestPushMirrorLeases(unittest.TestCase):
         hooks_fire = marker.exists()
         marker.unlink(missing_ok=True)
 
-        try:
+        with suppress(PushRefusedError):
             self._push()
-        except PushRefusedError:
-            pass
 
         self.assertFalse(marker.exists(), f"config hooks fire on commit: {hooks_fire}")
 

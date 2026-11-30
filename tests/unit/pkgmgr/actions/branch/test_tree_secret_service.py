@@ -31,7 +31,7 @@ def item(locked: bool, secret: bytes = b"t0ken") -> MagicMock:
 class TestSecretServiceToken(unittest.TestCase):
     def _token(self, module: types.ModuleType) -> tuple[str | None, str | None]:
         with patch.dict(sys.modules, {"secretstorage": module}):
-            return tree.secret_service_token()
+            return tree._forge_access()
 
     def test_a_locked_item_is_never_unlocked(self) -> None:
         locked = item(True)

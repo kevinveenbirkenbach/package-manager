@@ -331,7 +331,7 @@ class TestWorktreeUp(WorktreeFixture, unittest.TestCase):
         script = os.path.join(self.repo, name)
         with open(script, "w") as fh:
             fh.write(f"#!/bin/sh\ntouch {marker}\n")
-        os.chmod(script, 0o755)
+        os.chmod(script, 0o700)
         git(self.repo, "add", name)
         git(self.repo, "commit", "-m", name)
         git(self.repo, "push", "origin", "main")
@@ -370,7 +370,7 @@ class TestWorktreeUp(WorktreeFixture, unittest.TestCase):
         fake = os.path.join(planted, "true")
         with open(fake, "w") as fh:
             fh.write(f"#!/bin/sh\ntouch {marker}\n")
-        os.chmod(fake, 0o755)
+        os.chmod(fake, 0o700)
         if os.getuid() == 0:
             os.chown(planted, 65534, 65534)
             os.chown(fake, 65534, 65534)

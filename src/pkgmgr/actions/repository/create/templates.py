@@ -7,8 +7,13 @@ from typing import Any
 from pkgmgr.core.git.queries import get_repo_root
 
 try:
-    from jinja2 import Environment, FileSystemLoader, StrictUndefined
-except ImportError as exc: # pragma: no cover
+    from jinja2 import (
+        Environment,
+        FileSystemLoader,
+        StrictUndefined,
+        select_autoescape,
+    )
+except ImportError as exc:  # pragma: no cover
     Environment = None  # type: ignore
     FileSystemLoader = None  # type: ignore
     StrictUndefined = None  # type: ignore
@@ -41,7 +46,11 @@ class TemplateRenderer:
         env = Environment(
             loader=FileSystemLoader(self.templates_dir),
             undefined=StrictUndefined,
-            autoescape=False,
+            autoescape=select_autoescape(
+                enabled_extensions=("html", "htm", "xml"),
+                default_for_string=False,
+                default=False,
+            ),
             keep_trailing_newline=True,
         )
 

@@ -129,7 +129,7 @@ class TestIntegrationMirrorProbeDetailAndProvision(unittest.TestCase):
             ]
 
             def probe_side_effect(url: str, cwd: str = "."):
-                if "github.com" in url:
+                if url == "git@github.com:alice/repo.git":
                     # show "empty repo reachable" note; setup_cmd prints [OK] and does not print reason for ok
                     return (
                         True,
@@ -180,7 +180,7 @@ class TestIntegrationMirrorProbeDetailAndProvision(unittest.TestCase):
             ]
 
             def probe_side_effect(url: str, cwd: str = "."):
-                if "github.com" in url:
+                if url == "git@github.com:alice/repo.git":
                     return True, ""
                 return False, "(exit 128) fatal: Could not read from remote repository."
 

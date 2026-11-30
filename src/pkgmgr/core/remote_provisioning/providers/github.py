@@ -1,6 +1,7 @@
 # src/pkgmgr/core/remote_provisioning/providers/github.py
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from ..http.client import HttpClient
@@ -103,7 +104,7 @@ class GitHubProvider(RemoteProvider):
         user_url = f"{api}/user/repos"
 
         # Try org first, then fall back to user creation.
-        try:
+        with contextlib.suppress(HttpError):
             resp = self._http.request_json(
                 "POST", org_url, headers=self._headers(token), payload=payload
             )
@@ -114,8 +115,6 @@ class GitHubProvider(RemoteProvider):
                     message="Repository created (org).",
                     url=str(html_url) if html_url else None,
                 )
-        except HttpError:
-            pass
 
         resp = self._http.request_json(
             "POST", user_url, headers=self._headers(token), payload=payload

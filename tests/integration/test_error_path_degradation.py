@@ -164,7 +164,7 @@ class TestInstalledVersionDegradation(unittest.TestCase):
             self.assertIsNone(get_installed_python_version("kpmx"))
 
     def test_non_json_nix_profile_output_falls_back_to_text_mode(self) -> None:
-        import pkgmgr.core.version.installed as mod
+        from pkgmgr.core.version import installed as mod
 
         with (
             patch.object(mod.shutil, "which", return_value="/usr/bin/nix"),
@@ -173,7 +173,7 @@ class TestInstalledVersionDegradation(unittest.TestCase):
             self.assertIsNone(mod.get_installed_nix_profile_version("pkgmgr"))
 
     def test_json_list_instead_of_object_is_tolerated(self) -> None:
-        import pkgmgr.core.version.installed as mod
+        from pkgmgr.core.version import installed as mod
 
         # Valid JSON, wrong shape: data.get() raises AttributeError on a list.
         with (
@@ -566,7 +566,7 @@ class TestReleaseFileWriteDegradation(unittest.TestCase):
         self.assertIn("Could not read spec file for changelog update", buf.getvalue())
 
     def test_unwritable_spec_changelog_is_reported(self) -> None:
-        import pkgmgr.actions.release.files.rpm_changelog as mod
+        from pkgmgr.actions.release.files import rpm_changelog as mod
 
         path = _write(
             os.path.join(self.dir, "pkg.spec"),

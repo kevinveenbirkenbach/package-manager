@@ -19,10 +19,9 @@ import os
 import sys
 import tempfile
 import textwrap
-import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from typing import Any
-from unittest import mock
 
 from pkgmgr import cli
 
@@ -71,7 +70,7 @@ class TestCliVersion(unittest.TestCase):
         }
 
         # Patch load_config so cli.main() does not read real config files
-        self._patch_load_config = mock.patch(
+        self._patch_load_config = unittest.mock.patch(
             "pkgmgr.cli.load_config", return_value=_fake_config()
         )
         self.mock_load_config = self._patch_load_config.start()
@@ -79,7 +78,7 @@ class TestCliVersion(unittest.TestCase):
         # Patch the "current directory" selection used by dispatch_command().
         # This matches the new behaviour: without explicit identifiers,
         # version uses _select_repo_for_current_directory(ctx).
-        self._patch_select_repo_for_current_directory = mock.patch(
+        self._patch_select_repo_for_current_directory = unittest.mock.patch(
             "pkgmgr.cli.dispatch._select_repo_for_current_directory",
             return_value=[self._fake_repo],
         )
@@ -165,7 +164,7 @@ class TestCliVersion(unittest.TestCase):
         self._write_pyproject("1.2.3")
 
         # Arrange: mock git tags used by handle_version
-        with mock.patch(
+        with unittest.mock.patch(
             "pkgmgr.cli.commands.version.get_tags",
             return_value=["v1.2.0", "v1.2.3", "v1.0.0"],
         ):
@@ -197,7 +196,7 @@ class TestCliVersion(unittest.TestCase):
         self._write_pyproject("1.2.4")
 
         # Arrange: mock git tags (latest is 1.2.3)
-        with mock.patch(
+        with unittest.mock.patch(
             "pkgmgr.cli.commands.version.get_tags",
             return_value=["v1.2.3"],
         ):
@@ -225,7 +224,7 @@ class TestCliVersion(unittest.TestCase):
         self._write_pyproject("0.0.1")
 
         # Arrange: no tags returned
-        with mock.patch(
+        with unittest.mock.patch(
             "pkgmgr.cli.commands.version.get_tags",
             return_value=[],
         ):

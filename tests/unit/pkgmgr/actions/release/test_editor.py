@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import unittest
-from unittest import mock
+import unittest.mock
 
 from pkgmgr.actions.release.files.editor import _open_editor_for_changelog
 
@@ -16,7 +15,7 @@ class TestOpenEditorForChangelog(unittest.TestCase):
                 seen["text"] = handle.read()
             return 0
 
-        with mock.patch(
+        with unittest.mock.patch(
             "pkgmgr.actions.release.files.editor.subprocess.call", side_effect=record
         ):
             _open_editor_for_changelog(**kwargs)
@@ -44,7 +43,7 @@ class TestOpenEditorForChangelog(unittest.TestCase):
                 seen["text"] = handle.read()
             return 0
 
-        with mock.patch(
+        with unittest.mock.patch(
             "pkgmgr.actions.release.files.editor.subprocess.call", side_effect=rewrite
         ):
             kept = _open_editor_for_changelog(

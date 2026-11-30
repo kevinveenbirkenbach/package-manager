@@ -116,7 +116,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
         docker = os.path.join(self.bin, "docker")
         with open(docker, "w", encoding="utf-8") as fh:
             fh.write(FAILING_DOCKER.format(python=sys.executable))
-        os.chmod(docker, 0o755)
+        os.chmod(docker, 0o700)
         self.docker_log = os.path.join(self.root, "docker.log")
 
     def tearDown(self) -> None:
@@ -159,7 +159,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
             patch.object(gc_forge, "TokenResolver") as resolver,
             patch.object(gc_forge, "HttpClient") as http,
             patch.object(
-                tree, "secret_service_token", return_value=(None, "test")
+                tree, "_forge_access", return_value=(None, "test")
             ) as secret,
         ):
             resolver.return_value.get_token.side_effect = NoCredentialsError("none")
@@ -1688,7 +1688,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
             path = os.path.join(hooks, name)
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(MARKING_HOOK.format(marker=marker))
-            os.chmod(path, 0o755)
+            os.chmod(path, 0o700)
 
         run = self._cleanup("local", apply=True)
 

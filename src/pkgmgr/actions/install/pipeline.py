@@ -161,7 +161,6 @@ class InstallationPipeline:
             else:
                 repo.pop("command", None)
 
-            state = new_state
             return
 
         if attempted:

@@ -22,7 +22,7 @@ class TestBranchTreeFlow(GcFixture, unittest.TestCase):
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
             patch.object(gc, "_process_cwds", return_value={}),
-            patch.object(tree, "secret_service_token", return_value=(None, "locked")),
+            patch.object(tree, "_forge_access", return_value=(None, "locked")),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
