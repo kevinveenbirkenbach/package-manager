@@ -95,7 +95,7 @@ class TestPushTrustedGitdir(SignedRemotesCase):
             if e["sid"] in pushes and _repo_param(e, prefixes)
         ]
 
-    def _push_with_config_planted_after_check(self, check: int) -> None:
+    def _push_with_config_planted_after_check(self, check: int) -> int:
         self._commit("feature")
         real = push_module.local_config
         calls: list[str] = []
@@ -110,6 +110,7 @@ class TestPushTrustedGitdir(SignedRemotesCase):
 
         with patch.object(push_module, "local_config", check_then_plant):
             self._push()
+        return len(calls)
 
     def test_vector1_repository_hooks_never_run(self) -> None:
         hooks = (
@@ -315,8 +316,9 @@ class TestPushTrustedGitdir(SignedRemotesCase):
         self.assertEqual(self._tip(self.mirror), self.init)
 
     def test_vector10_config_planted_after_the_push_check_never_runs(self) -> None:
-        self._push_with_config_planted_after_check(2)
+        checks = self._push_with_config_planted_after_check(2)
 
+        self.assertGreaterEqual(checks, 2, "the config was never planted")
         self._assert_nothing_ran()
         self._assert_landed()
 

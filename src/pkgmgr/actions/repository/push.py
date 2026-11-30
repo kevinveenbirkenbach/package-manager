@@ -22,6 +22,7 @@ from pkgmgr.actions.repository._trusted import (
     fetch_heads,
     file_url,
     open_target,
+    redact_urls,
     tgit,
     tgit_bytes,
     trusted_env,
@@ -230,7 +231,8 @@ def _refuse_lost(target: Target, url: str, sha: str, keep: tuple[str, ...]) -> N
         lost = plus if lost is None else lost & plus
     if lost:
         raise PushRefusedError(
-            f"{url}: {len(lost)} commit(s) exist only there, not overwritten: "
+            f"{redact_urls(url)}: {len(lost)} commit(s) exist only there, "
+            "not overwritten: "
             f"{' '.join(s[:10] for s in sorted(lost))}; "
             "pass --rewrite for a deliberate history rewrite"
         )
@@ -273,7 +275,9 @@ def push_branch(
             if not _push_url(target, plan, index, url):
                 failed.append(url)
     if failed:
-        raise PushRefusedError(f"{repo_dir}: push failed for {', '.join(failed)}")
+        raise PushRefusedError(
+            f"{repo_dir}: push failed for {redact_urls(', '.join(failed))}"
+        )
 
 
 def _old_tip(target: Target, sign: bool, preview: bool) -> str | None:
@@ -293,7 +297,7 @@ def _old_tip(target: Target, sign: bool, preview: bool) -> str | None:
         ).get(target.branch)
     old_tip, candidates = bases(target)
     _base, signatures = unpushed_signatures(target, candidates)
-    if not preview and signatures.get(target.head, "G") != "G":
+    if not preview and target.head in signatures and signatures[target.head] != "G":
         raise PushRefusedError(
             f"{target.repo_dir}: HEAD {target.head[:10]} is unsigned; "
             "run `pkgmgr push` to sign it"
@@ -351,16 +355,16 @@ def _push_url(target: Target, plan: _Push, index: int, url: str) -> bool:
         if plan.preview:
             print(
                 f"[PREVIEW] Would run in a temporary copy of {target.repo_dir!r}: "
-                f"git {' '.join(cmd)}"
+                f"git {redact_urls(' '.join(cmd))}"
             )
         else:
             tgit(target.tdir, *cmd)
     except (GitRunError, PushRefusedError) as exc:
         if canonical:
             raise
-        print(f"[push] FAILED {url}\n{exc}")
+        print(f"[push] FAILED {redact_urls(url)}\n{exc}")
         return False
-    print(f"[push] {url} <- {target.branch} {target.head[:10]}")
+    print(f"[push] {redact_urls(url)} <- {target.branch} {target.head[:10]}")
     if canonical and not plan.preview:
         _track(target)
     return True
@@ -369,9 +373,14 @@ def _push_url(target: Target, plan: _Push, index: int, url: str) -> bool:
 def _track(target: Target) -> None:
     tracking = f"refs/remotes/{target.remote}/{target.branch}"
     run(["update-ref", tracking, target.head], cwd=target.repo_dir, scan=True)
-    if not try_git(target.repo_dir, "rev-parse", "--abbrev-ref", "@{u}"):
+    upstream = f"{target.branch}@{{upstream}}"
+    if not try_git(target.repo_dir, "rev-parse", "--abbrev-ref", upstream):
         run(
-            ["branch", f"--set-upstream-to={target.remote}/{target.branch}"],
+            [
+                "branch",
+                f"--set-upstream-to={target.remote}/{target.branch}",
+                target.branch,
+            ],
             cwd=target.repo_dir,
             scan=True,
         )

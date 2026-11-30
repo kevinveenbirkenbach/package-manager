@@ -56,12 +56,16 @@ class SignedRemotesCase(unittest.TestCase):
         self.gitconfig = root / ".gitconfig"
         self._write_gitconfig(root)
         self.env = {
-            **os.environ,
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+            },
             "GIT_CONFIG_GLOBAL": str(self.gitconfig),
             "GIT_CONFIG_NOSYSTEM": "1",
         }
         for patcher in (
-            patch.dict(os.environ, self.env),
+            patch.dict(os.environ, self.env, clear=True),
             patch("pkgmgr.core.git.run._passwd_home", return_value=self.root),
         ):
             patcher.start()

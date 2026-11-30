@@ -8,6 +8,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from pkgmgr.core.git import GitRunError, run
@@ -17,6 +18,7 @@ PUSH_SCHEMES = ("https", "ssh")
 _SCP_URL = re.compile(
     r"[A-Za-z0-9_][A-Za-z0-9._-]*@(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\]):\S+"
 )
+_URL_USERINFO = re.compile(r"(?<=://)[^/?#\s]*@")
 TRUSTED_FLAGS = (
     *SCAN_FLAGS,
     "-c",
@@ -78,12 +80,25 @@ def try_git(repo_dir: str, *args: str) -> str | None:
 
 
 def _config_all(repo_dir: str, key: str) -> list[str]:
-    values = try_git(repo_dir, "config", "--get-all", key)
-    return values.splitlines() if values else []
+    values = try_git(repo_dir, "config", "-z", "--get-all", key)
+    return values.split("\0")[:-1] if values else []
 
 
 def file_url(path: str) -> str:
-    return "file://" + os.path.abspath(path)
+    return Path(os.path.abspath(path)).as_uri()
+
+
+def redact_urls(text: str) -> str:
+    """
+    Args:
+      text: a diagnostic that may name remote URLs.
+
+    Returns:
+      The text with the userinfo of every scheme URL, which may carry a
+      password or token, replaced by `***`.
+
+    """
+    return _URL_USERINFO.sub("***@", text)
 
 
 def trusted_env(extra: dict[str, str]) -> dict[str, str]:
@@ -134,9 +149,11 @@ def _tgit_run(tdir: str, args: tuple[str, ...], local: bool) -> bytes:
     )
     if result.returncode != 0:
         raise GitRunError(
-            f"Git command failed in {tdir!r}: {' '.join(cmd)}\n"
-            f"Exit code: {result.returncode}\n"
-            f"STDERR:\n{os.fsdecode(result.stderr)}"
+            redact_urls(
+                f"Git command failed in {tdir!r}: {' '.join(cmd)}\n"
+                f"Exit code: {result.returncode}\n"
+                f"STDERR:\n{os.fsdecode(result.stderr)}"
+            )
         )
     return result.stdout
 
@@ -171,7 +188,7 @@ def trusted_repo(repo_dir: str) -> Iterator[str]:
             "--quiet",
             "--bare",
             "--template=",
-            f"--object-format={object_format or 'sha1'}",
+            *((f"--object-format={object_format}",) if object_format else ()),
         )
         yield tdir
     finally:
@@ -246,8 +263,9 @@ def open_target(repo_dir: str, tdir: str) -> Target:
     for url in (urls[0], *push_urls):
         if not url_allowed(url):
             raise PushRefusedError(
-                f"{repo_dir}: remote {remote} URL {url!r} is not https, ssh or "
-                "user@host:path; local paths and other transports are not pushed to"
+                f"{repo_dir}: remote {remote} URL {redact_urls(repr(url))} is not "
+                "https, ssh or user@host:path; local paths and other transports are "
+                "not pushed to"
             )
     return Target(repo_dir, tdir, branch, head, remote, urls[0], push_urls)
 
@@ -272,7 +290,7 @@ def fetch_heads(
 ) -> dict[str, str]:
     wanted = [f"refs/heads/{name}" for name in dict.fromkeys(names)]
     listed = tgit(target.tdir, "ls-remote", "--", url, *wanted).splitlines()
-    present = {ln.split()[1] for ln in listed if len(ln.split()) == 2} & set(wanted)
+    present = {ln.partition("\t")[2] for ln in listed} & set(wanted)
     if not present:
         return {}
     tgit(
