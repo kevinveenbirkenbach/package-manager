@@ -52,8 +52,8 @@ def add_release_subparser(
         "--force",
         action="store_true",
         help=(
-            "Skip the interactive preview+confirmation step and run the "
-            "release directly."
+            "Run the release directly, without the interactive preview "
+            "and its prompt."
         ),
     )
 
@@ -61,6 +61,17 @@ def add_release_subparser(
         "--no-publish",
         action="store_true",
         help="Do not run publish automatically after a successful release.",
+    )
+
+    release_parser.add_argument(
+        "--expect-tree",
+        metavar="TREE",
+        default=None,
+        help=(
+            "Refuse to release unless HEAD's tree (git rev-parse HEAD^{tree}) "
+            "equals this full sha after the pull and before any file is "
+            "written; with --retry, before anything is pushed."
+        ),
     )
 
     release_parser.add_argument(

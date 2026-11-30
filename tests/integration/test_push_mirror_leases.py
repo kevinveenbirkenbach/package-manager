@@ -383,7 +383,9 @@ class TestPushMirrorLeases(unittest.TestCase):
 
         with redirect_stdout(io.StringIO()), self.assertRaises(PushRefusedError):
             _release_impl(
-                pyproject_path=os.path.join(self.repo, "pyproject.toml"), force=True
+                pyproject_path=os.path.join(self.repo, "pyproject.toml"),
+                force=True,
+                expect_tree=None,
             )
 
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)

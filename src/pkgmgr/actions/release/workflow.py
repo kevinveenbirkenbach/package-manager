@@ -26,6 +26,7 @@ from .files import (
 )
 from .git_ops import (
     ensure_clean_and_synced,
+    ensure_head_tree,
     is_highest_version_tag,
     update_latest_tag,
 )
@@ -43,6 +44,8 @@ def _release_impl(
     preview: bool = False,
     close: bool = False,
     force: bool = False,
+    *,
+    expect_tree: str | None,
 ) -> None:
     # Determine current branch early
     try:
@@ -54,6 +57,7 @@ def _release_impl(
     refuse_unsafe_config(".")
     # Pull BEFORE making any modifications
     ensure_clean_and_synced(preview=preview)
+    ensure_head_tree(expect_tree)
 
     repo_root = os.path.dirname(os.path.abspath(pyproject_path))
     current_ver = determine_current_version(repo_root)
@@ -210,8 +214,11 @@ def release(
     force: bool = False,
     close: bool = False,
     retry: bool = False,
+    *,
+    expect_tree: str | None,
 ) -> None:
     if retry:
+        ensure_head_tree(expect_tree)
         retry_release(pyproject_path=pyproject_path, preview=preview)
         return
 
@@ -224,6 +231,7 @@ def release(
             preview=True,
             close=close,
             force=force,
+            expect_tree=expect_tree,
         )
         return
 
@@ -237,6 +245,7 @@ def release(
             preview=False,
             close=close,
             force=force,
+            expect_tree=expect_tree,
         )
         return
 
@@ -249,6 +258,7 @@ def release(
         preview=True,
         close=close,
         force=force,
+        expect_tree=expect_tree,
     )
 
     if not confirm_proceed_release():
@@ -264,4 +274,5 @@ def release(
         preview=False,
         close=close,
         force=force,
+        expect_tree=expect_tree,
     )

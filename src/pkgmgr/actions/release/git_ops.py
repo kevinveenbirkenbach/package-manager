@@ -41,6 +41,17 @@ def ensure_clean_and_synced(*, preview: bool = False) -> None:
     pull_ff_only(preview=preview)
 
 
+def ensure_head_tree(expected: str | None) -> None:
+    if expected is None:
+        return
+    actual = run(["rev-parse", "HEAD^{tree}"])
+    if actual != expected:
+        raise RuntimeError(
+            f"HEAD tree {actual} is not the expected tree {expected}; "
+            "refusing to release an unaudited tree"
+        )
+
+
 def _parse_v_tag(tag: str) -> tuple[int, ...] | None:
     """
     Parse tags like 'v1.2.3' into (1, 2, 3).

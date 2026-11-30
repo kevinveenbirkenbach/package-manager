@@ -108,6 +108,7 @@ class TestReleaseCommand(unittest.TestCase):
             force=True,
             close=True,
             retry=False,
+            expect_tree=None,
         )
 
     @patch("pkgmgr.cli.commands.release.os.path.isdir", return_value=True)
@@ -143,6 +144,8 @@ class TestReleaseCommand(unittest.TestCase):
             "patch",
             "dummy-id",
             "--preview",
+            "--expect-tree",
+            "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
         ]
         args = self._parse_release_args(argv)
 
@@ -157,6 +160,7 @@ class TestReleaseCommand(unittest.TestCase):
             force=False,
             close=False,
             retry=False,
+            expect_tree="4b825dc642cb6eb9a060e54bf8d69288fbee4904",
         )
 
     @patch("pkgmgr.cli.commands.release.run_release")

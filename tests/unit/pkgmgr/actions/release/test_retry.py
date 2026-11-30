@@ -25,7 +25,7 @@ class TestReleaseRetry(unittest.TestCase):
     def test_retry_routes_to_retry_release_only(
         self, mock_release_impl, mock_retry_release
     ) -> None:
-        release(retry=True, preview=False)
+        release(retry=True, preview=False, expect_tree=None)
 
         mock_retry_release.assert_called_once()
         mock_release_impl.assert_not_called()
@@ -36,7 +36,7 @@ class TestReleaseRetry(unittest.TestCase):
     def test_retry_preview_passthrough(
         self, mock_release_impl, mock_retry_release
     ) -> None:
-        release(retry=True, preview=True)
+        release(retry=True, preview=True, expect_tree=None)
 
         mock_retry_release.assert_called_once()
         mock_release_impl.assert_not_called()
@@ -56,6 +56,7 @@ class TestReleaseRetry(unittest.TestCase):
             preview=False,
             force=True,
             close=True,
+            expect_tree=None,
         )
 
         mock_retry_release.assert_called_once()

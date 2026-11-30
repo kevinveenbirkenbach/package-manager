@@ -108,6 +108,7 @@ def handle_release(
                 force=getattr(args, "force", False),
                 close=getattr(args, "close", False),
                 retry=retry,
+                expect_tree=getattr(args, "expect_tree", None),
             )
 
             if not getattr(args, "no_publish", False):
