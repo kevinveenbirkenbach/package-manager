@@ -264,6 +264,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
             patch.object(gc, "_process_cwds", return_value={}),
+            patch.object(gc, "_docker", return_value=""),
             patch.object(gc_forge, "TokenResolver") as resolver,
             patch.object(gc_forge, "HttpClient") as http,
             redirect_stdout(out),

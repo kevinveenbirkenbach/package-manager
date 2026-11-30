@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 
 from pkgmgr.actions.mirror.url_utils import parse_repo_from_git_url
@@ -12,6 +13,8 @@ from pkgmgr.core.remote_provisioning.http.errors import HttpError
 GITHUB_HOST = "github.com"
 GITHUB_API = "https://api.github.com"
 PAGE_SIZE = 100
+TIMEOUT_S = 10
+BUDGET_S = 60
 
 
 @dataclass
@@ -46,10 +49,14 @@ def github_slugs(remote_urls: dict[str, str]) -> list[tuple[str, str]]:
     return slugs
 
 
-def _pages(http: HttpClient, headers: dict[str, str], url: str) -> list[dict]:
+def _pages(
+    http: HttpClient, headers: dict[str, str], url: str, deadline: float
+) -> list[dict]:
     items: list[dict] = []
     page = 1
     while True:
+        if time.monotonic() > deadline:
+            raise HttpError(status=0, message=f"budget of {BUDGET_S}s exceeded")
         resp = http.request_json(
             "GET", f"{url}&per_page={PAGE_SIZE}&page={page}", headers=headers
         )
@@ -94,7 +101,8 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
         The facts, or facts whose unavailable names the failing repository.
     """
     facts = ForgeFacts()
-    http = HttpClient(timeout_s=30)
+    http = HttpClient(timeout_s=TIMEOUT_S)
+    deadline = time.monotonic() + BUDGET_S
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -103,14 +111,17 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
     for owner, name in slugs:
         base = f"{GITHUB_API}/repos/{owner}/{name}"
         try:
-            for pr in _pages(http, headers, f"{base}/pulls?state=all"):
+            for pr in _pages(http, headers, f"{base}/pulls?state=all", deadline):
                 if pr["merged_at"]:
                     facts.merged_heads[pr["head"]["sha"]] = pr["number"]
                 elif pr["state"] == "open":
                     facts.open_heads[pr["head"]["ref"]] = pr["number"]
-            for branch in _pages(http, headers, f"{base}/branches?protected=true"):
+            for branch in _pages(
+                http, headers, f"{base}/branches?protected=true", deadline
+            ):
                 facts.protected.add(branch["name"])
         except (HttpError, ValueError, KeyError, TypeError) as exc:
-            facts.unavailable = f"GitHub API failed for {owner}/{name}: {exc}"
-            return facts
+            return ForgeFacts(
+                unavailable=f"GitHub API failed for {owner}/{name}: {exc}"
+            )
     return facts

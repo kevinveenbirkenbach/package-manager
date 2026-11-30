@@ -6,6 +6,7 @@ import sys
 
 from pkgmgr.actions.branch.gc import main_repo_root
 from pkgmgr.actions.gc.report import disk_report, render_text
+from pkgmgr.actions.gc.risk import risk_cleanup
 from pkgmgr.actions.worktree.flow_actions import (
     worktree_flow_clear,
     worktree_flow_set,
@@ -119,6 +120,25 @@ def handle_worktree(args, ctx: CLIContext) -> None:
 
 
 def handle_gc(args, ctx: CLIContext) -> None:
+    if args.risk:
+        if args.report:
+            print("--risk cannot be combined with --report", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(
+            risk_cleanup(
+                scan_repo_roots(args, ctx),
+                level=args.risk,
+                apply=args.apply,
+                as_json=args.json,
+                owners_file=args.owners,
+                hooks=pinned_hooks(ctx),
+                min_age=args.min_age,
+                **scan_options(args),
+            )
+        )
+    if args.owners:
+        print("--owners only with --risk", file=sys.stderr)
+        sys.exit(2)
     if not args.report:
         run_cleanup(args, ctx, "all")
     if args.apply:

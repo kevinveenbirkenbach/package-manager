@@ -1,14 +1,18 @@
 # src/pkgmgr/core/remote_provisioning/http/client.py
 from __future__ import annotations
 
+import http.client
 import json
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
 from .errors import HttpError
+
+ALLOWED_SCHEMES = frozenset({"http", "https"})
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,11 @@ class HttpClient:
         headers: dict[str, str] | None = None,
         payload: dict[str, Any] | None = None,
     ) -> HttpResponse:
+        scheme = urllib.parse.urlsplit(url).scheme
+        if scheme not in ALLOWED_SCHEMES:
+            raise HttpError(
+                status=0, message=f"unsupported URL scheme {scheme!r}", body=""
+            )
         data: bytes | None = None
         final_headers: dict[str, str] = dict(headers or {})
 
@@ -65,5 +74,6 @@ class HttpClient:
             except (OSError, ValueError):
                 body = ""
             raise HttpError(status=int(exc.code), message=str(exc), body=body) from exc
-        except urllib.error.URLError as exc:
-            raise HttpError(status=0, message=str(exc), body="") from exc
+        except (OSError, http.client.HTTPException) as exc:
+            message = str(exc) or type(exc).__name__
+            raise HttpError(status=0, message=message, body="") from exc

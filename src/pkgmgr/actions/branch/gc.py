@@ -466,13 +466,13 @@ def _in_line(repo: Repo, sha: str) -> str | None:
 def _merged_by(repo: Repo, sha: str) -> str | None:
     if sha not in repo.first_parent and _is_ancestor(sha, repo.default, repo.repo):
         return "ancestor"
-    number = repo.forge.merged_heads.get(sha)
-    if number:
-        return f"pr#{number}"
     line = _in_line(repo, sha)
     if line:
         return f"line:{line}"
-    return "patch" if _patch_merged(repo, sha) else None
+    if _patch_merged(repo, sha):
+        return "patch"
+    number = repo.forge.merged_heads.get(sha)
+    return f"pr#{number}" if number else None
 
 
 def _patch_merged(repo: Repo, sha: str) -> bool:
