@@ -74,17 +74,17 @@ class TestIntegrationReleaseCommand(unittest.TestCase):
         self._run_pkgmgr(["release", "patch", "--preview"])
 
         mock_run_release.assert_called_once()
-        _args, kwargs = mock_run_release.call_args
+        options = mock_run_release.call_args.args[0]
 
         # CLI wiring
-        self.assertEqual(kwargs.get("release_type"), "patch")
+        self.assertEqual(options.release_type, "patch")
         self.assertTrue(
-            kwargs.get("preview"),
+            options.preview,
             "preview should be True when --preview is used",
         )
         # Default: no --close → close=False
         self.assertFalse(
-            kwargs.get("close"),
+            options.close,
             "close must be False when --close is not given",
         )
 
@@ -116,17 +116,17 @@ class TestIntegrationReleaseCommand(unittest.TestCase):
         self._run_pkgmgr(["release", "minor", "--preview", "--close"])
 
         mock_run_release.assert_called_once()
-        _args, kwargs = mock_run_release.call_args
+        options = mock_run_release.call_args.args[0]
 
         # CLI wiring
-        self.assertEqual(kwargs.get("release_type"), "minor")
+        self.assertEqual(options.release_type, "minor")
         self.assertTrue(
-            kwargs.get("preview"),
+            options.preview,
             "preview should be True when --preview is used",
         )
         # With --close → close=True
         self.assertTrue(
-            kwargs.get("close"),
+            options.close,
             "close must be True when --close is given",
         )
 

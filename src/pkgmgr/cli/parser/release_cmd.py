@@ -5,20 +5,7 @@ import argparse
 from .common import add_identifier_arguments
 
 
-def add_release_subparser(
-    subparsers: argparse._SubParsersAction,
-) -> None:
-    """
-    Register the release command.
-    """
-    release_parser = subparsers.add_parser(
-        "release",
-        help=(
-            "Create a release for repository/ies by incrementing version "
-            "and updating the changelog."
-        ),
-    )
-
+def _add_version_arguments(release_parser: argparse.ArgumentParser) -> None:
     release_parser.add_argument(
         "release_type",
         nargs="?",
@@ -36,8 +23,8 @@ def add_release_subparser(
         help="Optional release message to add to the changelog and tag.",
     )
 
-    add_identifier_arguments(release_parser)
 
+def _add_flow_arguments(release_parser: argparse.ArgumentParser) -> None:
     release_parser.add_argument(
         "--close",
         action="store_true",
@@ -52,8 +39,7 @@ def add_release_subparser(
         "--force",
         action="store_true",
         help=(
-            "Run the release directly, without the interactive preview "
-            "and its prompt."
+            "Run the release directly, without the interactive preview and its prompt."
         ),
     )
 
@@ -63,6 +49,8 @@ def add_release_subparser(
         help="Do not run publish automatically after a successful release.",
     )
 
+
+def _add_safety_arguments(release_parser: argparse.ArgumentParser) -> None:
     release_parser.add_argument(
         "--expect-tree",
         metavar="TREE",
@@ -85,3 +73,19 @@ def add_release_subparser(
             "post-tag push or PyPI upload failed mid-flight."
         ),
     )
+
+
+def add_release_subparser(
+    subparsers: argparse._SubParsersAction,
+) -> None:
+    release_parser = subparsers.add_parser(
+        "release",
+        help=(
+            "Create a release for repository/ies by incrementing version "
+            "and updating the changelog."
+        ),
+    )
+    _add_version_arguments(release_parser)
+    add_identifier_arguments(release_parser)
+    _add_flow_arguments(release_parser)
+    _add_safety_arguments(release_parser)

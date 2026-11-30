@@ -52,6 +52,26 @@ def ensure_head_tree(expected: str | None) -> None:
         )
 
 
+def ensure_inputs_tracked(expected: str | None, files: list[str]) -> None:
+    """
+    Args:
+      expected: the audited tree sha, or None to skip the check.
+      files: existing files the release writes or stages.
+
+    Raises:
+      RuntimeError: one of the files is not tracked, so its content is
+        not part of the audited tree.
+    """
+    if expected is None or not files:
+        return
+    untracked = run(["ls-files", "--others", "--", *files])
+    if untracked:
+        raise RuntimeError(
+            f"Release inputs not in the audited tree {expected}:\n{untracked}\n"
+            "refusing to release unaudited content"
+        )
+
+
 def _parse_v_tag(tag: str) -> tuple[int, ...] | None:
     """
     Parse tags like 'v1.2.3' into (1, 2, 3).

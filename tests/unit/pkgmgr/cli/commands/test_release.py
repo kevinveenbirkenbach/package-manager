@@ -16,6 +16,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
+from pkgmgr.actions.release import ReleaseOptions
+
 
 class TestReleaseCommand(unittest.TestCase):
     """
@@ -100,15 +102,17 @@ class TestReleaseCommand(unittest.TestCase):
 
         # And run_release should be invoked once with the expected parameters.
         mock_run_release.assert_called_once_with(
-            pyproject_path="pyproject.toml",
-            changelog_path="CHANGELOG.md",
-            release_type="minor",
-            message="Close branch after minor release",
-            preview=False,
-            force=True,
-            close=True,
-            retry=False,
-            expect_tree=None,
+            ReleaseOptions(
+                pyproject_path="pyproject.toml",
+                changelog_path="CHANGELOG.md",
+                release_type="minor",
+                message="Close branch after minor release",
+                preview=False,
+                force=True,
+                close=True,
+                retry=False,
+                expect_tree=None,
+            )
         )
 
     @patch("pkgmgr.cli.commands.release.os.path.isdir", return_value=True)
@@ -152,15 +156,17 @@ class TestReleaseCommand(unittest.TestCase):
         handle_release(args, ctx, selected)
 
         mock_run_release.assert_called_once_with(
-            pyproject_path="pyproject.toml",
-            changelog_path="CHANGELOG.md",
-            release_type="patch",
-            message=None,
-            preview=True,
-            force=False,
-            close=False,
-            retry=False,
-            expect_tree="4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+            ReleaseOptions(
+                pyproject_path="pyproject.toml",
+                changelog_path="CHANGELOG.md",
+                release_type="patch",
+                message=None,
+                preview=True,
+                force=False,
+                close=False,
+                retry=False,
+                expect_tree="4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+            )
         )
 
     @patch("pkgmgr.cli.commands.release.run_release")
