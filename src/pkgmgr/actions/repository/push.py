@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 import threading
+from dataclasses import dataclass
 from typing import Any
 
 from pkgmgr.actions.repository._parallel import (
@@ -9,25 +12,41 @@ from pkgmgr.actions.repository._parallel import (
     resolve_repos,
     run_on_repos,
 )
+from pkgmgr.actions.repository._trusted import (
+    CHECKOUT_FETCH_FLAGS,
+    TRUSTED_FLAGS,
+    PushRefusedError,
+    Target,
+    bases,
+    copy_head,
+    fetch_heads,
+    file_url,
+    open_target,
+    tgit,
+    tgit_bytes,
+    trusted_env,
+    trusted_repo,
+    try_git,
+    unpushed_signatures,
+)
 from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.queries import UNSAFE_CONFIG, local_config
-from pkgmgr.core.git.run import SCAN_FLAGS
 
 Repository = dict[str, Any]
 
 # Re-signing opens pinentry; parallel pushes must not ask for the passphrase at once.
 _SIGN_LOCK = threading.Lock()
 
-
-class PushRefusedError(RuntimeError):
-    """Raised when a push would ship unsigned commits or overwrite a mirror."""
+_AUTHOR = re.compile(rb"(.*?) <([^>]*)> (\d+) ([+-]\d{4})")
 
 
-def _try_git(repo_dir: str, *args: str) -> str | None:
-    try:
-        return run(list(args), cwd=repo_dir)
-    except GitRunError:
-        return None
+@dataclass(frozen=True)
+class _Push:
+    extra_args: tuple[str, ...]
+    refs: tuple[str, ...]
+    rewrite: bool
+    preview: bool
+    old_tip: str | None
 
 
 def refuse_unsafe_config(repo_dir: str) -> None:
@@ -38,9 +57,10 @@ def refuse_unsafe_config(repo_dir: str) -> None:
     Raises:
       PushRefusedError: the repository's own config, which an agent may have
         written, sets a key that makes git run a program or reroute the push.
-        Filter drivers stay allowed on purpose: git-lfs and git-crypt need
-        them locally, so a clean filter can still run in the amend's index
-        refresh, as it did before.
+        Signing and pushing never read that config, so this is only an early
+        refusal; filter drivers stay allowed because git-lfs and git-crypt
+        need them locally.
+
     """
     unsafe = local_config(repo_dir, UNSAFE_CONFIG)
     if unsafe:
@@ -50,132 +70,161 @@ def refuse_unsafe_config(repo_dir: str) -> None:
         )
 
 
-def _push_target(repo_dir: str) -> tuple[str, str]:
-    refuse_unsafe_config(repo_dir)
-    branch = run(["rev-parse", "--abbrev-ref", "HEAD"], cwd=repo_dir)
-    if branch == "HEAD":
-        raise PushRefusedError(f"{repo_dir}: detached HEAD, nothing to push")
-    remote = (
-        _try_git(repo_dir, "config", "--get", f"branch.{branch}.pushRemote")
-        or _try_git(repo_dir, "config", "--get", "remote.pushDefault")
-        or _try_git(repo_dir, "config", "--get", f"branch.{branch}.remote")
-        or "origin"
-    )
-    return branch, remote
+def _head_commit(target: Target) -> tuple[list[str], dict[str, str], bytes]:
+    """
+    Args:
+      target: the copied checkout.
+
+    Returns:
+      The `git commit-tree` arguments that rebuild HEAD (encoding, tree,
+      parents), its author as environment variables, and its message.
+
+    Raises:
+      PushRefusedError: HEAD has no tree or no parseable author.
+
+    """
+    fields, message = _commit_fields(target)
+    author = _AUTHOR.fullmatch((fields.get(b"author") or [b""])[0])
+    if not fields.get(b"tree") or author is None:
+        raise PushRefusedError(
+            f"{target.repo_dir}: cannot parse HEAD {target.head[:10]}"
+        )
+    name, email, stamp, zone = (os.fsdecode(part) for part in author.groups())
+    args = [
+        "-c",
+        "i18n.commitEncoding="
+        + os.fsdecode((fields.get(b"encoding") or [b"UTF-8"])[0]),
+        "commit-tree",
+        os.fsdecode(fields[b"tree"][0]),
+        *(arg for p in fields.get(b"parent", []) for arg in ("-p", os.fsdecode(p))),
+    ]
+    env = {
+        "GIT_AUTHOR_NAME": name,
+        "GIT_AUTHOR_EMAIL": email,
+        "GIT_AUTHOR_DATE": f"@{stamp} {zone}",
+    }
+    return args, env, message
 
 
-def _unpushed_signatures(
-    repo_dir: str, remote: str, branch: str
-) -> tuple[str, dict[str, str]]:
-    for ref in (
-        f"refs/remotes/{remote}/{branch}",
-        "@{u}",
-        f"refs/remotes/{remote}/main",
-        f"refs/remotes/{remote}/master",
-    ):
-        base = _try_git(repo_dir, "merge-base", "HEAD", ref)
-        if base:
-            lines = run(
-                ["log", "--format=%H %G?", f"{base}..HEAD"], cwd=repo_dir
-            ).splitlines()
-            return base, dict(line.split() for line in lines)
-    raise PushRefusedError(
-        f"{repo_dir}: no {remote}/{branch}, no upstream and no {remote}/main or "
-        f"{remote}/master to sign against"
+def _commit_fields(target: Target) -> tuple[dict[bytes, list[bytes]], bytes]:
+    header, _, message = tgit_bytes(
+        target.tdir, "cat-file", "commit", target.head
+    ).partition(b"\n\n")
+    fields: dict[bytes, list[bytes]] = {}
+    for line in header.split(b"\n"):
+        key, _, value = line.partition(b" ")
+        fields.setdefault(key, []).append(value)
+    return fields, message
+
+
+def _sign_head(target: Target) -> str:
+    args, author, message = _head_commit(target)
+    cmd = ["git", f"--git-dir={target.tdir}", *TRUSTED_FLAGS, *args, "-S"]
+    with _SIGN_LOCK:
+        result = subprocess.run(
+            cmd,
+            cwd=target.tdir,
+            env=trusted_env(author),
+            input=message,
+            stdout=subprocess.PIPE,
+            check=False,
+        )
+    signed = os.fsdecode(result.stdout).strip()
+    if result.returncode != 0 or not signed:
+        raise PushRefusedError(
+            f"{target.repo_dir}: signing HEAD {target.head[:10]} failed"
+        )
+    tgit(target.tdir, "update-ref", "refs/pkgmgr/signed", signed)
+    return signed
+
+
+def _adopt(target: Target, signed: str) -> None:
+    """
+    Args:
+      target: the checkout and its temporary repository.
+      signed: the signed commit; fetched into the checkout, then its branch
+        moves there. That fetch still reads the checkout's config, so
+        CHECKOUT_FETCH_FLAGS pins every key that would fetch from elsewhere
+        or run a program, in case the refuse-list check is stale.
+
+    Raises:
+      PushRefusedError: the branch moved away from HEAD while it was signed.
+
+    """
+    run(
+        [
+            *CHECKOUT_FETCH_FLAGS,
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--no-recurse-submodules",
+            "--upload-pack=git-upload-pack",
+            "--",
+            file_url(target.tdir),
+            signed,
+        ],
+        cwd=target.repo_dir,
+        scan=True,
     )
+    try:
+        run(
+            [
+                "update-ref",
+                "-m",
+                "pkgmgr push: sign HEAD",
+                target.branch_ref,
+                signed,
+                target.head,
+            ],
+            cwd=target.repo_dir,
+            scan=True,
+        )
+    except GitRunError as exc:
+        raise PushRefusedError(
+            f"{target.repo_dir}: {target.branch} moved away from {target.head[:10]} "
+            f"while it was signed; left it where it is, signed {signed[:10]} is dropped"
+        ) from exc
 
 
 def sign_unpushed(repo_dir: str, *, preview: bool = False) -> None:
     """
     Args:
       repo_dir: checkout whose current branch is signed.
-      preview: print the fetch and the amend instead of running them.
+      preview: read and check as usual, but print the signing instead of doing it.
+
     """
-    branch, remote = _push_target(repo_dir)
-    run(
-        ["fetch", "--quiet", "--no-recurse-submodules", "--", remote],
-        cwd=repo_dir,
-        preview=preview,
-    )
-    base, signatures = _unpushed_signatures(repo_dir, remote, branch)
-    head = run(["rev-parse", "HEAD"], cwd=repo_dir)
-    older = sum(1 for sha, s in signatures.items() if sha != head and s != "G")
-    if older:
-        print(
-            f"[push] WARN {older} older unsigned commit(s) in {base[:10]}..HEAD~ of "
-            f"{repo_dir} stay unsigned: signing them would rewrite history"
-        )
-    if signatures.get(head, "G") == "G":
-        return
-    if run(
-        [
-            *SCAN_FLAGS,
-            "diff",
-            "--cached",
-            "--name-only",
-            "--no-ext-diff",
-            "--ignore-submodules=none",
-            "HEAD",
-        ],
-        cwd=repo_dir,
-    ):
-        raise PushRefusedError(f"{repo_dir}: staged changes, cannot sign HEAD")
-
-    cmd = [
-        "git",
-        *SCAN_FLAGS,
-        "commit",
-        "--amend",
-        "--no-edit",
-        "--no-verify",
-        "--allow-empty",
-        "-S",
-    ]
-    print(f"[push] Signing HEAD {head[:10]} in {repo_dir}")
-    if preview:
-        print(f"[PREVIEW] Would run in {repo_dir!r}: {' '.join(cmd)}")
-        return
-    with _SIGN_LOCK:
-        result = subprocess.run(cmd, cwd=repo_dir, check=False)
-    if result.returncode != 0:
-        raise PushRefusedError(f"{repo_dir}: signing HEAD {head[:10]} failed")
-
-
-def _lease(
-    repo_dir: str,
-    url: str,
-    branch_ref: str,
-    tracking: str | None,
-    keep: tuple[str, ...],
-    preview: bool,
-) -> str:
-    if tracking is not None:
-        sha = _try_git(repo_dir, "rev-parse", "--verify", "--quiet", tracking) or ""
-    else:
-        listed = run(["ls-remote", "--", url, branch_ref], cwd=repo_dir).splitlines()
-        sha = next(
-            (ln.split()[0] for ln in listed if ln.split()[1:] == [branch_ref]), ""
-        )
-        if sha and not preview:
-            run(
-                [
-                    "fetch",
-                    "--quiet",
-                    "--no-tags",
-                    "--no-recurse-submodules",
-                    "--",
-                    url,
-                    branch_ref,
-                ],
-                cwd=repo_dir,
+    refuse_unsafe_config(repo_dir)
+    with trusted_repo(repo_dir) as tdir:
+        target = open_target(repo_dir, tdir)
+        copy_head(target, tags=False)
+        _tip, candidates = bases(target)
+        base, signatures = unpushed_signatures(target, candidates)
+        head = target.head
+        older = sum(1 for sha, s in signatures.items() if sha != head and s != "G")
+        if older:
+            print(
+                f"[push] WARN {older} older unsigned commit(s) in {base[:10]}..HEAD~ of "
+                f"{repo_dir} stay unsigned: signing them would rewrite history"
             )
-    if not sha or preview:
-        return sha
+        if signatures.get(head, "G") == "G":
+            return
+        print(f"[push] Signing HEAD {head[:10]} in {repo_dir}")
+        if preview:
+            print(
+                f"[PREVIEW] Would re-sign {head[:10]} with git commit-tree -S in a "
+                f"temporary repository and move {target.branch_ref} of {repo_dir!r} to it"
+            )
+            return
+        _adopt(target, _sign_head(target))
+
+
+def _refuse_lost(target: Target, url: str, sha: str, keep: tuple[str, ...]) -> None:
     lost: set[str] | None = None
     for tip in keep:
         plus = {
             line[2:]
-            for line in run(["cherry", tip, sha], cwd=repo_dir).splitlines()
+            for line in tgit(target.tdir, "cherry", tip, sha).splitlines()
             if line.startswith("+")
         }
         lost = plus if lost is None else lost & plus
@@ -185,7 +234,6 @@ def _lease(
             f"{' '.join(s[:10] for s in sorted(lost))}; "
             "pass --rewrite for a deliberate history rewrite"
         )
-    return sha
 
 
 def push_branch(
@@ -198,13 +246,6 @@ def push_branch(
     preview: bool = False,
 ) -> None:
     """
-    Push the current branch to every pushurl of its push remote, each with its own lease.
-
-    The fetch URL is leased against the remote-tracking ref, every other
-    pushurl against its own branch tip; each only after `git cherry` shows it
-    holds no commit the new tip lacks. A mirror failure is reported after the
-    others were pushed; a canonical failure stops before any mirror.
-
     Args:
       repo_dir: checkout whose current branch is pushed.
       extra_args: flags appended to every `git push`.
@@ -213,73 +254,127 @@ def push_branch(
       rewrite: replace commits of the old canonical tip; the fetch URL skips
         the cherry check, mirrors only refuse commits the old tip never had.
       preview: print the pushes instead of running them.
+
     """
-    branch, remote = _push_target(repo_dir)
-    head = run(["rev-parse", "HEAD"], cwd=repo_dir)
-    if sign:
-        _base, signatures = _unpushed_signatures(repo_dir, remote, branch)
-        if not preview and signatures.get(head, "G") != "G":
-            raise PushRefusedError(
-                f"{repo_dir}: HEAD {head[:10]} is unsigned; run `pkgmgr push` to sign it"
+    refuse_unsafe_config(repo_dir)
+    with trusted_repo(repo_dir) as tdir:
+        target = open_target(repo_dir, tdir)
+        copy_head(target, tags=True)
+        old_tip = _old_tip(target, sign, preview)
+        plan = _Push(tuple(extra_args), refs, rewrite, preview, old_tip)
+        if target.fetch_url not in target.push_urls:
+            print(
+                f"[push] WARN {target.remote}: fetch URL is no pushurl; every URL is "
+                "leased as a mirror, tracking ref and upstream stay untouched"
             )
-
-    fetch_url = run(["remote", "get-url", "--", remote], cwd=repo_dir)
-    push_urls = run(
-        ["remote", "get-url", "--push", "--all", "--", remote], cwd=repo_dir
-    ).splitlines()
-    branch_ref = f"refs/heads/{branch}"
-    tracking = f"refs/remotes/{remote}/{branch}"
-    old_tip = _try_git(repo_dir, "rev-parse", "--verify", "--quiet", tracking)
-    if fetch_url not in push_urls:
-        print(
-            f"[push] WARN {remote}: fetch URL is no pushurl; every URL is leased "
-            "as a mirror, tracking ref and upstream stay untouched"
-        )
-
-    failed: list[str] = []
-    for url in sorted(push_urls, key=lambda u: u != fetch_url):
-        if url == fetch_url:
-            keep: tuple[str, ...] = () if rewrite else (head,)
-        else:
-            keep = (head, old_tip) if rewrite and old_tip else (head,)
-        try:
-            expect = _lease(
-                repo_dir,
-                url,
-                branch_ref,
-                tracking if url == fetch_url else None,
-                keep,
-                preview,
-            )
-            run(
-                [
-                    "push",
-                    "--follow-tags",
-                    "--no-recurse-submodules",
-                    f"--force-with-lease={branch_ref}:{expect}",
-                    *extra_args,
-                    "--",
-                    url,
-                    branch_ref,
-                    *refs,
-                ],
-                cwd=repo_dir,
-                preview=preview,
-            )
-        except (GitRunError, PushRefusedError) as exc:
-            if url == fetch_url:
-                raise
-            print(f"[push] FAILED {url}\n{exc}")
-            failed.append(url)
-            continue
-        print(f"[push] {url} <- {branch} {head[:10]}")
-        if url == fetch_url and not preview:
-            run(["update-ref", tracking, head], cwd=repo_dir)
-            if not _try_git(repo_dir, "rev-parse", "--abbrev-ref", "@{u}"):
-                run(["branch", f"--set-upstream-to={remote}/{branch}"], cwd=repo_dir)
-
+        failed: list[str] = []
+        ordered = sorted(target.push_urls, key=lambda u: u != target.fetch_url)
+        for index, url in enumerate(ordered):
+            if not _push_url(target, plan, index, url):
+                failed.append(url)
     if failed:
         raise PushRefusedError(f"{repo_dir}: push failed for {', '.join(failed)}")
+
+
+def _old_tip(target: Target, sign: bool, preview: bool) -> str | None:
+    """
+    Args:
+      target: the copied checkout.
+      sign: also refuse an unpushed, unsigned HEAD.
+      preview: skip that refusal.
+
+    Returns:
+      The canonical URL's branch tip, or None when it has no such branch.
+
+    """
+    if not sign:
+        return fetch_heads(
+            target, target.fetch_url, [target.branch], "refs/pkgmgr/base"
+        ).get(target.branch)
+    old_tip, candidates = bases(target)
+    _base, signatures = unpushed_signatures(target, candidates)
+    if not preview and signatures.get(target.head, "G") != "G":
+        raise PushRefusedError(
+            f"{target.repo_dir}: HEAD {target.head[:10]} is unsigned; "
+            "run `pkgmgr push` to sign it"
+        )
+    return old_tip
+
+
+def _lease(target: Target, plan: _Push, index: int, url: str) -> str:
+    if url == target.fetch_url:
+        return plan.old_tip or ""
+    tips = fetch_heads(target, url, [target.branch], f"refs/pkgmgr/lease/{index}")
+    return tips.get(target.branch) or ""
+
+
+def _keep(target: Target, plan: _Push, canonical: bool) -> tuple[str, ...]:
+    if canonical:
+        return () if plan.rewrite else (target.head,)
+    if plan.rewrite and plan.old_tip:
+        return (target.head, plan.old_tip)
+    return (target.head,)
+
+
+def _push_url(target: Target, plan: _Push, index: int, url: str) -> bool:
+    """
+    Args:
+      target: the copied checkout.
+      plan: the push options and the canonical URL's old tip.
+      index: position of the URL, naming its lease ref.
+      url: the URL pushed to.
+
+    Returns:
+      False when a mirror failed; the failure is printed.
+
+    Raises:
+      GitRunError, PushRefusedError: the canonical URL failed.
+
+    """
+    canonical = url == target.fetch_url
+    try:
+        expect = _lease(target, plan, index, url)
+        if expect and not plan.preview:
+            _refuse_lost(target, url, expect, _keep(target, plan, canonical))
+        cmd = [
+            "push",
+            "--follow-tags",
+            "--no-recurse-submodules",
+            "--no-verify",
+            f"--force-with-lease={target.branch_ref}:{expect}",
+            *plan.extra_args,
+            "--",
+            url,
+            f"{target.head}:{target.branch_ref}",
+            *plan.refs,
+        ]
+        if plan.preview:
+            print(
+                f"[PREVIEW] Would run in a temporary copy of {target.repo_dir!r}: "
+                f"git {' '.join(cmd)}"
+            )
+        else:
+            tgit(target.tdir, *cmd)
+    except (GitRunError, PushRefusedError) as exc:
+        if canonical:
+            raise
+        print(f"[push] FAILED {url}\n{exc}")
+        return False
+    print(f"[push] {url} <- {target.branch} {target.head[:10]}")
+    if canonical and not plan.preview:
+        _track(target)
+    return True
+
+
+def _track(target: Target) -> None:
+    tracking = f"refs/remotes/{target.remote}/{target.branch}"
+    run(["update-ref", tracking, target.head], cwd=target.repo_dir, scan=True)
+    if not try_git(target.repo_dir, "rev-parse", "--abbrev-ref", "@{u}"):
+        run(
+            ["branch", f"--set-upstream-to={target.remote}/{target.branch}"],
+            cwd=target.repo_dir,
+            scan=True,
+        )
 
 
 def _push_one(
@@ -302,9 +397,6 @@ def push_repo_dirs(
     jobs: int = 1,
     rewrite: bool = False,
 ) -> None:
-    """
-    Sign and push each ``(identifier, repo_dir)``, optionally in parallel.
-    """
     run_on_repos(
         repos,
         lambda rd: _push_one(rd, extra_args, sign, rewrite, preview),
@@ -323,9 +415,6 @@ def push_in_parallel(
     jobs: int = 1,
     rewrite: bool = False,
 ) -> None:
-    """
-    Sign and push each selected repository, optionally in parallel.
-    """
     push_repo_dirs(
         resolve_repos(selected_repos, repositories_base_dir, all_repos),
         extra_args,
