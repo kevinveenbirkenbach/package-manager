@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-# Param: $1 the test folder to discover, tests/unit or tests/integration.
+# Param: suite ($1) - the test folder to discover, tests/unit or tests/integration.
 suite="$1"
 
 git config --global --add safe.directory /opt/src/pkgmgr || true

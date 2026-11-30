@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Param: $1 IMAGE, the image name shown in the missing-nix error.
-# Param: $2 PKGMGR_DISTRO, the distro shown in the missing-nix error.
+# Param: IMAGE ($1) - the image name shown in the missing-nix error.
+# Param: PKGMGR_DISTRO ($2) - the distro shown in the missing-nix error.
 IMAGE="$1"
 PKGMGR_DISTRO="$2"
 
-if command -v git >/dev/null 2>&1; then
-  git config --global --add safe.directory /opt/src/pkgmgr || true
-  git config --global --add safe.directory /opt/src/pkgmgr/.git || true
-  git config --global --add safe.directory "*" || true
-fi
+bash scripts/test/container/safe-directory.sh
 
 echo ">>> preflight: nix must exist in image"
 if ! command -v nix >/dev/null 2>&1; then
@@ -24,10 +20,10 @@ echo ">>> nix version"
 nix --version
 
 if [[ -f /opt/src/pkgmgr/scripts/nix/lib/retry_403.sh ]]; then
-  # shellcheck source=SCRIPTDIR/../../nix/lib/retry_403.sh
+  # shellcheck source=/dev/null
   source /opt/src/pkgmgr/scripts/nix/lib/retry_403.sh
 elif [[ -f ./scripts/nix/lib/retry_403.sh ]]; then
-  # shellcheck source=SCRIPTDIR/../../nix/lib/retry_403.sh
+  # shellcheck source=/dev/null
   source ./scripts/nix/lib/retry_403.sh
 else
   echo "ERROR: retry helper not found: scripts/nix/lib/retry_403.sh"

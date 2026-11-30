@@ -18,7 +18,7 @@ if OUTPUT=$(docker run --rm \
     -w /opt/src/pkgmgr \
     -e NIX_CONFIG="${NIX_CONFIG}" \
     "${IMAGE}" \
-    bash -l scripts/test/container/env-virtual.sh 2>&1); then
+    bash -l scripts/test/container/env/virtual.sh 2>&1); then
 
     echo "$OUTPUT"
     echo

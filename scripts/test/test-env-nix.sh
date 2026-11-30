@@ -16,4 +16,4 @@ docker run --rm \
   -e REINSTALL_PKGMGR=1 \
   -e NIX_CONFIG="${NIX_CONFIG}" \
   "${IMAGE}" \
-  bash -l scripts/test/container/env-nix.sh "${IMAGE}" "${PKGMGR_DISTRO}"
+  bash -l scripts/test/container/env/nix.sh "${IMAGE}" "${PKGMGR_DISTRO}"

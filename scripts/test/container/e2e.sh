@@ -25,11 +25,7 @@ command -v nix >/dev/null || {
   exit 1
 }
 
-if command -v git >/dev/null 2>&1; then
-  git config --global --add safe.directory /opt/src/pkgmgr || true
-  git config --global --add safe.directory /opt/src/pkgmgr/.git || true
-  git config --global --add safe.directory "*" || true
-fi
+bash scripts/test/container/safe-directory.sh
 
 nix develop .#default --no-write-lock-file -c \
   python3 -m unittest discover \
