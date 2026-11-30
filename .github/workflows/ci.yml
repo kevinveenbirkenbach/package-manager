@@ -76,4 +76,4 @@ jobs:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: infinito-nexus/quality/.github/workflows/quality.yml@003eed66dd51592c3312a7c21ae429abead54d6f # v0.2.0
+    uses: infinito-nexus/quality/.github/workflows/quality.yml@53d7dfae01de1746e091706f1c817ff3dd7bd257 # v1.0.0
