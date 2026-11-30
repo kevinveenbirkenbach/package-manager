@@ -46,15 +46,10 @@ jobs:
       contents: read
     uses: ./.github/workflows/test-e2e.yml
 
-  test-virgin-user:
+  test-virgin:
     permissions:
       contents: read
-    uses: ./.github/workflows/test-virgin-user.yml
-
-  test-virgin-root:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/test-virgin-root.yml
+    uses: ./.github/workflows/test-virgin.yml
 
   lint-shell:
     permissions:
