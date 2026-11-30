@@ -54,14 +54,7 @@ class SecretServiceUnavailable(Exception):
     pass
 
 
-def secret_service_token() -> str:
-    """
-    Returns:
-        The GitHub token from the Secret Service, read without unlocking it.
-
-    Raises:
-        SecretServiceUnavailable: names why no token is available.
-    """
+def _secret_service_token() -> str:
     try:
         import secretstorage
     except ImportError as exc:
@@ -89,7 +82,7 @@ def secret_service_token() -> str:
 
 def _forge_access() -> tuple[str | None, str | None]:
     try:
-        return secret_service_token(), None
+        return _secret_service_token(), None
     except SecretServiceUnavailable as exc:
         return None, str(exc)
 

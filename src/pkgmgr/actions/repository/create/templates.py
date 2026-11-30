@@ -47,7 +47,14 @@ class TemplateRenderer:
             loader=FileSystemLoader(self.templates_dir),
             undefined=StrictUndefined,
             autoescape=select_autoescape(
-                enabled_extensions=("html", "htm", "xml"),
+                enabled_extensions=(
+                    "html",
+                    "htm",
+                    "xml",
+                    "html.j2",
+                    "htm.j2",
+                    "xml.j2",
+                ),
                 default_for_string=False,
                 default=False,
             ),
