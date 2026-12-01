@@ -14,6 +14,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from pkgmgr.actions.release.options import ReleaseOptions
 from pkgmgr.actions.release.retry import retry_release
 from pkgmgr.actions.release.workflow import release
 from pkgmgr.core.git import GitRunError
@@ -25,7 +26,7 @@ class TestReleaseRetry(unittest.TestCase):
     def test_retry_routes_to_retry_release_only(
         self, mock_release_impl, mock_retry_release
     ) -> None:
-        release(retry=True, preview=False)
+        release(ReleaseOptions(retry=True, expect_tree=None))
 
         mock_retry_release.assert_called_once()
         mock_release_impl.assert_not_called()
@@ -36,7 +37,7 @@ class TestReleaseRetry(unittest.TestCase):
     def test_retry_preview_passthrough(
         self, mock_release_impl, mock_retry_release
     ) -> None:
-        release(retry=True, preview=True)
+        release(ReleaseOptions(retry=True, preview=True, expect_tree=None))
 
         mock_retry_release.assert_called_once()
         mock_release_impl.assert_not_called()
@@ -50,12 +51,15 @@ class TestReleaseRetry(unittest.TestCase):
         # release_type/message/close/force must NOT trigger the full release flow
         # when retry=True.
         release(
-            retry=True,
-            release_type="major",
-            message="ignored body",
-            preview=False,
-            force=True,
-            close=True,
+            ReleaseOptions(
+                retry=True,
+                release_type="major",
+                message="ignored body",
+                preview=False,
+                force=True,
+                close=True,
+                expect_tree=None,
+            )
         )
 
         mock_retry_release.assert_called_once()

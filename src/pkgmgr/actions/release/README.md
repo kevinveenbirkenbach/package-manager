@@ -131,6 +131,23 @@ When `--close` is enabled:
 
 ---
 
+## Audited Tree (`--expect-tree <sha>`)
+
+Pins the release to an audited tree:
+
+- After the pull (`fetch` + `pull --ff-only`) and before any file is written,
+  `git rev-parse HEAD^{tree}` must equal the given full sha
+- Any other tree, also one a push brought in after the audit, aborts the
+  release with a non-zero exit before any release file is written; the
+  pull already ran and is not reverted, so HEAD and tracked files may
+  have moved
+- A release input (pyproject, changelogs, flake, packaging or Cargo
+  files) that exists but is untracked is not part of the audited tree,
+  so it aborts the release the same way
+- With `--retry` the check runs before anything is pushed
+
+---
+
 ## Execution Flow (ASCII Diagram)
 
 ```

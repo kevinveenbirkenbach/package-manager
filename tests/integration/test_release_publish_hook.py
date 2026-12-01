@@ -131,7 +131,7 @@ class TestReleaseCwdCheckout(unittest.TestCase):
         with (
             patch(
                 "pkgmgr.cli.commands.release.run_release",
-                side_effect=lambda **_kwargs: seen.append(os.getcwd()),
+                side_effect=lambda *_args, **_kwargs: seen.append(os.getcwd()),
             ),
             redirect_stdout(io.StringIO()),
         ):

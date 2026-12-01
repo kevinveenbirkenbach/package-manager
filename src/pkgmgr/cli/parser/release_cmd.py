@@ -5,20 +5,7 @@ import argparse
 from .common import add_identifier_arguments
 
 
-def add_release_subparser(
-    subparsers: argparse._SubParsersAction,
-) -> None:
-    """
-    Register the release command.
-    """
-    release_parser = subparsers.add_parser(
-        "release",
-        help=(
-            "Create a release for repository/ies by incrementing version "
-            "and updating the changelog."
-        ),
-    )
-
+def _add_version_arguments(release_parser: argparse.ArgumentParser) -> None:
     release_parser.add_argument(
         "release_type",
         nargs="?",
@@ -36,8 +23,8 @@ def add_release_subparser(
         help="Optional release message to add to the changelog and tag.",
     )
 
-    add_identifier_arguments(release_parser)
 
+def _add_flow_arguments(release_parser: argparse.ArgumentParser) -> None:
     release_parser.add_argument(
         "--close",
         action="store_true",
@@ -52,8 +39,7 @@ def add_release_subparser(
         "--force",
         action="store_true",
         help=(
-            "Skip the interactive preview+confirmation step and run the "
-            "release directly."
+            "Run the release directly, without the interactive preview and its prompt."
         ),
     )
 
@@ -61,6 +47,19 @@ def add_release_subparser(
         "--no-publish",
         action="store_true",
         help="Do not run publish automatically after a successful release.",
+    )
+
+
+def _add_safety_arguments(release_parser: argparse.ArgumentParser) -> None:
+    release_parser.add_argument(
+        "--expect-tree",
+        metavar="TREE",
+        default=None,
+        help=(
+            "Refuse to release unless HEAD's tree (git rev-parse HEAD^{tree}) "
+            "equals this full sha after the pull and before any file is "
+            "written; with --retry, before anything is pushed."
+        ),
     )
 
     release_parser.add_argument(
@@ -74,3 +73,19 @@ def add_release_subparser(
             "post-tag push or PyPI upload failed mid-flight."
         ),
     )
+
+
+def add_release_subparser(
+    subparsers: argparse._SubParsersAction,
+) -> None:
+    release_parser = subparsers.add_parser(
+        "release",
+        help=(
+            "Create a release for repository/ies by incrementing version "
+            "and updating the changelog."
+        ),
+    )
+    _add_version_arguments(release_parser)
+    add_identifier_arguments(release_parser)
+    _add_flow_arguments(release_parser)
+    _add_safety_arguments(release_parser)

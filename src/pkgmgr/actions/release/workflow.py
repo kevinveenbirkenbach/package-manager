@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+from dataclasses import dataclass, replace
 
 from pkgmgr.actions.branch import close_branch
 from pkgmgr.actions.repository.push import (
@@ -12,7 +13,7 @@ from pkgmgr.actions.repository.push import (
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.commands import add, commit, tag_annotated
 from pkgmgr.core.git.queries import get_current_branch
-from pkgmgr.core.repository.paths import resolve_repo_paths
+from pkgmgr.core.repository.paths import RepoPaths, resolve_repo_paths
 
 from .files import (
     update_cargo_version,
@@ -26,87 +27,91 @@ from .files import (
 )
 from .git_ops import (
     ensure_clean_and_synced,
+    ensure_head_tree,
+    ensure_inputs_tracked,
     is_highest_version_tag,
     update_latest_tag,
 )
+from .options import ReleaseOptions
 from .package_name import resolve_package_name
 from .prompts import confirm_proceed_release, should_delete_branch
 from .retry import retry_release
 from .versioning import bump_semver, determine_current_version
 
+MAIN_BRANCHES = ("main", "master")
+CARGO_FILES = ("Cargo.toml", "Cargo.lock")
 
-def _release_impl(
-    pyproject_path: str = "pyproject.toml",
-    changelog_path: str = "CHANGELOG.md",
-    release_type: str = "patch",
-    message: str | None = None,
-    preview: bool = False,
-    close: bool = False,
-    force: bool = False,
-) -> None:
-    # Determine current branch early
+
+@dataclass(frozen=True)
+class _Prepared:
+    branch: str
+    version: str
+    tag: str
+    tag_message: str
+    files: list[str]
+
+
+def _current_branch() -> str:
     try:
-        branch = get_current_branch() or "main"
+        return get_current_branch() or "main"
     except GitRunError:
-        branch = "main"
-    print(f"Releasing on branch: {branch}")
+        return "main"
 
-    refuse_unsafe_config(".")
-    # Pull BEFORE making any modifications
-    ensure_clean_and_synced(preview=preview)
 
-    repo_root = os.path.dirname(os.path.abspath(pyproject_path))
-    current_ver = determine_current_version(repo_root)
-    new_ver = bump_semver(current_ver, release_type)
-    new_ver_str = str(new_ver)
-    new_tag = new_ver.to_tag(with_prefix=True)
+def _existing(files: list[str | None]) -> list[str]:
+    return [p for p in files if isinstance(p, str) and p and os.path.exists(p)]
 
-    mode = "PREVIEW" if preview else "REAL"
-    print(f"Release mode: {mode}")
-    print(f"Current version: {current_ver}")
-    print(f"New version:     {new_ver_str} ({release_type})")
 
-    paths = resolve_repo_paths(repo_root)
-
-    # --- Update versioned files ------------------------------------------------
-
-    update_pyproject_version(pyproject_path, new_ver_str, preview=preview)
-
-    changelog_message = update_changelog(
-        changelog_path,
-        new_ver_str,
-        message=message,
-        preview=preview,
+def _release_files(
+    options: ReleaseOptions, paths: RepoPaths, extra: list[str]
+) -> list[str]:
+    return _existing(
+        [
+            options.pyproject_path,
+            options.changelog_path,
+            paths.flake_nix,
+            paths.arch_pkgbuild,
+            paths.rpm_spec,
+            paths.debian_changelog,
+            *extra,
+        ]
     )
 
-    update_flake_version(paths.flake_nix, new_ver_str, preview=preview)
 
-    cargo_files = update_cargo_version(repo_root, new_ver_str, preview=preview)
+def _next_version(options: ReleaseOptions, repo_root: str):
+    current_ver = determine_current_version(repo_root)
+    new_ver = bump_semver(current_ver, options.release_type)
+    print(f"Release mode: {'PREVIEW' if options.preview else 'REAL'}")
+    print(f"Current version: {current_ver}")
+    print(f"New version:     {new_ver} ({options.release_type})")
+    return new_ver
 
+
+def _update_packaging_versions(paths: RepoPaths, version: str, preview: bool) -> None:
     if paths.arch_pkgbuild:
-        update_pkgbuild_version(paths.arch_pkgbuild, new_ver_str, preview=preview)
+        update_pkgbuild_version(paths.arch_pkgbuild, version, preview=preview)
     else:
         print(
             "[INFO] No PKGBUILD found (packaging/arch/PKGBUILD or PKGBUILD). Skipping."
         )
 
     if paths.rpm_spec:
-        update_spec_version(paths.rpm_spec, new_ver_str, preview=preview)
+        update_spec_version(paths.rpm_spec, version, preview=preview)
     else:
         print("[INFO] No RPM spec file found. Skipping spec version update.")
 
-    effective_message: str | None = message
-    if isinstance(changelog_message, str) and changelog_message.strip():
-        effective_message = changelog_message.strip()
 
+def _update_packaging_changelogs(
+    paths: RepoPaths, version: str, message: str | None, preview: bool
+) -> None:
     package_name = resolve_package_name(paths)
 
     if paths.debian_changelog:
         update_debian_changelog(
             paths.debian_changelog,
             package_name=package_name,
-            new_version=new_ver_str,
-            message=effective_message,
+            new_version=version,
+            message=message,
             preview=preview,
         )
     else:
@@ -116,152 +121,150 @@ def _release_impl(
         update_spec_changelog(
             spec_path=paths.rpm_spec,
             package_name=package_name,
-            new_version=new_ver_str,
-            message=effective_message,
+            new_version=version,
+            message=message,
             preview=preview,
         )
 
-    # --- Git commit / tag / push ----------------------------------------------
 
-    commit_msg = f"Release version {new_ver_str}"
-    tag_msg = effective_message or commit_msg
+def _update_files(
+    options: ReleaseOptions, repo_root: str, paths: RepoPaths, version: str
+) -> tuple[str | None, list[str]]:
+    """
+    Returns:
+      The effective release message and the Cargo files that were updated.
+    """
+    preview = options.preview
+    update_pyproject_version(options.pyproject_path, version, preview=preview)
+    changelog_message = update_changelog(
+        options.changelog_path,
+        version,
+        message=options.message,
+        preview=preview,
+    )
+    update_flake_version(paths.flake_nix, version, preview=preview)
+    cargo_files = update_cargo_version(repo_root, version, preview=preview)
+    _update_packaging_versions(paths, version, preview)
 
-    files_to_add = [
-        pyproject_path,
-        changelog_path,
-        paths.flake_nix,
-        paths.arch_pkgbuild,
-        paths.rpm_spec,
-        paths.debian_changelog,
-        *cargo_files,
-    ]
-    existing_files = [
-        p for p in files_to_add if isinstance(p, str) and p and os.path.exists(p)
-    ]
+    message = options.message
+    if isinstance(changelog_message, str) and changelog_message.strip():
+        message = changelog_message.strip()
 
-    if preview:
-        add(existing_files, preview=True)
-        commit(commit_msg, all=True, preview=True)
-        sign_unpushed(".", preview=True)
-        tag_annotated(new_tag, tag_msg, preview=True)
-        push_branch(".", [], sign=True, refs=(new_tag,), preview=True)
+    _update_packaging_changelogs(paths, version, message, preview)
+    return message, cargo_files
 
-        if is_highest_version_tag(new_tag):
-            update_latest_tag(new_tag, preview=True)
+
+def _prepare(options: ReleaseOptions, branch: str) -> _Prepared:
+    repo_root = os.path.dirname(os.path.abspath(options.pyproject_path))
+    paths = resolve_repo_paths(repo_root)
+    cargo_inputs = [os.path.join(repo_root, name) for name in CARGO_FILES]
+    ensure_inputs_tracked(
+        options.expect_tree, _release_files(options, paths, cargo_inputs)
+    )
+    new_ver = _next_version(options, repo_root)
+    version = str(new_ver)
+    message, cargo_files = _update_files(options, repo_root, paths, version)
+    return _Prepared(
+        branch=branch,
+        version=version,
+        tag=new_ver.to_tag(with_prefix=True),
+        tag_message=message or f"Release version {version}",
+        files=_release_files(options, paths, cargo_files),
+    )
+
+
+def _commit_tag_push(prepared: _Prepared, preview: bool) -> None:
+    add(prepared.files, preview=preview)
+    commit(f"Release version {prepared.version}", all=True, preview=preview)
+    sign_unpushed(".", preview=preview)
+    tag_annotated(prepared.tag, prepared.tag_message, preview=preview)
+    push_branch(".", [], sign=True, refs=(prepared.tag,), preview=preview)
+
+
+def _finish_preview(prepared: _Prepared, options: ReleaseOptions) -> None:
+    tag = prepared.tag
+    if is_highest_version_tag(tag):
+        update_latest_tag(tag, preview=True)
+    else:
+        print(f"[PREVIEW] Skipping 'latest' update (tag {tag} is not the highest).")
+
+    branch = prepared.branch
+    if options.close and branch not in MAIN_BRANCHES:
+        if options.force:
+            print(f"[PREVIEW] Would delete branch {branch} (forced).")
         else:
             print(
-                f"[PREVIEW] Skipping 'latest' update (tag {new_tag} is not the highest)."
+                f"[PREVIEW] Would ask whether to delete branch {branch} after release."
             )
 
-        if close and branch not in ("main", "master"):
-            if force:
-                print(f"[PREVIEW] Would delete branch {branch} (forced).")
-            else:
-                print(
-                    f"[PREVIEW] Would ask whether to delete branch {branch} after release."
-                )
-        return
 
-    add(existing_files, preview=False)
-    commit(commit_msg, all=True, preview=False)
-    sign_unpushed(".", preview=False)
-    tag_annotated(new_tag, tag_msg, preview=False)
-
-    push_branch(".", [], sign=True, refs=(new_tag,), preview=False)
-
-    # Update 'latest' only if this is the highest version tag
+def _move_latest(tag: str) -> None:
     try:
-        if is_highest_version_tag(new_tag):
-            update_latest_tag(new_tag, preview=False)
+        if is_highest_version_tag(tag):
+            update_latest_tag(tag, preview=False)
         else:
-            print(
-                f"[INFO] Skipping 'latest' update (tag {new_tag} is not the highest)."
-            )
+            print(f"[INFO] Skipping 'latest' update (tag {tag} is not the highest).")
     except GitRunError as exc:
-        print(f"[WARN] Failed to update floating 'latest' tag for {new_tag}: {exc}")
+        print(f"[WARN] Failed to update floating 'latest' tag for {tag}: {exc}")
         print("'latest' tag was not updated.")
 
-    print(f"Release {new_ver_str} completed.")
 
-    if close:
-        if branch in ("main", "master"):
-            print(
-                f"[INFO] close=True but current branch is {branch}; skipping branch deletion."
-            )
-            return
-
-        if not should_delete_branch(force=force):
-            print(f"[INFO] Branch deletion declined. Keeping branch {branch}.")
-            return
-
-        print(f"[INFO] Deleting branch {branch} after successful release...")
-        try:
-            close_branch(name=branch, base_branch="main", cwd=".")
-        except (RuntimeError, GitRunError) as exc:
-            print(f"[WARN] Failed to close branch {branch} automatically: {exc}")
-
-
-def release(
-    pyproject_path: str = "pyproject.toml",
-    changelog_path: str = "CHANGELOG.md",
-    release_type: str = "patch",
-    message: str | None = None,
-    preview: bool = False,
-    force: bool = False,
-    close: bool = False,
-    retry: bool = False,
-) -> None:
-    if retry:
-        retry_release(pyproject_path=pyproject_path, preview=preview)
-        return
-
-    if preview:
-        _release_impl(
-            pyproject_path=pyproject_path,
-            changelog_path=changelog_path,
-            release_type=release_type,
-            message=message,
-            preview=True,
-            close=close,
-            force=force,
+def _close_released_branch(branch: str, force: bool) -> None:
+    if branch in MAIN_BRANCHES:
+        print(
+            f"[INFO] close=True but current branch is {branch}; skipping branch deletion."
         )
         return
 
-    # If force or non-interactive: no preview+confirmation step
-    if force or (not sys.stdin.isatty()):
-        _release_impl(
-            pyproject_path=pyproject_path,
-            changelog_path=changelog_path,
-            release_type=release_type,
-            message=message,
-            preview=False,
-            close=close,
-            force=force,
-        )
+    if not should_delete_branch(force=force):
+        print(f"[INFO] Branch deletion declined. Keeping branch {branch}.")
+        return
+
+    print(f"[INFO] Deleting branch {branch} after successful release...")
+    try:
+        close_branch(name=branch, base_branch="main", cwd=".")
+    except (RuntimeError, GitRunError) as exc:
+        print(f"[WARN] Failed to close branch {branch} automatically: {exc}")
+
+
+def _release_impl(options: ReleaseOptions) -> None:
+    branch = _current_branch()
+    print(f"Releasing on branch: {branch}")
+
+    refuse_unsafe_config(".")
+    ensure_clean_and_synced(preview=options.preview)
+    ensure_head_tree(options.expect_tree)
+
+    prepared = _prepare(options, branch)
+    _commit_tag_push(prepared, options.preview)
+
+    if options.preview:
+        _finish_preview(prepared, options)
+        return
+
+    _move_latest(prepared.tag)
+    print(f"Release {prepared.version} completed.")
+
+    if options.close:
+        _close_released_branch(branch, options.force)
+
+
+def release(options: ReleaseOptions) -> None:
+    if options.retry:
+        ensure_head_tree(options.expect_tree)
+        retry_release(pyproject_path=options.pyproject_path, preview=options.preview)
+        return
+
+    if options.preview or options.force or not sys.stdin.isatty():
+        _release_impl(options)
         return
 
     print("[INFO] Running preview before actual release...\n")
-    _release_impl(
-        pyproject_path=pyproject_path,
-        changelog_path=changelog_path,
-        release_type=release_type,
-        message=message,
-        preview=True,
-        close=close,
-        force=force,
-    )
+    _release_impl(replace(options, preview=True))
 
     if not confirm_proceed_release():
         print()
         return
 
     print("\n[INFO] Running REAL release...\n")
-    _release_impl(
-        pyproject_path=pyproject_path,
-        changelog_path=changelog_path,
-        release_type=release_type,
-        message=message,
-        preview=False,
-        close=close,
-        force=force,
-    )
+    _release_impl(options)
