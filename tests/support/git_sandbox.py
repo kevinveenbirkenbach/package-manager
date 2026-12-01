@@ -33,6 +33,28 @@ def git(cwd: str, *args: str) -> str:
     ).stdout.strip()
 
 
+def origin_and_repo(root: str) -> tuple[str, str]:
+    """
+    Args:
+        root: the directory that holds both repositories.
+
+    Returns:
+        The paths of the bare `origin.git` and of `repo`, whose `main`
+        tracks origin and carries one pushed commit adding `init.txt`.
+    """
+    origin = os.path.join(root, "origin.git")
+    repo = os.path.join(root, "repo")
+    git(root, "init", "--bare", "-b", "main", origin)
+    git(root, "init", "-b", "main", repo)
+    git(repo, "remote", "add", "origin", origin)
+    with open(os.path.join(repo, "init.txt"), "w") as fh:
+        fh.write("init")
+    git(repo, "add", "init.txt")
+    git(repo, "commit", "-m", "init")
+    git(repo, "push", "-u", "origin", "main")
+    return origin, repo
+
+
 def isolated_root(case: unittest.TestCase, env: dict[str, str]) -> str:
     """
     Args:

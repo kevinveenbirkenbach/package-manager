@@ -12,7 +12,7 @@ from unittest.mock import patch
 from pkgmgr.actions.branch import gc
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.actions.gc.risk import docker_items, plan
-from tests.support.git_sandbox import git, isolated_root
+from tests.support.git_sandbox import git, isolated_root, origin_and_repo
 
 DAY = 86400
 REAL_RUN = subprocess.run
@@ -183,13 +183,7 @@ class RiskPlanFixture:
             git(self.repo, "push", "origin", "main")
 
     def _repos(self) -> None:
-        self.origin = os.path.join(self.root, "origin.git")
-        self.repo = os.path.join(self.root, "repo")
-        git(self.root, "init", "--bare", "-b", "main", self.origin)
-        git(self.root, "init", "-b", "main", self.repo)
-        git(self.repo, "remote", "add", "origin", self.origin)
-        self._commit(self.repo, "init")
-        git(self.repo, "push", "-u", "origin", "main")
+        self.origin, self.repo = origin_and_repo(self.root)
         self._branch("cherry", push=False)
         for name in ("done", "stack", "old"):
             self._branch(name, push=True, merge=True)

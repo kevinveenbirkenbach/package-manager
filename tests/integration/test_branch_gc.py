@@ -13,7 +13,7 @@ from pkgmgr.actions.branch import gc
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.parser import create_parser
-from tests.support.git_sandbox import git, isolated_root
+from tests.support.git_sandbox import git, isolated_root, origin_and_repo
 
 
 def docker_available() -> bool:
@@ -27,13 +27,7 @@ def docker_available() -> bool:
 class GcFixture:
     def setUp(self) -> None:
         self.root = isolated_root(self, {})
-        self.origin = os.path.join(self.root, "origin.git")
-        self.repo = os.path.join(self.root, "repo")
-        git(self.root, "init", "--bare", "-b", "main", self.origin)
-        git(self.root, "init", "-b", "main", self.repo)
-        git(self.repo, "remote", "add", "origin", self.origin)
-        self._commit("init")
-        git(self.repo, "push", "-u", "origin", "main")
+        self.origin, self.repo = origin_and_repo(self.root)
 
         self._branch_with_commit("merged")
         git(self.repo, "merge", "--no-ff", "-m", "merge merged", "merged")
