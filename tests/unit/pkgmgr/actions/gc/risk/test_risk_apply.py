@@ -11,6 +11,7 @@ from tests.unit.pkgmgr.actions.gc.risk.risk_fixture import (
     DANGLING_ID,
     OLD_CACHE,
     RiskPlanFixture,
+    write,
 )
 
 
@@ -114,25 +115,21 @@ class TestApplyLow(RiskPlanFixture, unittest.TestCase):
         self.assertTrue(os.path.isdir(self.wt["done"]))
         self.assertTrue(os.path.isfile(self.t["old-done.log"]))
 
-    def _owners_after_plan(self, content: str | None) -> tuple[int, dict]:
+    def _after_plan(self, change) -> tuple[int, dict]:
         real_apply = plan._apply
 
-        def rewrite_then_apply(*args):
-            if content is None:
-                os.unlink(self.owners)
-            else:
-                with open(self.owners, "w") as fh:
-                    fh.write(content)
+        def change_then_apply(*args):
+            change()
             return real_apply(*args)
 
-        with patch.object(plan, "_apply", side_effect=rewrite_then_apply):
+        with patch.object(plan, "_apply", side_effect=change_then_apply):
             code, printed, _ = self.run_gc(level="low", apply=True)
         return code, printed
 
     def test_owner_status_changed_after_plan_keeps_the_scratch(self) -> None:
         running = json.dumps({self.t["old-stopped"]: "running"})
 
-        code, printed = self._owners_after_plan(running)
+        code, printed = self._after_plan(lambda: write(self.owners, running))
         stopped = self.entry(printed, self.t["old-stopped"])
 
         self.assertEqual(code, 0)
@@ -142,7 +139,7 @@ class TestApplyLow(RiskPlanFixture, unittest.TestCase):
         self.assertTrue(os.path.isdir(self.t["old-stopped"]))
 
     def test_owner_file_gone_after_plan_fails_and_keeps_the_scratch(self) -> None:
-        code, printed = self._owners_after_plan(None)
+        code, printed = self._after_plan(lambda: os.unlink(self.owners))
 
         self.assertEqual(code, 1)
         for name in ("old-stopped", "old-done.log"):
@@ -151,21 +148,47 @@ class TestApplyLow(RiskPlanFixture, unittest.TestCase):
             )
             self.assertTrue(os.path.lexists(self.t[name]), name)
 
-    def test_mount_below_scratch_is_never_low(self) -> None:
-        real_walk = tmp_items.walk
+    def test_docker_items_no_longer_low_after_plan_are_kept(self) -> None:
+        def nothing_low() -> None:
+            df = json.loads(self.docker.df)
+            for row in df["Containers"]:
+                row["LocalVolumes"] = "1"
+            for row in df["BuildCache"]:
+                row["InUse"] = "true"
+            self.docker.df = json.dumps(df)
+            self.docker.calls.clear()
 
-        def mounted(path, *args):
-            stats = real_walk(path, *args)
-            if path == self.t["old-stopped"]:
-                stats.mounts = 1
-            return stats
-
-        with patch.object(tmp_items, "walk", side_effect=mounted):
-            code, printed, _ = self.run_gc(level="low", apply=True)
+        code, printed = self._after_plan(nothing_low)
+        changed = {
+            e["name"]: e["result"]
+            for e in printed["items"]
+            if e["kind"] in ("build-cache", "container")
+        }
 
         self.assertEqual(code, 0)
-        self.assertNotIn(self.t["old-stopped"], self.risks(printed))
-        self.assertTrue(os.path.isdir(self.t["old-stopped"]))
+        self.assertEqual(
+            changed,
+            dict.fromkeys((OLD_CACHE, BARE_CONTAINER), "skipped: changed since plan"),
+        )
+        self.assertEqual(self.docker.writes(), [["image", "rm", DANGLING_ID]])
+
+    def test_mount_at_or_below_scratch_is_never_low(self) -> None:
+        stopped = self.t["old-stopped"]
+        table = os.path.join(self.root, "mountinfo")
+        for point in (stopped, os.path.join(stopped, "deep"), None):
+            with self.subTest(point=point):
+                if point is None:
+                    table_path = os.path.join(self.root, "absent")
+                else:
+                    escaped = point.replace(" ", "\\040")
+                    write(table, f"36 35 98:0 / {escaped} rw - ext4 /dev/x rw\n")
+                    table_path = table
+                with patch.object(tmp_items, "MOUNTINFO", table_path):
+                    code, printed, _ = self.run_gc(level="low", apply=True)
+
+                self.assertEqual(code, 0)
+                self.assertNotIn(stopped, self.risks(printed))
+                self.assertTrue(os.path.isdir(stopped))
 
 
 if __name__ == "__main__":

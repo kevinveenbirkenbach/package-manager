@@ -15,7 +15,6 @@ class TreeStats:
     newest_mtime: float = 0.0
     foreign_entries: int = 0
     unreadable: int = 0
-    mounts: int = 0
     cores: list[str] = field(default_factory=list)
 
 
@@ -56,8 +55,7 @@ def walk(path: str, dev: int | None = None) -> TreeStats:
     Returns:
         Allocated bytes (st_blocks * 512, each hard-linked inode once), the
         newest mtime, entries not owned by the current uid (none counted below a
-        foreign one), directories that could not be listed, entries on
-        another filesystem (counted, never descended into), and the regular
+        foreign one), directories that could not be listed, and the regular
         files named `core` or `core.<digits>`.
     """
     stats = TreeStats()
@@ -85,6 +83,4 @@ def walk(path: str, dev: int | None = None) -> TreeStats:
                 continue
             if child.st_dev == dev:
                 stack.append((entry.path, child, pruned or foreign))
-            else:
-                stats.mounts += 1
     return stats

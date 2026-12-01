@@ -160,22 +160,27 @@ def docker_items(now: float) -> tuple[list[dict], list[str]]:
     ], []
 
 
-def delete_docker(entry: dict) -> str:
+def delete_docker(entry: dict, now: float) -> str:
     """
     Args:
         entry: a low image, build-cache or container item of the plan.
+        now: as docker_items takes it.
 
     Returns:
-        done, or skipped with the reason: an image no longer dangling right
-        before its delete, or a kind that is never low.
+        done, or skipped with the reason: an item that docker no longer
+        lists as low right before its delete, or a kind that is never low.
 
     Raises:
         subprocess.CalledProcessError: when docker refuses the delete.
     """
     name = entry["name"]
+    fresh, _ = docker_items(now)
+    if not any(
+        i["kind"] == entry["kind"] and i["name"] == name and i["risk"] == LOW
+        for i in fresh
+    ):
+        return "skipped: changed since plan"
     if entry["kind"] == "image":
-        if name not in set(_docker(DANGLING).split()):
-            return "skipped: no longer dangling"
         _docker(["image", "rm", name])
     elif entry["kind"] == "build-cache":
         _docker(

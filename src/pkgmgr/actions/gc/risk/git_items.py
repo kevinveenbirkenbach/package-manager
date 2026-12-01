@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from pkgmgr.actions.branch.gc import (
+    FORGE_UNAVAILABLE,
     Item,
     Repo,
     _git,
@@ -15,7 +16,6 @@ from pkgmgr.actions.worktree.hooks import FINI_HOOK
 from .levels import HIGH, LOW, MEDIUM, item
 
 LOCAL_PROOF = ("ancestor", "patch")
-FORGE_UNAVAILABLE = "forge unavailable"
 TREE_STEPS = (f"hook:{FINI_HOOK}", "worktree")
 
 

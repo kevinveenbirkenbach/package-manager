@@ -12,6 +12,7 @@ from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.actions.gc.risk import plan
 from pkgmgr.cli.commands.worktree import handle_gc
 from pkgmgr.cli.parser import create_parser
+from tests.support.git_sandbox import git
 from tests.unit.pkgmgr.actions.gc.risk.risk_fixture import (
     BARE_CONTAINER,
     BUSY_CACHE,
@@ -59,6 +60,14 @@ class TestRiskRules(RiskPlanFixture, unittest.TestCase):
         self.assertEqual(done["risk"], "low")
         self.assertEqual(done["pr"], "unknown")
         self.assertEqual(done["skip"], "forge unavailable")
+
+    def test_forge_absence_never_hides_a_worktree_hold(self) -> None:
+        self.forge = ForgeFacts(unavailable="no GitHub token")
+        git(self.repo, "worktree", "lock", "--reason", "kept", self.wt["done"])
+        _, printed, _ = self.run_gc(level="high")
+        done = self.entry(printed, self.wt["done"])
+
+        self.assertEqual((done["risk"], done["skip"]), ("medium", "lock: kept"))
 
     def test_open_pull_request_is_not_low(self) -> None:
         self.forge = ForgeFacts(open_heads={"done": 9})

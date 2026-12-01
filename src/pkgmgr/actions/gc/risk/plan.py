@@ -98,7 +98,7 @@ def _delete(
 ) -> str:
     try:
         if entry["kind"] in DOCKER_KINDS:
-            return delete_docker(entry)
+            return delete_docker(entry, now)
         if entry["kind"] == "tmp":
             return delete_tmp(
                 entry, read_owners(owners_file), now, _process_cwds()
