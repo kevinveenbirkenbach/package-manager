@@ -14,12 +14,4 @@ docker run --rm \
   -e TEST_PATTERN="${TEST_PATTERN}" \
   -e NIX_CONFIG="${NIX_CONFIG}" \
   "pkgmgr-${PKGMGR_DISTRO}" \
-  bash -lc '
-    set -e;
-    git config --global --add safe.directory /opt/src/pkgmgr || true;
-    nix develop .#default --no-write-lock-file -c \
-      python3 -m unittest discover \
-        -s tests/integration \
-        -t /opt/src/pkgmgr \
-        -p "$TEST_PATTERN";
-  '
+  bash -l scripts/test/container/unittest.sh tests/integration
