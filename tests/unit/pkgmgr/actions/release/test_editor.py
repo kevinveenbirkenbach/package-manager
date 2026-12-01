@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import unittest
-from unittest import mock
+import unittest.mock
 
 from pkgmgr.actions.release.files.editor import _open_editor_for_changelog
 
 
 class TestOpenEditorForChangelog(unittest.TestCase):
-    def _buffer(self, **kwargs: object) -> str:
-        """Returns: what the editor was handed, with the editor itself a no-op."""
+    def _edit(self, **kwargs: object) -> tuple[str, str]:
+        """Returns: what the editor was handed and the kept entry, editor a no-op."""
         seen: dict[str, str] = {}
 
         def record(argv: list[str]) -> int:
@@ -16,11 +15,14 @@ class TestOpenEditorForChangelog(unittest.TestCase):
                 seen["text"] = handle.read()
             return 0
 
-        with mock.patch(
+        with unittest.mock.patch(
             "pkgmgr.actions.release.files.editor.subprocess.call", side_effect=record
         ):
-            _open_editor_for_changelog(**kwargs)
-        return seen["text"]
+            kept = _open_editor_for_changelog(**kwargs)
+        return seen["text"], kept
+
+    def _buffer(self, **kwargs: object) -> str:
+        return self._edit(**kwargs)[0]
 
     def test_the_rejection_reaches_the_editor_the_entry_is_fixed_in(self) -> None:
         text = self._buffer(
@@ -37,19 +39,7 @@ class TestOpenEditorForChangelog(unittest.TestCase):
                 self.assertTrue(line.startswith(";"), line)
 
     def test_a_finding_never_lands_in_the_entry(self) -> None:
-        seen: dict[str, str] = {}
-
-        def rewrite(argv: list[str]) -> int:
-            with open(argv[1], encoding="utf-8") as handle:
-                seen["text"] = handle.read()
-            return 0
-
-        with mock.patch(
-            "pkgmgr.actions.release.files.editor.subprocess.call", side_effect=rewrite
-        ):
-            kept = _open_editor_for_changelog(
-                initial_message="- a bullet", findings=["MD036 somewhere"]
-            )
+        _, kept = self._edit(initial_message="- a bullet", findings=["MD036 somewhere"])
         self.assertEqual(kept, "- a bullet")
 
     def test_without_findings_the_header_stays_as_it_was(self) -> None:

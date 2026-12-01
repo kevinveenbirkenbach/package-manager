@@ -4,9 +4,8 @@ import json
 import os
 import shutil
 import tempfile
-import unittest
+import unittest.mock
 from types import SimpleNamespace
-from unittest import mock
 
 from pkgmgr.actions.code_scanning import (
     CodeScanningError,
@@ -52,11 +51,13 @@ class TestDownloadCodeScanning(unittest.TestCase):
     def test_writes_alerts_summary_and_analyses(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (
-                mock.patch(
+                unittest.mock.patch(
                     "pkgmgr.actions.code_scanning.shutil.which",
                     return_value="/usr/bin/gh",
                 ),
-                mock.patch("pkgmgr.actions.code_scanning._gh", side_effect=_fake_gh),
+                unittest.mock.patch(
+                    "pkgmgr.actions.code_scanning._gh", side_effect=_fake_gh
+                ),
             ):
                 result = download_code_scanning(output_dir=tmp)
 
@@ -74,10 +75,12 @@ class TestDownloadCodeScanning(unittest.TestCase):
 
     def test_default_output_dir_uses_repo_name(self) -> None:
         with (
-            mock.patch(
+            unittest.mock.patch(
                 "pkgmgr.actions.code_scanning.shutil.which", return_value="/usr/bin/gh"
             ),
-            mock.patch("pkgmgr.actions.code_scanning._gh", side_effect=_fake_gh),
+            unittest.mock.patch(
+                "pkgmgr.actions.code_scanning._gh", side_effect=_fake_gh
+            ),
         ):
             result = download_code_scanning()
         self.addCleanup(shutil.rmtree, "/tmp/pkgmgr-cs-test", ignore_errors=True)
@@ -88,7 +91,9 @@ class TestDownloadCodeScanning(unittest.TestCase):
 
     def test_errors_when_gh_missing(self) -> None:
         with (
-            mock.patch("pkgmgr.actions.code_scanning.shutil.which", return_value=None),
+            unittest.mock.patch(
+                "pkgmgr.actions.code_scanning.shutil.which", return_value=None
+            ),
             self.assertRaises(CodeScanningError),
         ):
             download_code_scanning(output_dir="/tmp/should-not-be-created")

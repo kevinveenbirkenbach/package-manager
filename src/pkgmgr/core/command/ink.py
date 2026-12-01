@@ -68,7 +68,7 @@ def create_ink(
     # Mark local repo scripts as executable if needed
     try:
         if os.path.realpath(command).startswith(os.path.realpath(repo_dir)):
-            os.chmod(command, 0o755)
+            os.chmod(command, 0o700)
     except OSError as e:
         if not quiet:
             print(f"Failed to set permissions on '{command}': {e}")

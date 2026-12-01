@@ -14,7 +14,7 @@ class TestIntegrationReposCreatePreview(unittest.TestCase):
         try:
             repos_mod = importlib.import_module("pkgmgr.cli.commands.repos")
         except ImportError as exc:
-            self.skipTest(f"CLI module not available: {exc}")
+            raise unittest.SkipTest(f"CLI module not available: {exc}") from exc
 
         handle = getattr(repos_mod, "handle_repos_command", None)
         if handle is None:

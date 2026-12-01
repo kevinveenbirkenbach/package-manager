@@ -79,7 +79,7 @@ class TestCreateInk(unittest.TestCase):
             command_path = os.path.join(repo_dir, "main.sh")
             with open(command_path, "w", encoding="utf-8") as f:
                 f.write("#!/bin/sh\necho mytool\n")
-            os.chmod(command_path, 0o755)
+            os.chmod(command_path, 0o700)
 
             repo = {
                 "command": command_path,

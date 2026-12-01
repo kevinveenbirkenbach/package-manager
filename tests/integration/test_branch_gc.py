@@ -534,7 +534,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         hook = os.path.join(self.repo, ".git", "hooks", "reference-transaction")
         with open(hook, "w") as fh:
             fh.write(f"#!/bin/sh\ntouch {marker}\n")
-        os.chmod(hook, 0o755)
+        os.chmod(hook, 0o700)
         plan = self._plan(host_ns=True, cwds={})
         item = self._items(plan)["merged"]
 

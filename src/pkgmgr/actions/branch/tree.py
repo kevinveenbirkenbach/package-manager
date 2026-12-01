@@ -50,17 +50,15 @@ def _cache_path(owner: str, name: str) -> str:
     return os.path.join(base, "pkgmgr", "forge", owner, f"{name}.json")
 
 
-def secret_service_token() -> tuple[str | None, str | None]:
-    """
-    Read the GitHub token from the Secret Service without unlocking it.
+class SecretServiceUnavailable(Exception):
+    pass
 
-    Returns:
-        (token, None), or (None, why no token is available).
-    """
+
+def _secret_service_token() -> str:
     try:
         import secretstorage
-    except ImportError:
-        return None, "secretstorage not installed"
+    except ImportError as exc:
+        raise SecretServiceUnavailable("secretstorage not installed") from exc
     key = build_keyring_key("github", GITHUB_HOST, None)
     try:
         connection = secretstorage.dbus_init()
@@ -72,14 +70,21 @@ def secret_service_token() -> tuple[str | None, str | None]:
             )
             unlocked = [item for item in items if not item.is_locked()]
             if not items:
-                return None, "no GitHub token in the Secret Service"
+                raise SecretServiceUnavailable("no GitHub token in the Secret Service")
             if not unlocked:
-                return None, "Secret Service locked"
-            return unlocked[0].get_secret().decode(), None
+                raise SecretServiceUnavailable("Secret Service locked")
+            return unlocked[0].get_secret().decode()
         finally:
             connection.close()
     except (secretstorage.exceptions.SecretStorageException, OSError) as exc:
-        return None, f"Secret Service unavailable: {exc}"
+        raise SecretServiceUnavailable(f"Secret Service unavailable: {exc}") from exc
+
+
+def _forge_access() -> tuple[str | None, str | None]:
+    try:
+        return _secret_service_token(), None
+    except SecretServiceUnavailable as exc:
+        return None, str(exc)
 
 
 @contextmanager
@@ -315,7 +320,7 @@ def branch_tree(
     """
     known = list(dict.fromkeys(os.path.realpath(d) for d in repo_dirs))
     orphans = [d for d in _shared_owners(worktrees_root) if d not in known]
-    token, reason = secret_service_token()
+    token, reason = _forge_access()
     host_ns = gc.host_pid_namespace()
     containers = gc.list_compose_containers()
     data = {
@@ -357,7 +362,7 @@ def refresh_tree_entry(repo_root: str) -> None:
     if not os.path.isfile(path) or not gc.host_pid_namespace():
         return
     root = os.path.realpath(repo_root)
-    token, reason = secret_service_token()
+    token, reason = _forge_access()
     fresh = _scan(root, True, token, reason, gc.list_compose_containers(), True)
     with _locked(path):
         with open(path, encoding="utf-8") as fh:

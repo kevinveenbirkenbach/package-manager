@@ -1,6 +1,7 @@
 # src/pkgmgr/core/version/source.py
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 
@@ -259,14 +260,12 @@ def read_ansible_galaxy_version(repo_dir: str) -> str | None:
     """
     galaxy_yml = os.path.join(repo_dir, "galaxy.yml")
     if os.path.isfile(galaxy_yml):
-        try:
+        with contextlib.suppress(OSError, UnicodeDecodeError, yaml.YAMLError):
             with open(galaxy_yml, encoding="utf-8") as f:
                 data = yaml.safe_load(f) or {}
             version = data.get("version")
             if isinstance(version, str) and version.strip():
                 return version.strip()
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
-            pass
 
     meta_yml = os.path.join(repo_dir, "meta", "main.yml")
     if os.path.isfile(meta_yml):

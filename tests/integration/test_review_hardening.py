@@ -58,7 +58,7 @@ class ReviewRepoCase(unittest.TestCase):
 
     def _trap(self, path: str, tail: str) -> str:
         write(path, f"#!/bin/sh\ntouch '{self.marker}'\n{tail}\n".encode())
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o700)
         return path
 
     def _assert_fires(self, *args: str) -> None:

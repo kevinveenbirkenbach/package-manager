@@ -14,7 +14,6 @@ from collections.abc import Sequence
 from unittest.mock import patch
 
 import pkgmgr.actions.install as install_mod
-from pkgmgr.actions.install import install_repos
 from pkgmgr.actions.install.installers.makefile import MakefileInstaller
 from pkgmgr.actions.install.installers.nix import NixFlakeInstaller
 from pkgmgr.actions.install.installers.os_packages.arch_pkgbuild import (
@@ -89,7 +88,7 @@ class TestRecursiveCapabilitiesIntegration(unittest.TestCase):
             ),
             patch.object(install_mod, "clone_repos"),
         ):
-            install_repos(
+            install_mod.install_repos(
                 selected_repos=selected_repos,
                 repositories_base_dir=self.tmp_root,
                 bin_dir=self.bin_dir,
