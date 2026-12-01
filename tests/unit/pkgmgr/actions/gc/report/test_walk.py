@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pkgmgr.actions.gc.report import walk as walk_module
@@ -107,6 +108,28 @@ class TestWalk(unittest.TestCase):
         stats = walk(self.root, dev=os.lstat(self.root).st_dev + 1)
 
         self.assertEqual(stats.size_bytes, 0)
+
+    def test_child_on_another_filesystem_is_counted_not_walked(self) -> None:
+        self._write("mnt/inner", b"x" * 8192)
+        mnt = os.path.join(self.root, "mnt")
+        fields = list(os.lstat(mnt))
+        fields[2] += 1
+        moved = os.stat_result(fields)
+        real_children = walk_module._children
+
+        def children(path, stats):
+            return [
+                SimpleNamespace(path=e.path, stat=lambda follow_symlinks: moved)
+                if e.path == mnt
+                else e
+                for e in real_children(path, stats)
+            ]
+
+        with patch.object(walk_module, "_children", side_effect=children):
+            stats = walk(self.root)
+
+        self.assertEqual(stats.mounts, 1)
+        self.assertEqual(stats.size_bytes, allocated(self.root))
 
 
 if __name__ == "__main__":

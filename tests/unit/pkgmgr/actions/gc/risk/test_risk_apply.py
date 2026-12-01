@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from unittest.mock import patch
 
-from pkgmgr.actions.gc.risk import git_items, plan
+from pkgmgr.actions.gc.risk import git_items, plan, tmp_items
 from tests.unit.pkgmgr.actions.gc.risk.risk_fixture import (
     BARE_CONTAINER,
     DANGLING_ID,
@@ -112,6 +113,59 @@ class TestApplyLow(RiskPlanFixture, unittest.TestCase):
         self.assertIn("owner file", err)
         self.assertTrue(os.path.isdir(self.wt["done"]))
         self.assertTrue(os.path.isfile(self.t["old-done.log"]))
+
+    def _owners_after_plan(self, content: str | None) -> tuple[int, dict]:
+        real_apply = plan._apply
+
+        def rewrite_then_apply(*args):
+            if content is None:
+                os.unlink(self.owners)
+            else:
+                with open(self.owners, "w") as fh:
+                    fh.write(content)
+            return real_apply(*args)
+
+        with patch.object(plan, "_apply", side_effect=rewrite_then_apply):
+            code, printed, _ = self.run_gc(level="low", apply=True)
+        return code, printed
+
+    def test_owner_status_changed_after_plan_keeps_the_scratch(self) -> None:
+        running = json.dumps({self.t["old-stopped"]: "running"})
+
+        code, printed = self._owners_after_plan(running)
+        stopped = self.entry(printed, self.t["old-stopped"])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            stopped["result"], "skipped: changed since plan (owner task is running)"
+        )
+        self.assertTrue(os.path.isdir(self.t["old-stopped"]))
+
+    def test_owner_file_gone_after_plan_fails_and_keeps_the_scratch(self) -> None:
+        code, printed = self._owners_after_plan(None)
+
+        self.assertEqual(code, 1)
+        for name in ("old-stopped", "old-done.log"):
+            self.assertTrue(
+                self.entry(printed, self.t[name])["result"].startswith("failed:"), name
+            )
+            self.assertTrue(os.path.lexists(self.t[name]), name)
+
+    def test_mount_below_scratch_is_never_low(self) -> None:
+        real_walk = tmp_items.walk
+
+        def mounted(path, *args):
+            stats = real_walk(path, *args)
+            if path == self.t["old-stopped"]:
+                stats.mounts = 1
+            return stats
+
+        with patch.object(tmp_items, "walk", side_effect=mounted):
+            code, printed, _ = self.run_gc(level="low", apply=True)
+
+        self.assertEqual(code, 0)
+        self.assertNotIn(self.t["old-stopped"], self.risks(printed))
+        self.assertTrue(os.path.isdir(self.t["old-stopped"]))
 
 
 if __name__ == "__main__":

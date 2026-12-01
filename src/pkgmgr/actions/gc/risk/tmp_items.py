@@ -43,6 +43,15 @@ def _measure(path: str, st: os.stat_result) -> tuple[TreeStats | None, int, floa
     return stats, stats.size_bytes, max(stats.newest_mtime, st.st_mtime)
 
 
+def _contents(path: str, stats: TreeStats, cwds: dict) -> tuple[str, str] | None:
+    if stats.mounts:
+        return MEDIUM, "holds a mount point"
+    if stats.foreign_entries or stats.unreadable:
+        return MEDIUM, "holds foreign or unreadable entries"
+    busy = _busy(cwds, path)
+    return (MEDIUM, busy) if busy else None
+
+
 def _held(
     path: str, stats: TreeStats | None, status: str | None, cwds: dict
 ) -> tuple[str, str] | None:
@@ -50,12 +59,7 @@ def _held(
         return HIGH, "holds a git checkout: remove it as a worktree"
     if status is not None and status not in ENDED:
         return HIGH, f"owner task is {status}"
-    if stats is not None and (stats.foreign_entries or stats.unreadable):
-        return MEDIUM, "holds foreign or unreadable entries"
-    busy = _busy(cwds, path) if stats is not None else None
-    if busy:
-        return MEDIUM, busy
-    return None
+    return _contents(path, stats, cwds) if stats is not None else None
 
 
 def _settled(status: str | None, age: float) -> tuple[str, str]:

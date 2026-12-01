@@ -93,14 +93,16 @@ def _render(plan: dict) -> str:
 def _delete(
     entry: dict,
     git_by_name: dict,
-    owners: dict[str, str],
+    owners_file: str | None,
     now: float,
 ) -> str:
     try:
         if entry["kind"] in DOCKER_KINDS:
             return delete_docker(entry)
         if entry["kind"] == "tmp":
-            return delete_tmp(entry, owners, now, _process_cwds())
+            return delete_tmp(
+                entry, read_owners(owners_file), now, _process_cwds()
+            )
         if entry["kind"] == "worktree":
             repo, it = git_by_name[(entry["repo"], entry["name"])]
             return delete_worktree(repo, it)
@@ -139,11 +141,13 @@ def _host_items(
     return [*docker, *scratch], [*notes, *docker_warnings]
 
 
-def _apply(entries: list[dict], git: list, owners: dict[str, str], now: float) -> None:
+def _apply(
+    entries: list[dict], git: list, owners_file: str | None, now: float
+) -> None:
     git_by_name = {(e["repo"], e["name"]): (repo, it) for repo, it, e in git}
     for entry in entries:
         if entry["risk"] == LOW:
-            entry["result"] = _delete(entry, git_by_name, owners, now)
+            entry["result"] = _delete(entry, git_by_name, owners_file, now)
             print(
                 f"[gc] {entry['kind']} {entry['name']}: {entry['result']}",
                 file=sys.stderr,
@@ -204,5 +208,5 @@ def risk_cleanup(repo_roots: list[str], request: RiskRequest) -> int:
     host, host_warnings = _host_items(request, owners, now, host_ns)
     entries = [*(entry for _, _, entry in git), *host]
     if request.apply:
-        _apply(entries, git, owners, now)
+        _apply(entries, git, request.owners_file, now)
     return _report(request, host_ns, now, entries, [*git_warnings, *host_warnings])
