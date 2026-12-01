@@ -172,6 +172,35 @@ class TestApplyLow(RiskPlanFixture, unittest.TestCase):
         )
         self.assertEqual(self.docker.writes(), [["image", "rm", DANGLING_ID]])
 
+    def test_docker_unreadable_after_plan_fails_and_deletes_nothing(self) -> None:
+        def docker_gone() -> None:
+            self.docker.df = "not json"
+            self.docker.calls.clear()
+
+        code, printed = self._after_plan(docker_gone)
+        results = [
+            e["result"]
+            for e in printed["items"]
+            if e["kind"] in ("image", "build-cache", "container")
+        ]
+
+        self.assertEqual(code, 1)
+        self.assertTrue(results)
+        for result in results:
+            self.assertTrue(result.startswith("failed: revalidation failed"), result)
+        self.assertEqual(self.docker.writes(), [])
+
+    def test_non_utf8_mount_elsewhere_keeps_the_plan_working(self) -> None:
+        table = os.path.join(self.root, "mountinfo")
+        with open(table, "wb") as fh:
+            fh.write(b"36 35 98:0 / /mnt/\xff rw - ext4 /dev/x rw\n")
+
+        with patch.object(tmp_items, "MOUNTINFO", table):
+            code, printed, _ = self.run_gc(level="low")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(self.risks(printed).get(self.t["old-stopped"]), "low")
+
     def test_mount_at_or_below_scratch_is_never_low(self) -> None:
         stopped = self.t["old-stopped"]
         table = os.path.join(self.root, "mountinfo")

@@ -172,9 +172,12 @@ def delete_docker(entry: dict, now: float) -> str:
 
     Raises:
         subprocess.CalledProcessError: when docker refuses the delete.
+        RuntimeError: when docker cannot be read again before the delete.
     """
     name = entry["name"]
-    fresh, _ = docker_items(now)
+    fresh, warnings = docker_items(now)
+    if warnings:
+        raise RuntimeError(f"revalidation failed: {'; '.join(warnings)}")
     if not any(
         i["kind"] == entry["kind"] and i["name"] == name and i["risk"] == LOW
         for i in fresh

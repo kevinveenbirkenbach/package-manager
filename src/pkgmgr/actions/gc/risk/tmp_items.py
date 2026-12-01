@@ -48,7 +48,7 @@ def _measure(path: str, st: os.stat_result) -> tuple[TreeStats | None, int, floa
 
 def _mount_hold(path: str) -> tuple[str, str] | None:
     try:
-        with open(MOUNTINFO, encoding="utf-8") as fh:
+        with open(MOUNTINFO, encoding="utf-8", errors="surrogateescape") as fh:
             points = [OCTAL.sub(_char, line.split()[4]) for line in fh]
     except (OSError, IndexError):
         return MEDIUM, "mount table unreadable"
