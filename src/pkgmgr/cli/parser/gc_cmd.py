@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 
+from pkgmgr.actions.gc.risk.levels import LEVELS
+
 from .branch_cmd import add_apply_options, add_min_age_option, add_scan_options
 
 
@@ -16,6 +18,11 @@ def add_gc_subparser(subparsers: argparse._SubParsersAction) -> None:
     add_apply_options(gc)
     add_scan_options(gc)
     add_min_age_option(gc)
+    _add_report_options(gc)
+    _add_risk_options(gc)
+
+
+def _add_report_options(gc: argparse.ArgumentParser) -> None:
     gc.add_argument(
         "--report",
         action="store_true",
@@ -43,4 +50,27 @@ def add_gc_subparser(subparsers: argparse._SubParsersAction) -> None:
         "--docker",
         action="store_true",
         help="With --report: also read `docker system df`",
+    )
+
+
+def _add_risk_options(gc: argparse.ArgumentParser) -> None:
+    gc.add_argument(
+        "--risk",
+        choices=LEVELS,
+        help=(
+            "Plan branches, worktrees, docker volumes, unused images, idle build "
+            "cache, stopped containers and /tmp entries with a risk class each "
+            "and print the items up to RISK; --apply removes exactly the low "
+            "items of that plan and needs --risk low; with --branch only the "
+            "matching git items are planned"
+        ),
+    )
+    gc.add_argument(
+        "--owners",
+        metavar="FILE",
+        help=(
+            "With --risk: JSON object of /tmp path -> owner task status; only "
+            "an entry whose task is done or stopped and that is unchanged for "
+            "24 h is low"
+        ),
     )

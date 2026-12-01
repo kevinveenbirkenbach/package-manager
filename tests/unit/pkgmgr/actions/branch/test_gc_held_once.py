@@ -4,20 +4,14 @@ import io
 import json
 import os
 import shutil
-import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc
 from pkgmgr.core.git import run
+from tests.support.git_sandbox import AUTHOR, isolated_root
 
-AUTHOR = {
-    "GIT_AUTHOR_NAME": "t",
-    "GIT_AUTHOR_EMAIL": "t@example.org",
-    "GIT_COMMITTER_NAME": "t",
-    "GIT_COMMITTER_EMAIL": "t@example.org",
-}
 MERGED = 12
 REGISTRATIONS = 40
 
@@ -25,17 +19,7 @@ REGISTRATIONS = 40
 @unittest.skipUnless(shutil.which("git"), "git builds the repository under test")
 class TestHeldBranchesReadOnce(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = os.path.realpath(tmp.name)
-        self.addCleanup(os.chdir, os.getcwd())
-        os.chdir(self.root)
-        home = os.path.join(self.root, "home")
-        os.makedirs(home)
-        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        patcher = patch.dict(os.environ, {**clean, **AUTHOR, "HOME": home}, clear=True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.root = isolated_root(self, AUTHOR)
         self.repo = os.path.join(self.root, "repo")
         self._shape()
 

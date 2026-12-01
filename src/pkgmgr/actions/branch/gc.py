@@ -65,6 +65,7 @@ REFUSAL = (
 )
 SCOPES = ("worktree", "branch", "all", "purge", "local")
 NOT_LINKED = "not a linked worktree of this repository"
+FORGE_UNAVAILABLE = "forge unavailable"
 NO_REMOTE_DEFAULT = (
     "refused: no remote-tracking default (origin, else the only remote: "
     "refs/remotes/<remote>/HEAD, main or master, resolving inside "
@@ -466,13 +467,13 @@ def _in_line(repo: Repo, sha: str) -> str | None:
 def _merged_by(repo: Repo, sha: str) -> str | None:
     if sha not in repo.first_parent and _is_ancestor(sha, repo.default, repo.repo):
         return "ancestor"
-    number = repo.forge.merged_heads.get(sha)
-    if number:
-        return f"pr#{number}"
     line = _in_line(repo, sha)
     if line:
         return f"line:{line}"
-    return "patch" if _patch_merged(repo, sha) else None
+    if _patch_merged(repo, sha):
+        return "patch"
+    number = repo.forge.merged_heads.get(sha)
+    return f"pr#{number}" if number else None
 
 
 def _patch_merged(repo: Repo, sha: str) -> bool:
@@ -518,24 +519,22 @@ def human_size(size: int) -> str:
     return f"{value / 1024:.1f}T"
 
 
-def _needs_forge(item: Item, tree: Worktree | None) -> bool:
+def _forge_skip(repo: Repo, item: Item, tree: Worktree | None) -> str | None:
     """
-    Whether deciding the item needs the forge's PR and protection facts.
-
     Args:
+        repo: the planned repository with its forge facts.
         item: the classified item.
         tree: the worktree holding its branch, or None.
 
     Returns:
-        False only for a branch that no worktree holds, without upstream and
-        remote branch, merged into the default by ancestry; True otherwise.
+        FORGE_UNAVAILABLE when the forge was not read, except for a branch that
+        no worktree holds, without upstream and remote branch, merged into the
+        default by ancestry; None otherwise.
     """
-    return not (
-        tree is None
-        and item.merged_by == "ancestor"
-        and item.upstream is None
-        and not item.remotes
-    )
+    if not repo.forge.unavailable:
+        return None
+    local = tree is None and item.upstream is None and not item.remotes
+    return None if local and item.merged_by == "ancestor" else FORGE_UNAVAILABLE
 
 
 def _skip(
@@ -548,10 +547,9 @@ def _skip(
     number = repo.forge.open_heads.get(item.branch) if item.branch else None
     if number:
         return f"open-pr #{number}"
-    if repo.forge.unavailable and _needs_forge(item, tree):
-        return "forge unavailable"
+    forge = _forge_skip(repo, item, tree)
     if tree is None:
-        return None
+        return forge
     if tree.main:
         return "checked out in main worktree"
     if repo.scope == "local":
@@ -576,7 +574,7 @@ def _skip(
     lock = _lock_skip(tree.locked, repo.host_ns)
     if lock:
         return lock
-    return _busy(cwds, tree.path)
+    return _busy(cwds, tree.path) or forge
 
 
 def _remote_refusal(unsafe: list[str], item: Item) -> str | None:
@@ -746,7 +744,7 @@ def _build(
         )
     item.skip = _skip(repo, item, tree, checkout, cwds)
     if (
-        item.skip is None
+        item.skip in (None, FORGE_UNAVAILABLE)
         and repo.min_age is not None
         and item.last_activity
         and (time.time() - item.last_activity) / 3600 < repo.min_age
