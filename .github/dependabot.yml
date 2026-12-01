@@ -5,19 +5,21 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-      day: "monday"
-      time: "00:00"
-    rebase-strategy: "auto"
+    open-pull-requests-limit: 0
+    groups:
+      pip-security:
+        applies-to: security-updates
+        patterns: ["*"]
     labels:
       - "dependencies"
-      - "python"
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
-      day: "monday"
-      time: "00:00"
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
     labels:
       - "dependencies"
-      - "ci"

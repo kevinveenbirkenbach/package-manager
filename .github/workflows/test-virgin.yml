@@ -1,0 +1,34 @@
+name: Test Virgin
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test-virgin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [user, root]
+        distro: [arch, debian, ubuntu, fedora, centos]
+    env:
+      NIX_CONFIG: |
+        access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
+      MODE: ${{ matrix.mode }}
+      DISTRO: ${{ matrix.distro }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Show Docker version
+        run: docker version
+
+      - name: Pull base image (${{ matrix.distro }})
+        run: docker pull "ghcr.io/kevinveenbirkenbach/base-${DISTRO}:latest"
+
+      - name: Virgin ${{ matrix.distro }} pkgmgr test (${{ matrix.mode }})
+        run: bash scripts/test/virgin/run.sh "$MODE" "$DISTRO"
