@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.5.0
+Version:        2.6.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,36 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Wed Dec 02 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.6.0-1
+- Added:
+
+- - GC: *gc --risk low* plans and applies cleanups by risk level and owner
+- - Release: *--expect-tree* refuses a release whose HEAD tree changed
+- - Security: *.github/SECURITY.md* with private vulnerability reporting
+
+- Changed:
+
+- - Push: signs and pushes from a private bare repository, not the checkout
+- - Push: URL credentials are redacted in every error and preview line
+- - Release: untracked release inputs abort an *--expect-tree* release
+- - CI: GitHub actions pinned by SHA; workflow tokens default to read-only
+
+- Fixed:
+
+- - Release: a nested clone releases itself, never the main checkout
+- - Release: tracked changes are refused before any version bump
+- - Release: a setuptools dynamic attr version is bumped in its module
+- - Publish: builds with the pkgmgr interpreter in a private directory
+- - GC: owner status, mounts and docker state are rechecked before deletes
+- - GC: worktree holds win over a missing forge token
+- - Branch: held branches are read once per cleanup plan
+- - Security: the 32 open CodeQL alerts are closed
+
+- Upgrade notes:
+
+- - Push refuses an origin whose URL is a local path or plain http
+- - Push ignores http and credential settings in the repository git config
+
 * Fri Nov 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.5.0-1
 - Added:
 
