@@ -5,6 +5,8 @@ echo "============================================================"
 echo ">>> Running E2E tests: $PKGMGR_DISTRO"
 echo "============================================================"
 
+docker run --rm "pkgmgr-${PKGMGR_DISTRO}" pkgmgr --help >/dev/null
+
 docker run --rm \
   --user root \
   -v "$(pwd):/opt/src/pkgmgr" \
