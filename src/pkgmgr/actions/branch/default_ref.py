@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from contextlib import suppress
-
 from pkgmgr.core.git.errors import GitRunError
 from pkgmgr.core.git.queries import GitBaseBranchNotFoundError
 from pkgmgr.core.git.run import END_OF_OPTIONS
@@ -46,16 +44,24 @@ def _remote_heads(repo_root: str, remotes: list[str]) -> dict[str, str]:
         remotes: the configured remote names, origin first.
 
     Returns:
-        Remote name -> the ref its `refs/remotes/<remote>/HEAD` names, for
-        each remote that has one, in the order of remotes.
+        Remote name -> the full ref its `refs/remotes/<remote>/HEAD` resolves
+        to inside `refs/remotes/<remote>/`, for each remote that has one, in
+        the order of remotes.
     """
-    heads: dict[str, str] = {}
-    for remote in remotes:
-        with suppress(GitRunError):
-            heads[remote] = _git(
-                ["symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD"], repo_root
-            )
-    return heads
+    heads = {r: _remote_tracking(repo_root, r, ("HEAD",)) for r in remotes}
+    return {remote: ref for remote, ref in heads.items() if ref}
+
+
+def _head_names(heads: dict[str, str]) -> set[str]:
+    """
+    Args:
+        heads: remote name -> its validated HEAD target, as _remote_heads
+            returns it.
+
+    Returns:
+        The branch name each remote's HEAD names on that remote.
+    """
+    return {ref.removeprefix(f"refs/remotes/{r}/") for r, ref in heads.items()}
 
 
 def _default_remote(remotes: list[str]) -> str | None:
@@ -132,32 +138,36 @@ def _remote_tracking(repo_root: str, remote: str, names: tuple[str, ...]) -> str
     return None
 
 
-def _tree_default(repo_root: str, remotes: list[str], warnings: list[str]) -> str:
+def _tree_default(
+    repo_root: str, remotes: list[str], heads: dict[str, str], warnings: list[str]
+) -> str:
     """
     Args:
         repo_root: main worktree root of the repository.
         remotes: the configured remote names, origin first.
+        heads: remote name -> its validated HEAD target, as _remote_heads
+            returns it.
         warnings: the warnings gathered so far; a refusal carries them.
 
     Returns:
         The first that resolves to a commit of: each remote's HEAD target,
         local main, local master, each remote's remote-tracking main or
-        master, by git's shortest unambiguous name for it. Remote refs count
-        only as _remote_tracking resolves them, inside
-        `refs/remotes/<remote>/`. A checked-out branch never becomes the
-        default: it may hold commits of unmerged branches stacked below it.
+        master, by git's shortest unambiguous name for it, else by its full
+        ref name when every short name is ambiguous. Remote refs count only
+        as _remote_tracking resolves them, inside `refs/remotes/<remote>/`.
+        A checked-out branch never becomes the default: it may hold commits
+        of unmerged branches stacked below it.
 
     Raises:
         NoTreeDefaultError: when none of them resolves.
     """
-    heads = [_remote_tracking(repo_root, r, ("HEAD",)) for r in remotes]
     tracking = [_remote_tracking(repo_root, r, ALWAYS_PROTECTED) for r in remotes]
     candidates = [
-        *(ref for ref in heads if ref),
+        *heads.values(),
         *(f"refs/heads/{name}" for name in ALWAYS_PROTECTED),
         *(ref for ref in tracking if ref),
     ]
     for ref in candidates:
         if _sha(repo_root, f"{ref}^{{commit}}"):
-            return _git(["rev-parse", "--abbrev-ref=strict", ref], repo_root)
+            return _git(["rev-parse", "--abbrev-ref=strict", ref], repo_root) or ref
     raise NoTreeDefaultError(warnings)

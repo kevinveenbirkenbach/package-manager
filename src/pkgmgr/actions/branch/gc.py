@@ -31,6 +31,7 @@ from .default_ref import (
     ALWAYS_PROTECTED,
     NO_REMOTE_DEFAULT,
     NoTreeDefaultError,
+    _head_names,
     _remote_default,
     _remote_heads,
     _sha,
@@ -1111,8 +1112,7 @@ def plan_repo(
                 activity=activity,
             )
     else:
-        default = _tree_default(repo_root, remotes, warnings)
-    head_names = {ref[len(remote) + 1 :] for remote, ref in heads.items()}
+        default = _tree_default(repo_root, remotes, heads, warnings)
 
     urls = {r: _git(["remote", "get-url", "--", r], repo_root) for r in remotes}
     forge = (forge_source or fetch_forge_facts)(urls)
@@ -1131,7 +1131,7 @@ def plan_repo(
         protected={
             default,
             *ALWAYS_PROTECTED,
-            *head_names,
+            *_head_names(heads),
             *forge.protected,
             *line_names,
         },

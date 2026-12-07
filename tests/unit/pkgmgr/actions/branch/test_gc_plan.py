@@ -278,6 +278,25 @@ class TestTreeDefault(unittest.TestCase):
 
         self.assertEqual(self._default(clone), "remotes/origin/main")
 
+    def test_ambiguous_default_keeps_its_full_ref_name(self) -> None:
+        repo = self._repo("main")
+        git(repo, "branch", "refs/heads/main")
+
+        self.assertEqual(self._default(repo), "refs/heads/main")
+
+    def test_shadowed_remote_head_branch_stays_protected(self) -> None:
+        upstream = self._repo("develop")
+        clone = os.path.join(self.root, "clone")
+        git(self.root, "clone", upstream, clone)
+        git(clone, "checkout", "-b", "work")
+        git(clone, "branch", "-D", "develop")
+        git(clone, "branch", "origin/develop")
+
+        plan = gc.plan_repo(clone, [], True, **{**self.options, "scope": "purge"})
+
+        self.assertEqual(plan.default, "remotes/origin/develop")
+        self.assertIn("develop", plan.protected)
+
     def test_existing_main_outranks_a_checked_out_feature_branch(self) -> None:
         repo = self._repo("main")
         git(repo, "checkout", "-b", "feature")
