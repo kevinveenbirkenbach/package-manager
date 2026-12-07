@@ -262,6 +262,39 @@ class TestTreeDefault(unittest.TestCase):
 
         self.assertEqual(self._default(repo), "main")
 
+    def test_remote_tracking_main_outranks_a_checked_out_feature_branch(
+        self,
+    ) -> None:
+        upstream = self._repo("main")
+        git(upstream, "checkout", "-b", "feature")
+        self._commit(upstream, "feature")
+        git(upstream, "checkout", "main")
+        clone = os.path.join(self.root, "clone")
+        git(self.root, "clone", upstream, clone)
+        git(clone, "checkout", "-b", "feature", "origin/feature")
+        git(clone, "branch", "-D", "main")
+        git(clone, "remote", "set-head", "origin", "-d")
+        git(clone, "checkout", "-b", "side")
+        self._commit(clone, "side")
+        git(clone, "checkout", "feature")
+        git(clone, "merge", "--no-ff", "--no-edit", "side")
+
+        plan = gc.plan_repo(clone, [], True, **self.options)
+        side = next(item for item in plan.items if item.branch == "side")
+
+        self.assertEqual((plan.default, plan.ancestry_only), ("origin/main", False))
+        self.assertEqual((side.state, side.actions), ("unmerged", []))
+
+    def test_refusal_keeps_the_warnings_gathered_before_it(self) -> None:
+        repo = self._repo("develop")
+        git(repo, "remote", "add", "origin", os.path.join(self.root, "missing"))
+        git(repo, "checkout", "--detach")
+
+        refused = gc._plan(repo, [], True, {**self.options, "fetch": True})
+
+        self.assertTrue(refused.warnings[0].startswith("fetch failed: "))
+        self.assertEqual(refused.warnings[1:], [refused.refused])
+
     def test_repository_without_default_is_refused_not_raised(self) -> None:
         repo = self._repo("develop")
         git(repo, "checkout", "--detach")

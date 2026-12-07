@@ -16,9 +16,20 @@ NO_REMOTE_DEFAULT = (
     "refs/remotes/<remote>/), so --local cannot tell which branches are merged"
 )
 NO_TREE_DEFAULT = (
-    "skipped: no default branch (a remote HEAD, main, master or the branch "
-    "HEAD names, resolving to a commit), so merges cannot be measured"
+    "no default branch (a remote HEAD, a local or remote-tracking main or "
+    "master, or the branch HEAD names, resolving to a commit), so merges "
+    "cannot be measured"
 )
+
+
+class NoTreeDefaultError(GitBaseBranchNotFoundError):
+    def __init__(self, warnings: list[str]) -> None:
+        """
+        Args:
+            warnings: the warnings the plan gathered before the lookup failed.
+        """
+        super().__init__(NO_TREE_DEFAULT)
+        self.warnings = warnings
 
 
 def _sha(cwd: str, ref: str) -> str | None:
@@ -99,32 +110,57 @@ def _remote_default(repo_root: str, remotes: list[str]) -> str | None:
     remote = _default_remote(remotes)
     if remote is None:
         return None
+    return _remote_tracking(repo_root, remote, DEFAULT_NAMES)
+
+
+def _remote_tracking(repo_root: str, remote: str, names: tuple[str, ...]) -> str | None:
+    """
+    Args:
+        repo_root: main worktree root of the repository.
+        remote: the remote whose tracking refs are searched.
+        names: names under `refs/remotes/<remote>/`, tried in order.
+
+    Returns:
+        The plain ref the first existing name resolves to while every step
+        stays inside `refs/remotes/<remote>/`; else None.
+    """
     refs = _symbolic(repo_root, f"refs/remotes/{remote}")
-    for name in DEFAULT_NAMES:
+    for name in names:
         target = _resolve_within(refs, f"refs/remotes/{remote}/{name}")
         if target:
             return target
     return None
 
 
-def _tree_default(repo_root: str, heads: dict[str, str]) -> tuple[str, bool]:
+def _tree_default(
+    repo_root: str, remotes: list[str], heads: dict[str, str], warnings: list[str]
+) -> tuple[str, bool]:
     """
     Args:
         repo_root: main worktree root of the repository.
+        remotes: the configured remote names, origin first.
         heads: remote name -> the ref its HEAD names, origin first.
+        warnings: the warnings gathered so far; a refusal carries them.
 
     Returns:
-        The first of the remote HEAD targets, main, master and the branch the
-        main worktree's HEAD names that resolves to a commit. HEAD comes last
-        so a checked-out feature branch never replaces an existing main or
-        master as the line merges are measured against. Second, whether that
-        HEAD branch won: it may not hold a branch's original commits, so
-        only ancestors of it count as merged, never patch-equivalent ones.
+        The first of the remote HEAD targets, main, master, each remote's
+        remote-tracking main or master (as _remote_tracking resolves them)
+        and the branch the main worktree's HEAD names that resolves to a
+        commit. HEAD comes last so a checked-out feature branch never
+        replaces an existing main or master as the line merges are measured
+        against. Second, whether that HEAD branch won: it may not hold a
+        branch's original commits, so only ancestors of it count as merged,
+        never patch-equivalent ones.
 
     Raises:
-        GitBaseBranchNotFoundError: when none of them resolves.
+        NoTreeDefaultError: when none of them resolves.
     """
-    trusted = [*heads.values(), *ALWAYS_PROTECTED]
+    tracking = [_remote_tracking(repo_root, r, ALWAYS_PROTECTED) for r in remotes]
+    trusted = [
+        *heads.values(),
+        *ALWAYS_PROTECTED,
+        *(ref.removeprefix("refs/remotes/") for ref in tracking if ref),
+    ]
     candidates = list(trusted)
     with suppress(GitRunError):
         candidates.append(
@@ -133,4 +169,4 @@ def _tree_default(repo_root: str, heads: dict[str, str]) -> tuple[str, bool]:
     for index, ref in enumerate(candidates):
         if _sha(repo_root, f"{ref}^{{commit}}"):
             return ref, index >= len(trusted)
-    raise GitBaseBranchNotFoundError(NO_TREE_DEFAULT)
+    raise NoTreeDefaultError(warnings)

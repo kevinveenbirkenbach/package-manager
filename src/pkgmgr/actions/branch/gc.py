@@ -16,7 +16,6 @@ from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.queries import (
     FILTER_CONFIG,
     UNSAFE_CONFIG,
-    GitBaseBranchNotFoundError,
     list_remotes,
     local_config,
 )
@@ -31,6 +30,7 @@ from pkgmgr.core.git.run import (
 from .default_ref import (
     ALWAYS_PROTECTED,
     NO_REMOTE_DEFAULT,
+    NoTreeDefaultError,
     _remote_default,
     _remote_heads,
     _sha,
@@ -481,7 +481,7 @@ def _merged_by(repo: Repo, sha: str) -> str | None:
 def _patch_merged(repo: Repo, sha: str) -> bool:
     if repo.ancestry_only:
         return False
-    cherry =_git(["cherry", END_OF_OPTIONS, repo.default, sha], repo.repo).splitlines()
+    cherry = _git(["cherry", END_OF_OPTIONS, repo.default, sha], repo.repo).splitlines()
     if not cherry or any(not line.startswith("- ") for line in cherry):
         return False
     outside = set(
@@ -1114,7 +1114,7 @@ def plan_repo(
                 activity=activity,
             )
     else:
-        default, ancestry_only = _tree_default(repo_root, heads)
+        default, ancestry_only = _tree_default(repo_root, remotes, heads, warnings)
     head_names = {ref[len(remote) + 1 :] for remote, ref in heads.items()}
 
     urls = {r: _git(["remote", "get-url", "--", r], repo_root) for r in remotes}
@@ -1554,8 +1554,8 @@ def _plan(
     if options["scope"] != "local":
         try:
             return plan_repo(root, containers, host_ns, **options)
-        except GitBaseBranchNotFoundError as exc:
-            return _refused(root, containers, host_ns, str(exc), [], **options)
+        except NoTreeDefaultError as e:
+            return _refused(root, containers, host_ns, str(e), e.warnings, **options)
     try:
         repo = plan_repo(root, containers, host_ns, **options)
         repo.common = os.path.realpath(_common_dir(root))
