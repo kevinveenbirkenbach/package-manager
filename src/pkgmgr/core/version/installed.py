@@ -105,7 +105,7 @@ def _extract_version_from_store_path(path: str) -> str | None:
     if "-" not in base:
         return None
     tail = base.split("-")[-1]
-    if re.match(r"\d+(\.\d+){0,3}([a-z0-9+._-]*)?$", tail, re.IGNORECASE):
+    if re.fullmatch(r"\d+(\.\d+){0,3}([a-z0-9+._-]*)?", tail, re.IGNORECASE):
         return tail
     return None
 
@@ -170,13 +170,17 @@ def _from_profile_json(out: str, wanted: set[str]) -> InstalledVersion | None:
     return None
 
 
+def _store_name(path: str, version: str) -> str:
+    base = path.rstrip("/").rsplit("/", 1)[-1]
+    return _normalize(base.partition("-")[2].removesuffix(f"-{version}"))
+
+
 def _from_profile_line(line: str, wanted: set[str]) -> InstalledVersion | None:
     for token in line.split():
         if not token.startswith("/nix/store/"):
             continue
         guess = _extract_version_from_store_path(token)
-        base = _normalize(token.rstrip("/").rsplit("/", 1)[-1])
-        for candidate in wanted:
-            if guess and candidate in base:
-                return InstalledVersion(name=candidate, version=guess)
+        name = _store_name(token, guess) if guess else None
+        if name in wanted:
+            return InstalledVersion(name=name, version=guess)
     return None
