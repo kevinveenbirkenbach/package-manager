@@ -20,3 +20,8 @@ def add_version_subparser(
         ),
     )
     add_identifier_arguments(version_parser)
+    version_parser.add_argument(
+        "--json",
+        action="store_true",
+        help='Print pkgmgr\'s own version as {"version": ..., "features": [...]}.',
+    )

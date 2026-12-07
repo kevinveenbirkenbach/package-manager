@@ -1,18 +1,21 @@
 from __future__ import annotations
 
+import json
 import os
-import sys
 from typing import Any
 
+import pkgmgr
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries import get_tags
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.version.installed import (
+    InstalledVersion,
     get_installed_nix_profile_version,
     get_installed_python_version,
 )
+from pkgmgr.core.version.own import FEATURES, own_version
 from pkgmgr.core.version.semver import SemVer, find_latest_version
 from pkgmgr.core.version.source import (
     read_ansible_galaxy_version,
@@ -25,32 +28,33 @@ from pkgmgr.core.version.source import (
 )
 
 Repository = dict[str, Any]
+PYTHON_KEYS = ("pypi", "pip", "python_package", "distribution", "package")
+FILE_READERS = (
+    ("flake.nix:              ", read_flake_version),
+    ("PKGBUILD:               ", read_pkgbuild_version),
+    ("debian/changelog:       ", read_debian_changelog_version),
+    ("package-manager.spec:   ", read_spec_version),
+    ("Ansible Galaxy meta:    ", read_ansible_galaxy_version),
+)
 
 
-def _print_pkgmgr_self_version() -> None:
-    """
-    Print version information for pkgmgr itself (installed env + nix profile),
-    used when no repository is selected (e.g. user is not inside a repo).
-    """
-    print("pkgmgr version info")
-    print("====================")
-    print("\nRepository: <pkgmgr self>")
-    print("----------------------------------------")
+def _own_version() -> str:
+    try:
+        return own_version(pkgmgr.__file__)
+    except LookupError as exc:
+        raise SystemExit(str(exc)) from exc
 
-    # Common distribution/module naming variants.
-    python_candidates = [
-        "package-manager",  # PyPI dist name in your project
-        "package_manager",  # module-ish variant
-        "pkgmgr",  # console/alias-ish
-    ]
-    nix_candidates = [
-        "pkgmgr",
-        "package-manager",
-    ]
 
-    installed_python = get_installed_python_version(*python_candidates)
-    installed_nix = get_installed_nix_profile_version(*nix_candidates)
+def _python_candidates(repo: Repository, identifier: str) -> list[str]:
+    names = [repo.get(key) for key in PYTHON_KEYS]
+    found = [name.strip() for name in names if isinstance(name, str) and name.strip()]
+    return [*found, identifier]
 
+
+def _print_installed(
+    installed_python: InstalledVersion | None,
+    installed_nix: InstalledVersion | None,
+) -> None:
     if installed_python:
         print(
             f"Installed (Python env):  {installed_python.version} "
@@ -58,7 +62,6 @@ def _print_pkgmgr_self_version() -> None:
         )
     else:
         print("Installed (Python env):  <not installed>")
-
     if installed_nix:
         print(
             f"Installed (Nix profile): {installed_nix.version} "
@@ -67,9 +70,75 @@ def _print_pkgmgr_self_version() -> None:
     else:
         print("Installed (Nix profile): <not installed>")
 
-    # Helpful context for debugging "why do versions differ?"
-    print(f"Python executable:       {sys.executable}")
-    print(f"Python prefix:           {sys.prefix}")
+
+def _repo_dir(repo: Repository, ctx: CLIContext) -> str | None:
+    if repo.get("directory"):
+        return repo["directory"]
+    try:
+        return get_repo_dir(ctx.repositories_base_dir, repo)
+    except (AttributeError, KeyError, TypeError):
+        return None
+
+
+def _print_latest_tag(repo_dir: str) -> tuple[str, SemVer] | None:
+    try:
+        tags = get_tags(cwd=repo_dir)
+    except GitRunError as exc:
+        print(f"[ERROR] Could not read git tags: {exc}")
+        tags = []
+    latest = find_latest_version(tags) if tags else None
+    if latest:
+        print(f"Git (latest SemVer tag): {latest[0]} (parsed: {latest[1]})")
+    else:
+        print("Git (latest SemVer tag): <none found>")
+    return latest
+
+
+def _print_mismatch(
+    latest: tuple[str, SemVer] | None, pyproject_version: str | None
+) -> None:
+    if not (latest and pyproject_version):
+        return
+    try:
+        file_ver = SemVer.parse(pyproject_version)
+    except ValueError:
+        print(f"[WARN] pyproject version {pyproject_version!r} is not valid SemVer.")
+        return
+    if file_ver != latest[1]:
+        print(f"[WARN] Version mismatch: Git={latest[1]}, pyproject={file_ver}")
+
+
+def _report_repository(repo: Repository, ctx: CLIContext) -> None:
+    identifier = get_repo_identifier(repo, ctx.all_repositories)
+    python_candidates = _python_candidates(repo, identifier)
+    installed_python = get_installed_python_version(*python_candidates)
+    installed_nix = get_installed_nix_profile_version(identifier)
+    repo_dir = _repo_dir(repo, ctx)
+
+    if not repo_dir or not os.path.isdir(repo_dir):
+        print(f"\nRepository: {identifier}")
+        print("----------------------------------------")
+        print(
+            "[INFO] Skipped: repository directory does not exist locally, "
+            "version detection is not possible."
+        )
+        _print_installed(installed_python, installed_nix)
+        return
+
+    print(f"\nRepository: {repo_dir}")
+    print("----------------------------------------")
+    latest = _print_latest_tag(repo_dir)
+    pyproject_name = read_pyproject_project_name(repo_dir)
+    if pyproject_name:
+        installed_python = get_installed_python_version(
+            pyproject_name, *python_candidates
+        )
+    _print_installed(installed_python, installed_nix)
+    pyproject_version = read_pyproject_version(repo_dir)
+    print(f"pyproject.toml:         {pyproject_version or '<not found>'}")
+    for label, reader in FILE_READERS:
+        print(f"{label}{reader(repo_dir) or '<not found>'}")
+    _print_mismatch(latest, pyproject_version)
 
 
 def handle_version(
@@ -85,132 +154,14 @@ def handle_version(
       - packaging metadata
       - installed Python environment
       - installed Nix profile
-
-    Special case:
-      - If no repositories are selected (e.g. not in a repo and no identifiers),
-        print pkgmgr's own installed versions instead of exiting with an error.
     """
-    if not selected:
-        _print_pkgmgr_self_version()
+    if args.json:
+        print(json.dumps({"version": _own_version(), "features": list(FEATURES)}))
         return
-
-    print("pkgmgr version info")
-    print("====================")
-
-    for repo in selected:
-        identifier = get_repo_identifier(repo, ctx.all_repositories)
-
-        python_candidates: list[str] = []
-        nix_candidates: list[str] = [identifier]
-
-        for key in ("pypi", "pip", "python_package", "distribution", "package"):
-            val = repo.get(key)
-            if isinstance(val, str) and val.strip():
-                python_candidates.append(val.strip())
-
-        python_candidates.append(identifier)
-
-        installed_python = get_installed_python_version(*python_candidates)
-        installed_nix = get_installed_nix_profile_version(*nix_candidates)
-
-        repo_dir = repo.get("directory")
-        if not repo_dir:
-            try:
-                repo_dir = get_repo_dir(ctx.repositories_base_dir, repo)
-            except (AttributeError, KeyError, TypeError):
-                repo_dir = None
-
-        if not repo_dir or not os.path.isdir(repo_dir):
-            print(f"\nRepository: {identifier}")
-            print("----------------------------------------")
-            print(
-                "[INFO] Skipped: repository directory does not exist locally, "
-                "version detection is not possible."
-            )
-
-            if installed_python:
-                print(
-                    f"Installed (Python env):  {installed_python.version} "
-                    f"(dist: {installed_python.name})"
-                )
-            else:
-                print("Installed (Python env):  <not installed>")
-
-            if installed_nix:
-                print(
-                    f"Installed (Nix profile): {installed_nix.version} "
-                    f"(match: {installed_nix.name})"
-                )
-            else:
-                print("Installed (Nix profile): <not installed>")
-
-            continue
-
-        print(f"\nRepository: {repo_dir}")
-        print("----------------------------------------")
-
-        try:
-            tags = get_tags(cwd=repo_dir)
-        except GitRunError as exc:
-            print(f"[ERROR] Could not read git tags: {exc}")
-            tags = []
-
-        latest_tag_info: tuple[str, SemVer] | None = (
-            find_latest_version(tags) if tags else None
-        )
-
-        if latest_tag_info:
-            tag, ver = latest_tag_info
-            print(f"Git (latest SemVer tag): {tag} (parsed: {ver})")
-        else:
-            print("Git (latest SemVer tag): <none found>")
-
-        pyproject_version = read_pyproject_version(repo_dir)
-        pyproject_name = read_pyproject_project_name(repo_dir)
-        flake_version = read_flake_version(repo_dir)
-        pkgbuild_version = read_pkgbuild_version(repo_dir)
-        debian_version = read_debian_changelog_version(repo_dir)
-        spec_version = read_spec_version(repo_dir)
-        ansible_version = read_ansible_galaxy_version(repo_dir)
-
-        if pyproject_name:
-            installed_python = get_installed_python_version(
-                pyproject_name, *python_candidates
-            )
-
-        if installed_python:
-            print(
-                f"Installed (Python env):  {installed_python.version} "
-                f"(dist: {installed_python.name})"
-            )
-        else:
-            print("Installed (Python env):  <not installed>")
-
-        if installed_nix:
-            print(
-                f"Installed (Nix profile): {installed_nix.version} "
-                f"(match: {installed_nix.name})"
-            )
-        else:
-            print("Installed (Nix profile): <not installed>")
-
-        print(f"pyproject.toml:         {pyproject_version or '<not found>'}")
-        print(f"flake.nix:              {flake_version or '<not found>'}")
-        print(f"PKGBUILD:               {pkgbuild_version or '<not found>'}")
-        print(f"debian/changelog:       {debian_version or '<not found>'}")
-        print(f"package-manager.spec:   {spec_version or '<not found>'}")
-        print(f"Ansible Galaxy meta:    {ansible_version or '<not found>'}")
-
-        if latest_tag_info and pyproject_version:
-            try:
-                file_ver = SemVer.parse(pyproject_version)
-                if file_ver != latest_tag_info[1]:
-                    print(
-                        f"[WARN] Version mismatch: "
-                        f"Git={latest_tag_info[1]}, pyproject={file_ver}"
-                    )
-            except ValueError:
-                print(
-                    f"[WARN] pyproject version {pyproject_version!r} "
-                    f"is not valid SemVer."
-                )
+    if selected:
+        print("pkgmgr version info")
+        print("====================")
+        for repo in selected:
+            _report_repository(repo, ctx)
+        return
+    print(_own_version())
