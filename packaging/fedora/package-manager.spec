@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.6.0
+Version:        2.6.1
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,11 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Mon Dec 07 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.6.1-1
+- Fixed:
+
+- - CI: the Quality gate and Python lint workflows run Quality v1.5.0
+
 * Wed Dec 02 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.6.0-1
 - Added:
 
