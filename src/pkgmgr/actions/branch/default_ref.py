@@ -132,41 +132,32 @@ def _remote_tracking(repo_root: str, remote: str, names: tuple[str, ...]) -> str
     return None
 
 
-def _tree_default(
-    repo_root: str, remotes: list[str], heads: dict[str, str], warnings: list[str]
-) -> tuple[str, bool]:
+def _tree_default(repo_root: str, remotes: list[str], warnings: list[str]) -> str:
     """
     Args:
         repo_root: main worktree root of the repository.
         remotes: the configured remote names, origin first.
-        heads: remote name -> the ref its HEAD names, origin first.
         warnings: the warnings gathered so far; a refusal carries them.
 
     Returns:
-        The first of the remote HEAD targets, main, master, each remote's
-        remote-tracking main or master (as _remote_tracking resolves them)
-        and the branch the main worktree's HEAD names that resolves to a
-        commit. HEAD comes last so a checked-out feature branch never
-        replaces an existing main or master as the line merges are measured
-        against. Second, whether that HEAD branch won: it may not hold a
-        branch's original commits, so only ancestors of it count as merged,
-        never patch-equivalent ones.
+        The first that resolves to a commit of: each remote's HEAD target,
+        local main, local master, each remote's remote-tracking main or
+        master, by git's shortest unambiguous name for it. Remote refs count
+        only as _remote_tracking resolves them, inside
+        `refs/remotes/<remote>/`. A checked-out branch never becomes the
+        default: it may hold commits of unmerged branches stacked below it.
 
     Raises:
         NoTreeDefaultError: when none of them resolves.
     """
+    heads = [_remote_tracking(repo_root, r, ("HEAD",)) for r in remotes]
     tracking = [_remote_tracking(repo_root, r, ALWAYS_PROTECTED) for r in remotes]
-    trusted = [
-        *heads.values(),
-        *ALWAYS_PROTECTED,
-        *(ref.removeprefix("refs/remotes/") for ref in tracking if ref),
+    candidates = [
+        *(ref for ref in heads if ref),
+        *(f"refs/heads/{name}" for name in ALWAYS_PROTECTED),
+        *(ref for ref in tracking if ref),
     ]
-    candidates = list(trusted)
-    with suppress(GitRunError):
-        candidates.append(
-            _git(["symbolic-ref", "--quiet", "--short", "HEAD"], repo_root)
-        )
-    for index, ref in enumerate(candidates):
+    for ref in candidates:
         if _sha(repo_root, f"{ref}^{{commit}}"):
-            return ref, index >= len(trusted)
+            return _git(["rev-parse", "--abbrev-ref=strict", ref], repo_root)
     raise NoTreeDefaultError(warnings)

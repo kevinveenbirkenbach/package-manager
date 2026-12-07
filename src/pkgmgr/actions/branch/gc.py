@@ -162,7 +162,6 @@ class Repo:
     common: str = ""
     opted_out: set[str] = field(default_factory=set)
     upstreams: set[tuple[str, str]] = field(default_factory=set)
-    ancestry_only: bool = False
 
 
 def host_pid_namespace() -> bool:
@@ -479,8 +478,6 @@ def _merged_by(repo: Repo, sha: str) -> str | None:
 
 
 def _patch_merged(repo: Repo, sha: str) -> bool:
-    if repo.ancestry_only:
-        return False
     cherry = _git(["cherry", END_OF_OPTIONS, repo.default, sha], repo.repo).splitlines()
     if not cherry or any(not line.startswith("- ") for line in cherry):
         return False
@@ -1099,7 +1096,7 @@ def plan_repo(
     )
     heads = _remote_heads(repo_root, remotes)
     if scope == "local":
-        default, ancestry_only = _remote_default(repo_root, remotes), False
+        default = _remote_default(repo_root, remotes)
         reason = _shared_refs(repo_root) or (NO_REMOTE_DEFAULT if not default else "")
         if reason:
             return _refused(
@@ -1114,7 +1111,7 @@ def plan_repo(
                 activity=activity,
             )
     else:
-        default, ancestry_only = _tree_default(repo_root, remotes, heads, warnings)
+        default = _tree_default(repo_root, remotes, warnings)
     head_names = {ref[len(remote) + 1 :] for remote, ref in heads.items()}
 
     urls = {r: _git(["remote", "get-url", "--", r], repo_root) for r in remotes}
@@ -1155,7 +1152,6 @@ def plan_repo(
         hooks=_pins(hooks, repo_root, warnings),
         warnings=warnings,
         unsafe=unsafe,
-        ancestry_only=ancestry_only,
     )
     repo.items = _items(repo)
     if scope == "local":
@@ -1917,6 +1913,8 @@ def branch_purge(
 
     for repo in repos:
         if repo.refused:
+            for warning in repo.warnings[:-1]:
+                print(f"{repo.repo}: {warning}", file=sys.stderr)
             print(f"Refusing {repo.repo}: {repo.refused}", file=sys.stderr)
         for item in repo.items:
             if item.state in ("unmerged", "dirty") and not item.skip and chosen(item):

@@ -232,11 +232,11 @@ class TestTreeDefault(unittest.TestCase):
     def _default(self, repo: str) -> str:
         return gc.plan_repo(repo, [], True, **self.options).default
 
-    def _cherry_picked_topic(self, branch: str) -> gc.Item:
-        repo = self._repo(branch)
+    def _cherry_picked_topic(self) -> gc.Item:
+        repo = self._repo("main")
         git(repo, "checkout", "-b", "topic")
         self._commit(repo, "topic")
-        git(repo, "checkout", branch)
+        git(repo, "checkout", "main")
         self._commit(repo, "other")
         git(repo, "cherry-pick", "topic")
         plan = gc.plan_repo(repo, [], True, **self.options)
@@ -253,8 +253,30 @@ class TestTreeDefault(unittest.TestCase):
 
         self.assertEqual(self._default(repo), "origin/develop")
 
-    def test_head_branch_when_no_remote_head_main_or_master(self) -> None:
-        self.assertEqual(self._default(self._repo("develop")), "develop")
+    def test_checked_out_branch_never_becomes_the_default(self) -> None:
+        repo = self._repo("develop")
+        git(repo, "checkout", "-b", "feature-b")
+        self._commit(repo, "b")
+        git(repo, "checkout", "-b", "feature-a")
+        self._commit(repo, "a")
+
+        refused = gc._plan(repo, [], True, self.options)
+
+        self.assertEqual((refused.refused, refused.items), (NO_TREE_DEFAULT, []))
+
+    def test_remote_tracking_default_is_not_shadowed_by_a_local_branch(
+        self,
+    ) -> None:
+        upstream = self._repo("main")
+        clone = os.path.join(self.root, "clone")
+        git(self.root, "clone", upstream, clone)
+        git(clone, "checkout", "-b", "work")
+        git(clone, "branch", "-D", "main")
+        git(clone, "remote", "set-head", "origin", "-d")
+        self._commit(clone, "stale")
+        git(clone, "branch", "origin/main")
+
+        self.assertEqual(self._default(clone), "remotes/origin/main")
 
     def test_existing_main_outranks_a_checked_out_feature_branch(self) -> None:
         repo = self._repo("main")
@@ -282,7 +304,7 @@ class TestTreeDefault(unittest.TestCase):
         plan = gc.plan_repo(clone, [], True, **self.options)
         side = next(item for item in plan.items if item.branch == "side")
 
-        self.assertEqual((plan.default, plan.ancestry_only), ("origin/main", False))
+        self.assertEqual(plan.default, "origin/main")
         self.assertEqual((side.state, side.actions), ("unmerged", []))
 
     def test_refusal_keeps_the_warnings_gathered_before_it(self) -> None:
@@ -304,14 +326,8 @@ class TestTreeDefault(unittest.TestCase):
         refused = gc._plan(repo, [], True, self.options)
         self.assertEqual((refused.refused, refused.items), (NO_TREE_DEFAULT, []))
 
-    def test_head_fallback_default_counts_only_ancestors_as_merged(self) -> None:
-        topic = self._cherry_picked_topic("develop")
-
-        self.assertEqual((topic.state, topic.merged_by), ("unmerged", None))
-        self.assertEqual(topic.actions, [])
-
     def test_main_default_counts_a_cherry_picked_branch_as_merged(self) -> None:
-        topic = self._cherry_picked_topic("main")
+        topic = self._cherry_picked_topic()
 
         self.assertEqual((topic.state, topic.merged_by), ("merged-clean", "patch"))
         self.assertEqual(topic.actions, ["local-branch"])
