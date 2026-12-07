@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# shellcheck source=./scripts/build/base.sh
+# shellcheck source-path=SCRIPTDIR source=base.sh
 source "${SCRIPT_DIR}/base.sh"
 
 : "${PKGMGR_DISTRO:?Environment variable 'PKGMGR_DISTRO' must be set (arch|debian|ubuntu|fedora|centos)}"

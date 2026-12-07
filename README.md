@@ -325,6 +325,10 @@ docker run --rm -it \
   pkgmgr --help
 ```
 
+The images run as the unprivileged user `nix`, which owns the single-user Nix
+store under `/nix`. Pass `--user root` only for steps that install distribution
+packages, such as `REINSTALL_PKGMGR=1` or `make install`.
+
 ---
 
 ### Run via virtual environment (venv)

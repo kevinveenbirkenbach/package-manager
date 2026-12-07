@@ -13,6 +13,7 @@ docker image inspect "${IMAGE}" | sed -n '1,40p'
 echo
 
 if OUTPUT=$(docker run --rm \
+    --user root \
     -e REINSTALL_PKGMGR=1 \
     -v "$(pwd):/opt/src/pkgmgr" \
     -w /opt/src/pkgmgr \

@@ -14,7 +14,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# shellcheck source=./scripts/build/base.sh
+# shellcheck source-path=SCRIPTDIR source=base.sh
 source "${SCRIPT_DIR}/base.sh"
 
 REGISTRY="${REGISTRY:-ghcr.io}"

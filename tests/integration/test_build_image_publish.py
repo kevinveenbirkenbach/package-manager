@@ -59,7 +59,7 @@ class TestBuildImagePublish(unittest.TestCase):
         self.env = {
             k: v for k, v in os.environ.items() if not k.startswith("BASE_IMAGES_")
         }
-        self.env["PATH"] = f"{tmp}{os.pathsep}{os.environ['PATH']}"
+        self.env["PATH"] = f"{tmp}{os.pathsep}{self.env['PATH']}"
         self.env["FAKE_DOCKER_LOG"] = str(self.log)
         self.env["FAKE_BUILT_SET"] = "built"
         self.env["FAKE_PUBLISHED_SET"] = "published"
