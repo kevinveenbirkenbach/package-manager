@@ -7,7 +7,6 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from functools import cache
 from graphlib import CycleError, TopologicalSorter
@@ -29,8 +28,16 @@ from pkgmgr.core.git.run import (
     strict_env,
 )
 
+from .default_ref import (
+    ALWAYS_PROTECTED,
+    NO_REMOTE_DEFAULT,
+    _remote_default,
+    _remote_heads,
+    _sha,
+    _tree_default,
+)
 from .gc_forge import ForgeFacts, fetch_forge_facts
-from .held import _common_dir, _git_dirs, _held_branches, _symbolic
+from .held import _common_dir, _git_dirs, _held_branches
 from .nofollow import canonical, remove_tree
 
 Registrations = tuple[str, dict[str, list[str]]]
@@ -52,7 +59,6 @@ LOCK_PID = re.compile(r"\bpid (\d+)")
 TRACK = re.compile(r"(ahead|behind) (\d+)")
 GITLINK = "160000"
 STATUS_PATH_FIELD = {"1": 8, "2": 9, "u": 10, "?": 1}
-ALWAYS_PROTECTED = ("main", "master")
 LABELS = {
     "merged-clean": "DELETE",
     "unmerged": "KEEP",
@@ -67,17 +73,7 @@ REFUSAL = (
 SCOPES = ("worktree", "branch", "all", "purge", "local")
 NOT_LINKED = "not a linked worktree of this repository"
 FORGE_UNAVAILABLE = "forge unavailable"
-NO_REMOTE_DEFAULT = (
-    "refused: no remote-tracking default (origin, else the only remote: "
-    "refs/remotes/<remote>/HEAD, main or master, resolving inside "
-    "refs/remotes/<remote>/), so --local cannot tell which branches are merged"
-)
-NO_TREE_DEFAULT = (
-    "skipped: no default branch (a remote HEAD, main, master or the branch "
-    "HEAD names, resolving to a commit), so merges cannot be measured"
-)
 NOT_UTF8 = "refused: git output (ref, remote or path names) is not UTF-8"
-DEFAULT_NAMES = ("HEAD", "main", "master")
 DELETE_MERGED_KEY = r"^branch\..*\.deletemerged$"
 SHARED_STORES = ("refs", "packed-refs", "reftable", "logs", "logs/refs")
 WALKED_STORES = ("refs", "reftable", "logs/refs")
@@ -166,6 +162,7 @@ class Repo:
     common: str = ""
     opted_out: set[str] = field(default_factory=set)
     upstreams: set[tuple[str, str]] = field(default_factory=set)
+    ancestry_only: bool = False
 
 
 def host_pid_namespace() -> bool:
@@ -482,7 +479,9 @@ def _merged_by(repo: Repo, sha: str) -> str | None:
 
 
 def _patch_merged(repo: Repo, sha: str) -> bool:
-    cherry = _git(["cherry", END_OF_OPTIONS, repo.default, sha], repo.repo).splitlines()
+    if repo.ancestry_only:
+        return False
+    cherry =_git(["cherry", END_OF_OPTIONS, repo.default, sha], repo.repo).splitlines()
     if not cherry or any(not line.startswith("- ") for line in cherry):
         return False
     outside = set(
@@ -887,94 +886,6 @@ def _stale(repo_root: str) -> list[Item]:
     return items
 
 
-def _default_remote(remotes: list[str]) -> str | None:
-    """
-    Pick the one remote whose default scope `local` may measure against.
-
-    Args:
-        remotes: the configured remote names.
-
-    Returns:
-        origin when configured, else the only remote, else None.
-    """
-    if "origin" in remotes:
-        return "origin"
-    return remotes[0] if len(remotes) == 1 else None
-
-
-def _resolve_within(refs: dict[str, str], ref: str) -> str | None:
-    """
-    Follow a ref's symref chain without leaving a set of refs.
-
-    Args:
-        refs: refs under one prefix, as _symbolic lists them.
-        ref: the full ref name to resolve.
-
-    Returns:
-        The plain ref the chain ends at, or None when a step leaves refs,
-        loops or ref is missing.
-    """
-    seen: set[str] = set()
-    while ref in refs and ref not in seen:
-        seen.add(ref)
-        if not refs[ref]:
-            return ref
-        ref = refs[ref]
-    return None
-
-
-def _remote_default(repo_root: str, remotes: list[str]) -> str | None:
-    """
-    Pick the remote-tracking ref that scope `local` measures merges against.
-
-    Args:
-        repo_root: main worktree root of the repository.
-        remotes: the configured remote names.
-
-    Returns:
-        For the remote _default_remote picks, the plain ref its HEAD, else
-        main, else master resolves to while every step stays inside
-        `refs/remotes/<remote>/`; else None.
-    """
-    remote = _default_remote(remotes)
-    if remote is None:
-        return None
-    refs = _symbolic(repo_root, f"refs/remotes/{remote}")
-    for name in DEFAULT_NAMES:
-        target = _resolve_within(refs, f"refs/remotes/{remote}/{name}")
-        if target:
-            return target
-    return None
-
-
-def _tree_default(repo_root: str, heads: dict[str, str]) -> str:
-    """
-    Pick the ref the scopes other than `local` measure merges against.
-
-    Args:
-        repo_root: main worktree root of the repository.
-        heads: remote name -> the ref its HEAD names, origin first.
-
-    Returns:
-        The first of the remote HEAD targets, main, master and the branch the
-        main worktree's HEAD names that resolves to a commit. HEAD comes last
-        so a checked-out feature branch never replaces an existing main or
-        master as the line merges are measured against.
-
-    Raises:
-        GitBaseBranchNotFoundError: when none of them resolves.
-    """
-    candidates = [*heads.values(), *ALWAYS_PROTECTED]
-    with suppress(GitRunError):
-        candidates.append(
-            _git(["symbolic-ref", "--quiet", "--short", "HEAD"], repo_root)
-        )
-    for ref in candidates:
-        if _sha(repo_root, f"{ref}^{{commit}}"):
-            return ref
-    raise GitBaseBranchNotFoundError(NO_TREE_DEFAULT)
-
-
 def _lines(
     repo_root: str, refs: list[str], remotes: list[str], warnings: list[str]
 ) -> tuple[dict[str, tuple[str, set[str]]], set[str]]:
@@ -1186,16 +1097,9 @@ def plan_repo(
     remotes = sorted(
         list_remotes(cwd=repo_root, scan=True), key=lambda r: (r != "origin", r)
     )
-    heads: dict[str, str] = {}
-    for remote in remotes:
-        try:
-            heads[remote] = _git(
-                ["symbolic-ref", "--short", f"refs/remotes/{remote}/HEAD"], repo_root
-            )
-        except GitRunError:
-            continue
+    heads = _remote_heads(repo_root, remotes)
     if scope == "local":
-        default = _remote_default(repo_root, remotes)
+        default, ancestry_only = _remote_default(repo_root, remotes), False
         reason = _shared_refs(repo_root) or (NO_REMOTE_DEFAULT if not default else "")
         if reason:
             return _refused(
@@ -1210,7 +1114,7 @@ def plan_repo(
                 activity=activity,
             )
     else:
-        default = _tree_default(repo_root, heads)
+        default, ancestry_only = _tree_default(repo_root, heads)
     head_names = {ref[len(remote) + 1 :] for remote, ref in heads.items()}
 
     urls = {r: _git(["remote", "get-url", "--", r], repo_root) for r in remotes}
@@ -1251,6 +1155,7 @@ def plan_repo(
         hooks=_pins(hooks, repo_root, warnings),
         warnings=warnings,
         unsafe=unsafe,
+        ancestry_only=ancestry_only,
     )
     repo.items = _items(repo)
     if scope == "local":
@@ -1473,13 +1378,6 @@ def _run_fini_hook(repo: Repo, path: str) -> None:
         stderr=subprocess.PIPE,
         text=True,
     )
-
-
-def _sha(cwd: str, ref: str) -> str | None:
-    try:
-        return _git(["rev-parse", "--verify", "--quiet", END_OF_OPTIONS, ref], cwd)
-    except GitRunError:
-        return None
 
 
 def _changed_by_hook(repo: Repo, item: Item) -> str | None:
@@ -1998,7 +1896,8 @@ def branch_purge(
             CLI; a worktree-fini hook runs only for a root pinned there.
 
     Returns:
-        0 on success, 1 when a confirmed item failed, 2 when refused.
+        As _exit_code settles it: 1 when a confirmed item failed, else 2 when
+        refused (also a repository _plan refused), else 0.
     """
     if not host_pid_namespace():
         print(REFUSAL, file=sys.stderr)
@@ -2017,17 +1916,21 @@ def branch_purge(
     repos, _, chosen = prepared
 
     for repo in repos:
+        if repo.refused:
+            print(f"Refusing {repo.repo}: {repo.refused}", file=sys.stderr)
         for item in repo.items:
-            if item.state not in ("unmerged", "dirty") or item.skip or not chosen(item):
-                continue
-            print(_line(item))
-            print(f"  removes: {', '.join(item.actions)}")
-            try:
-                answer = input("Delete this item? This is destructive! (y/N): ")
-            except EOFError:
-                answer = ""
-            if answer.strip().lower() != "y":
-                continue
-            execute(repo, item)
-            print(f"  -> {item.result}")
-    return _finish(repos)
+            if item.state in ("unmerged", "dirty") and not item.skip and chosen(item):
+                _purge(repo, item)
+    return _exit_code(repos, apply=True)
+
+
+def _purge(repo: Repo, item: Item) -> None:
+    print(_line(item))
+    print(f"  removes: {', '.join(item.actions)}")
+    try:
+        answer = input("Delete this item? This is destructive! (y/N): ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() == "y":
+        execute(repo, item)
+        print(f"  -> {item.result}")

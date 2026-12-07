@@ -8,7 +8,7 @@ from contextlib import redirect_stderr
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pkgmgr.actions.branch.gc import NO_TREE_DEFAULT
+from pkgmgr.actions.branch.default_ref import NO_TREE_DEFAULT
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.actions.gc.risk import plan
 from pkgmgr.cli.commands.worktree import handle_gc
@@ -135,7 +135,7 @@ class TestRiskRules(RiskPlanFixture, unittest.TestCase):
         self._commit(odd, "odd")
         git(odd, "checkout", "--detach")
 
-        code, printed, _ = self.run_gc(level="high", roots=[odd, self.repo])
+        code, printed, _ = self.run_gc_on([odd, self.repo], "high", False)
 
         self.assertEqual(code, 0)
         self.assertIn(f"{odd}: {NO_TREE_DEFAULT}", printed["warnings"])

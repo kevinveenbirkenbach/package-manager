@@ -8,6 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc, gc_forge
+from pkgmgr.actions.branch.default_ref import NO_TREE_DEFAULT
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.core.credentials.types import NoCredentialsError
 from pkgmgr.core.git.queries import GitBaseBranchNotFoundError
@@ -216,17 +217,30 @@ class TestTreeDefault(unittest.TestCase):
         cwds.start()
         self.addCleanup(cwds.stop)
 
+    def _commit(self, repo: str, name: str) -> None:
+        with open(os.path.join(repo, f"{name}.txt"), "w") as fh:
+            fh.write(name)
+        git(repo, "add", f"{name}.txt")
+        git(repo, "commit", "-m", name)
+
     def _repo(self, branch: str) -> str:
         repo = os.path.join(self.root, "repo")
         git(self.root, "init", "-b", branch, repo)
-        with open(os.path.join(repo, "init.txt"), "w") as fh:
-            fh.write("init")
-        git(repo, "add", "init.txt")
-        git(repo, "commit", "-m", "init")
+        self._commit(repo, "init")
         return repo
 
     def _default(self, repo: str) -> str:
         return gc.plan_repo(repo, [], True, **self.options).default
+
+    def _cherry_picked_topic(self, branch: str) -> gc.Item:
+        repo = self._repo(branch)
+        git(repo, "checkout", "-b", "topic")
+        self._commit(repo, "topic")
+        git(repo, "checkout", branch)
+        self._commit(repo, "other")
+        git(repo, "cherry-pick", "topic")
+        plan = gc.plan_repo(repo, [], True, **self.options)
+        return next(item for item in plan.items if item.branch == "topic")
 
     def test_remote_head_names_a_develop_default(self) -> None:
         origin = os.path.join(self.root, "origin.git")
@@ -255,7 +269,42 @@ class TestTreeDefault(unittest.TestCase):
         with self.assertRaises(GitBaseBranchNotFoundError):
             gc.plan_repo(repo, [], True, **self.options)
         refused = gc._plan(repo, [], True, self.options)
-        self.assertEqual((refused.refused, refused.items), (gc.NO_TREE_DEFAULT, []))
+        self.assertEqual((refused.refused, refused.items), (NO_TREE_DEFAULT, []))
+
+    def test_head_fallback_default_counts_only_ancestors_as_merged(self) -> None:
+        topic = self._cherry_picked_topic("develop")
+
+        self.assertEqual((topic.state, topic.merged_by), ("unmerged", None))
+        self.assertEqual(topic.actions, [])
+
+    def test_main_default_counts_a_cherry_picked_branch_as_merged(self) -> None:
+        topic = self._cherry_picked_topic("main")
+
+        self.assertEqual((topic.state, topic.merged_by), ("merged-clean", "patch"))
+        self.assertEqual(topic.actions, ["local-branch"])
+
+    def test_purge_reports_a_repository_without_default(self) -> None:
+        repo = self._repo("develop")
+        git(repo, "checkout", "--detach")
+        err = io.StringIO()
+        with (
+            patch.object(gc, "host_pid_namespace", return_value=True),
+            patch.object(gc, "list_compose_containers", return_value=[]),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(err),
+        ):
+            code = gc.branch_purge(
+                [repo],
+                include=[],
+                exclude=[],
+                merged_into=[],
+                sizes=False,
+                min_age=None,
+                hooks={},
+            )
+
+        self.assertEqual(code, 2)
+        self.assertIn(NO_TREE_DEFAULT, err.getvalue())
 
 
 if __name__ == "__main__":
