@@ -241,7 +241,9 @@ class RiskPlanFixture:
             tmp_root=self.tmp,
         )
 
-    def run_gc(self, level: str, apply: bool = False) -> tuple[int, dict, str]:
+    def run_gc(
+        self, level: str, apply: bool = False, roots: list[str] | None = None
+    ) -> tuple[int, dict, str]:
         out, err = io.StringIO(), io.StringIO()
         no_gc_docker = AssertionError("gc must not call docker for low items")
         with (
@@ -256,7 +258,7 @@ class RiskPlanFixture:
             redirect_stdout(out),
             redirect_stderr(err),
         ):
-            code = plan.risk_cleanup([self.repo], self.request(level, apply))
+            code = plan.risk_cleanup(roots or [self.repo], self.request(level, apply))
         printed = json.loads(out.getvalue()) if out.getvalue().strip() else {}
         return code, printed, err.getvalue()
 

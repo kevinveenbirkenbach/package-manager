@@ -8,6 +8,7 @@ from contextlib import redirect_stderr
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from pkgmgr.actions.branch.gc import NO_TREE_DEFAULT
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.actions.gc.risk import plan
 from pkgmgr.cli.commands.worktree import handle_gc
@@ -127,6 +128,19 @@ class TestRiskRules(RiskPlanFixture, unittest.TestCase):
             ),
         )
         self.assertEqual(printed["totals"]["low"]["count"], 6)
+
+    def test_repository_without_default_is_skipped_not_fatal(self) -> None:
+        odd = os.path.join(self.root, "odd")
+        git(self.root, "init", "-b", "develop", odd)
+        self._commit(odd, "odd")
+        git(odd, "checkout", "--detach")
+
+        code, printed, _ = self.run_gc(level="high", roots=[odd, self.repo])
+
+        self.assertEqual(code, 0)
+        self.assertIn(f"{odd}: {NO_TREE_DEFAULT}", printed["warnings"])
+        self.assertFalse(any(e.get("repo") == odd for e in printed["items"]))
+        self.assertEqual(self.entry(printed, self.wt["done"])["risk"], "low")
 
 
 class TestRiskCli(unittest.TestCase):

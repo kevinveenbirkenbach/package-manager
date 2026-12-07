@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from functools import cache
 from graphlib import CycleError, TopologicalSorter
@@ -16,9 +17,9 @@ from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.queries import (
     FILTER_CONFIG,
     UNSAFE_CONFIG,
+    GitBaseBranchNotFoundError,
     list_remotes,
     local_config,
-    resolve_base_branch,
 )
 from pkgmgr.core.git.run import (
     CONFIG_VIEWS,
@@ -70,6 +71,10 @@ NO_REMOTE_DEFAULT = (
     "refused: no remote-tracking default (origin, else the only remote: "
     "refs/remotes/<remote>/HEAD, main or master, resolving inside "
     "refs/remotes/<remote>/), so --local cannot tell which branches are merged"
+)
+NO_TREE_DEFAULT = (
+    "skipped: no default branch (a remote HEAD, main, master or the branch "
+    "HEAD names, resolving to a commit), so merges cannot be measured"
 )
 NOT_UTF8 = "refused: git output (ref, remote or path names) is not UTF-8"
 DEFAULT_NAMES = ("HEAD", "main", "master")
@@ -942,6 +947,34 @@ def _remote_default(repo_root: str, remotes: list[str]) -> str | None:
     return None
 
 
+def _tree_default(repo_root: str, heads: dict[str, str]) -> str:
+    """
+    Pick the ref the scopes other than `local` measure merges against.
+
+    Args:
+        repo_root: main worktree root of the repository.
+        heads: remote name -> the ref its HEAD names, origin first.
+
+    Returns:
+        The first of the remote HEAD targets, main, master and the branch the
+        main worktree's HEAD names that resolves to a commit. HEAD comes last
+        so a checked-out feature branch never replaces an existing main or
+        master as the line merges are measured against.
+
+    Raises:
+        GitBaseBranchNotFoundError: when none of them resolves.
+    """
+    candidates = [*heads.values(), *ALWAYS_PROTECTED]
+    with suppress(GitRunError):
+        candidates.append(
+            _git(["symbolic-ref", "--quiet", "--short", "HEAD"], repo_root)
+        )
+    for ref in candidates:
+        if _sha(repo_root, f"{ref}^{{commit}}"):
+            return ref
+    raise GitBaseBranchNotFoundError(NO_TREE_DEFAULT)
+
+
 def _lines(
     repo_root: str, refs: list[str], remotes: list[str], warnings: list[str]
 ) -> tuple[dict[str, tuple[str, set[str]]], set[str]]:
@@ -1045,7 +1078,7 @@ def _refused(
     **_options: object,
 ) -> Repo:
     """
-    Build a repository that scope `local` refuses: no items, nothing deleted.
+    Build a refused repository: no items, nothing deleted.
 
     Args:
         repo_root: main worktree root of the repository.
@@ -1177,9 +1210,7 @@ def plan_repo(
                 activity=activity,
             )
     else:
-        default = next(iter(heads.values()), None) or resolve_base_branch(
-            "main", "master", cwd=repo_root, scan=True
-        )
+        default = _tree_default(repo_root, heads)
     head_names = {ref[len(remote) + 1 :] for remote, ref in heads.items()}
 
     urls = {r: _git(["remote", "get-url", "--", r], repo_root) for r in remotes}
@@ -1608,8 +1639,9 @@ def _plan(
     root: str, containers: list[Container] | None, host_ns: bool, options: dict
 ) -> Repo:
     """
-    Plan one repository; under scope `local` refuse, instead of raising, one
-    that git or the filesystem fails on or whose git output is not UTF-8.
+    Plan one repository; refuse, instead of raising, one without a default
+    branch, and under scope `local` also one that git or the filesystem fails
+    on or whose git output is not UTF-8.
 
     Args:
         root: main worktree root of the repository.
@@ -1622,7 +1654,10 @@ def _plan(
         common dir, or the refused one.
     """
     if options["scope"] != "local":
-        return plan_repo(root, containers, host_ns, **options)
+        try:
+            return plan_repo(root, containers, host_ns, **options)
+        except GitBaseBranchNotFoundError as exc:
+            return _refused(root, containers, host_ns, str(exc), [], **options)
     try:
         repo = plan_repo(root, containers, host_ns, **options)
         repo.common = os.path.realpath(_common_dir(root))
@@ -1836,7 +1871,7 @@ def cleanup(
 
     Returns:
         As _exit_code settles it: 1 when an applied item failed, else 2 when
-        refused (also a repository scope `local` refused), else 0.
+        refused (also a repository _plan refused), else 0.
     """
     if scope not in ("worktree", "branch", "all", "local"):
         raise ValueError(f"unknown cleanup scope {scope!r}")

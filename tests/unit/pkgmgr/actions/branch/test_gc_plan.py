@@ -10,8 +10,9 @@ from unittest.mock import patch
 from pkgmgr.actions.branch import gc, gc_forge
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.core.credentials.types import NoCredentialsError
+from pkgmgr.core.git.queries import GitBaseBranchNotFoundError
 from tests.integration.test_branch_gc import GcFixture
-from tests.support.git_sandbox import git
+from tests.support.git_sandbox import git, isolated_root
 
 GITHUB_URL = "https://github.com/example/demo.git"
 
@@ -196,6 +197,65 @@ class TestBranchGcPlan(GcFixture, unittest.TestCase):
         stale = [i for i in plan.items if i.state == "stale"]
         self.assertEqual([i.worktree for i in stale], [stub])
         self.assertTrue(os.path.isdir(stub))
+
+
+class TestTreeDefault(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = isolated_root(self, {})
+        self.options = {
+            "merged_into": [],
+            "sizes": False,
+            "min_age": None,
+            "scope": "all",
+            "activity": False,
+            "hooks": {},
+            "fetch": False,
+            "forge_source": lambda _urls: ForgeFacts(),
+        }
+        cwds = patch.object(gc, "_process_cwds", return_value={})
+        cwds.start()
+        self.addCleanup(cwds.stop)
+
+    def _repo(self, branch: str) -> str:
+        repo = os.path.join(self.root, "repo")
+        git(self.root, "init", "-b", branch, repo)
+        with open(os.path.join(repo, "init.txt"), "w") as fh:
+            fh.write("init")
+        git(repo, "add", "init.txt")
+        git(repo, "commit", "-m", "init")
+        return repo
+
+    def _default(self, repo: str) -> str:
+        return gc.plan_repo(repo, [], True, **self.options).default
+
+    def test_remote_head_names_a_develop_default(self) -> None:
+        origin = os.path.join(self.root, "origin.git")
+        git(self.root, "init", "--bare", "-b", "develop", origin)
+        repo = self._repo("develop")
+        git(repo, "remote", "add", "origin", origin)
+        git(repo, "push", "-u", "origin", "develop")
+        git(repo, "remote", "set-head", "origin", "develop")
+        git(repo, "checkout", "-b", "feature")
+
+        self.assertEqual(self._default(repo), "origin/develop")
+
+    def test_head_branch_when_no_remote_head_main_or_master(self) -> None:
+        self.assertEqual(self._default(self._repo("develop")), "develop")
+
+    def test_existing_main_outranks_a_checked_out_feature_branch(self) -> None:
+        repo = self._repo("main")
+        git(repo, "checkout", "-b", "feature")
+
+        self.assertEqual(self._default(repo), "main")
+
+    def test_repository_without_default_is_refused_not_raised(self) -> None:
+        repo = self._repo("develop")
+        git(repo, "checkout", "--detach")
+
+        with self.assertRaises(GitBaseBranchNotFoundError):
+            gc.plan_repo(repo, [], True, **self.options)
+        refused = gc._plan(repo, [], True, self.options)
+        self.assertEqual((refused.refused, refused.items), (gc.NO_TREE_DEFAULT, []))
 
 
 if __name__ == "__main__":
