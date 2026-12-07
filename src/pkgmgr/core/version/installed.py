@@ -171,15 +171,12 @@ def _from_profile_json(out: str, wanted: set[str]) -> InstalledVersion | None:
 
 
 def _from_profile_line(line: str, wanted: set[str]) -> InstalledVersion | None:
-    norm_line = _normalize(line)
-    for candidate in wanted:
-        if candidate not in norm_line:
+    for token in line.split():
+        if not token.startswith("/nix/store/"):
             continue
-        match = re.search(r"\b\d+(\.\d+){0,3}[a-z0-9+._-]*\b", line, re.IGNORECASE)
-        if match:
-            return InstalledVersion(name=candidate, version=match.group(0))
-        if "/nix/store/" in line:
-            guess = _extract_version_from_store_path(line.split()[-1])
-            if guess:
+        guess = _extract_version_from_store_path(token)
+        base = _normalize(token.rstrip("/").rsplit("/", 1)[-1])
+        for candidate in wanted:
+            if guess and candidate in base:
                 return InstalledVersion(name=candidate, version=guess)
     return None

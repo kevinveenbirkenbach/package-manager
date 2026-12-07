@@ -45,6 +45,20 @@ class TestNixProfileVersion(unittest.TestCase):
             found = installed.get_installed_nix_profile_version("package-manager")
         self.assertEqual(found.version, "1.7.2")
 
+    def test_text_listing_ignores_digit_hashes_and_flake_revs(self):
+        listing = (
+            "Name:               package-manager\n"
+            "Locked flake URL:   path:/src/package-manager?rev=4f2a9c0d\n"
+            "Store paths:        "
+            "/nix/store/0phzdqzcmzgv2lnx4lrci09l8jcp1krq-package-manager-2.6.1\n"
+        )
+        with (
+            patch.object(installed.shutil, "which", return_value="/usr/bin/nix"),
+            patch.object(installed, "_run_nix", side_effect=_nix("", listing)),
+        ):
+            found = installed.get_installed_nix_profile_version("package-manager")
+        self.assertEqual(found.version, "2.6.1")
+
 
 if __name__ == "__main__":
     unittest.main()
