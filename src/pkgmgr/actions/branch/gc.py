@@ -164,6 +164,9 @@ class Repo:
     opted_out: set[str] = field(default_factory=set)
     upstreams: set[tuple[str, str]] = field(default_factory=set)
 
+    def may_hold(self, name: str) -> bool:
+        return bool(self.refused) or any(item.matches(name) for item in self.items)
+
 
 def host_pid_namespace() -> bool:
     try:
@@ -917,7 +920,7 @@ def _lines(
 
 def _branch_names(repo_root: str, ref: str, remotes: list[str]) -> set[str]:
     """
-    Name the branch a merged-into ref is, whatever form it was given in.
+    Name the branch a merged-into or default ref is, whatever form it has.
 
     Args:
         repo_root: main worktree root of the repository.
@@ -1129,7 +1132,7 @@ def plan_repo(
         default=default,
         remotes=remotes,
         protected={
-            default,
+            *_branch_names(repo_root, default, remotes),
             *ALWAYS_PROTECTED,
             *_head_names(heads),
             *forge.protected,
@@ -1689,11 +1692,7 @@ def prepare(
     host_ns = host_pid_namespace()
     containers = [] if options["scope"] == "local" else list_compose_containers()
     repos = [_plan(root, containers, host_ns, options) for root in repo_roots]
-    unknown = [
-        name
-        for name in include
-        if not any(item.matches(name) for repo in repos for item in repo.items)
-    ]
+    unknown = [n for n in include if not any(r.may_hold(n) for r in repos)]
     if unknown:
         print(f"Unknown --branch: {', '.join(unknown)}", file=sys.stderr)
         return None

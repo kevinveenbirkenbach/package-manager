@@ -8,7 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc, gc_forge
-from pkgmgr.actions.branch.default_ref import NO_TREE_DEFAULT
+from pkgmgr.actions.branch.default_ref import NO_TREE_DEFAULT, _remote_default
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.core.credentials.types import NoCredentialsError
 from pkgmgr.core.git.queries import GitBaseBranchNotFoundError
@@ -373,6 +373,83 @@ class TestTreeDefault(unittest.TestCase):
 
         self.assertEqual(code, 2)
         self.assertIn(NO_TREE_DEFAULT, err.getvalue())
+
+    def test_plain_remote_head_is_not_a_default(self) -> None:
+        upstream = self._repo("main")
+        git(upstream, "checkout", "-b", "side")
+        self._commit(upstream, "side")
+        git(upstream, "checkout", "-b", "feature", "main")
+        git(upstream, "merge", "--no-ff", "--no-edit", "side")
+        git(upstream, "checkout", "main")
+        clone = os.path.join(self.root, "clone")
+        git(self.root, "clone", upstream, clone)
+        git(clone, "remote", "set-head", "origin", "-d")
+        git(clone, "update-ref", "refs/remotes/origin/HEAD", "origin/feature")
+
+        plan = gc.plan_repo(clone, [], True, **self.options)
+        side = next(item for item in plan.items if item.branch == "side")
+
+        self.assertEqual(plan.default, "main")
+        self.assertEqual(side.state, "unmerged")
+        self.assertEqual(_remote_default(clone, ["origin"]), "refs/remotes/origin/main")
+
+    def test_symbolic_remote_main_target_stays_protected(self) -> None:
+        upstream = self._repo("main")
+        git(upstream, "branch", "trunk")
+        clone = os.path.join(self.root, "clone")
+        git(self.root, "clone", upstream, clone)
+        git(clone, "checkout", "-b", "work")
+        git(clone, "branch", "-D", "main")
+        git(clone, "remote", "set-head", "origin", "-d")
+        git(clone, "update-ref", "-d", "refs/remotes/origin/main")
+        git(
+            clone,
+            "symbolic-ref",
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/trunk",
+        )
+
+        plan = gc.plan_repo(clone, [], True, **{**self.options, "scope": "purge"})
+        trunk = next(item for item in plan.items if item.branch == "trunk")
+
+        self.assertEqual(plan.default, "origin/trunk")
+        self.assertEqual(trunk.state, "protected")
+
+    def test_purge_include_in_a_refused_repository_keeps_other_repositories(
+        self,
+    ) -> None:
+        refused = os.path.join(self.root, "refused")
+        git(self.root, "init", "-b", "develop", refused)
+        self._commit(refused, "init")
+        git(refused, "branch", "topic")
+        git(refused, "checkout", "--detach")
+        healthy = self._repo("main")
+        git(healthy, "checkout", "-b", "done")
+        self._commit(healthy, "done")
+        git(healthy, "checkout", "main")
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch.object(gc, "host_pid_namespace", return_value=True),
+            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch("builtins.input", return_value="n") as prompt,
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            code = gc.branch_purge(
+                [refused, healthy],
+                include=["topic", "done"],
+                exclude=[],
+                merged_into=[],
+                sizes=False,
+                min_age=None,
+                hooks={},
+            )
+
+        self.assertEqual(code, 2)
+        self.assertEqual(prompt.call_count, 1)
+        self.assertIn("done", out.getvalue())
+        self.assertIn(f"Refusing {refused}: {NO_TREE_DEFAULT}", err.getvalue())
+        self.assertNotIn("Unknown --branch", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -44,9 +44,9 @@ def _remote_heads(repo_root: str, remotes: list[str]) -> dict[str, str]:
         remotes: the configured remote names, origin first.
 
     Returns:
-        Remote name -> the full ref its `refs/remotes/<remote>/HEAD` resolves
-        to inside `refs/remotes/<remote>/`, for each remote that has one, in
-        the order of remotes.
+        Remote name -> the full ref its symbolic `refs/remotes/<remote>/HEAD`
+        resolves to inside `refs/remotes/<remote>/`, for each remote that has
+        one, in the order of remotes.
     """
     heads = {r: _remote_tracking(repo_root, r, ("HEAD",)) for r in remotes}
     return {remote: ref for remote, ref in heads.items() if ref}
@@ -128,11 +128,15 @@ def _remote_tracking(repo_root: str, remote: str, names: tuple[str, ...]) -> str
 
     Returns:
         The plain ref the first existing name resolves to while every step
-        stays inside `refs/remotes/<remote>/`; else None.
+        stays inside `refs/remotes/<remote>/`, HEAD only when it is a
+        symbolic ref; else None.
     """
     refs = _symbolic(repo_root, f"refs/remotes/{remote}")
     for name in names:
-        target = _resolve_within(refs, f"refs/remotes/{remote}/{name}")
+        ref = f"refs/remotes/{remote}/{name}"
+        if name == "HEAD" and not refs.get(ref):
+            continue
+        target = _resolve_within(refs, ref)
         if target:
             return target
     return None
