@@ -14,7 +14,7 @@ UNSUPPORTED_STARTS = ("!", "|", ">", "&", "*", "[", "{")
 def _line_pattern(key: str) -> re.Pattern[str]:
     return re.compile(
         rf"^(?P<head>{re.escape(key)}:[ \t]*)"
-        r"(?P<value>\"(?:[^\"\\]|\\.)*\"|'(?:[^']|'')*'|[^#\s][^#\r\n]*?)?"
+        r"(?P<value>\"(?:[^\"\\]|\\.)*\"|'(?:[^']|'')*'|[^#\s](?:\S|[ \t]+(?=[^\s#]))*)?"
         r"(?P<tail>[ \t]*(?:#[^\r\n]*)?)(?P<eol>\r?\n?)$"
     )
 
@@ -44,11 +44,15 @@ def _find(path: Path, key: str) -> tuple[list[str], int, re.Match[str]]:
     hits = [(index, pattern.match(line)) for index, line in enumerate(lines)]
     found = [(index, match) for index, match in hits if match]
     if len(found) != 1:
-        raise RotationError(f"{path} must hold exactly one top-level line '{key}: <value>', found {len(found)}.")
+        raise RotationError(
+            f"{path} must hold exactly one top-level line '{key}: <value>', found {len(found)}."
+        )
     index, match = found[0]
     raw = match.group("value") or ""
     if raw.startswith(UNSUPPORTED_STARTS):
-        raise RotationError(f"{key} in {path} is no single-line plain or quoted value; edit it by hand.")
+        raise RotationError(
+            f"{key} in {path} is no single-line plain or quoted value; edit it by hand."
+        )
     return lines, index, match
 
 
@@ -74,5 +78,8 @@ def write_value(path: Path, key: str, value: str) -> None:
     """
     lines, index, match = _find(path, key)
     encoded = _encode(value, match.group("value") or "")
-    lines[index] = f"{match.group('head')}{encoded}{match.group('tail')}{match.group('eol')}"
+    tail = match.group("tail")
+    if tail.startswith("#"):
+        tail = " " + tail
+    lines[index] = f"{match.group('head')}{encoded}{tail}{match.group('eol')}"
     atomic_write(path, "".join(lines))

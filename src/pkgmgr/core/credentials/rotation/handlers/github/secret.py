@@ -4,7 +4,6 @@ import re
 
 from ...context import RotationContext
 from ...errors import RotationError
-from ...state import digest
 from ...steps import (
     browser_step,
     confirm_done,
@@ -13,24 +12,31 @@ from ...steps import (
     set_github_secret,
 )
 from ..base import Handler, StartResult
+from ..docker import TOKEN_URLS
 from . import app as github_app
 
 NAME_PATTERN = re.compile(r"^[A-Z_][A-Z0-9_]*$")
-ISSUER_URLS = {
-    "DOCKERHUB_TOKEN": "https://app.docker.com/settings/personal-access-tokens",
-    "CI_SYNC_MAIN_TOKEN": "https://github.com/settings/personal-access-tokens",
-    "SCORECARD_TOKEN": "https://github.com/settings/tokens",
-}
+ISSUER_URLS = (
+    ("DOCKERHUB_TOKEN", TOKEN_URLS["docker.io"]),
+    ("CI_SYNC_MAIN_TOKEN", "https://github.com/settings/personal-access-tokens"),
+    ("SCORECARD_TOKEN", "https://github.com/settings/tokens"),
+)
+
+
+def issuer_url(name: str) -> str | None:
+    return next((url for secret, url in ISSUER_URLS if secret == name), None)
 
 
 class GithubSecretHandler(Handler):
     kind = "github-secret"
-    summary = "GitHub Actions secret set in every --repo; BOT_APP_* rotates a GitHub App key"
+    summary = (
+        "GitHub Actions secret set in every --repo; BOT_APP_* rotates a GitHub App key"
+    )
     undo = (
         "The old value stays valid where it was issued until complete; set it "
         "again with start, or restore it at its issuer."
     )
-    target_label = "NAME"
+    target_hint = "NAME"
 
     def check_target(self, target: str | None) -> None:
         super().check_target(target)
@@ -50,16 +56,18 @@ class GithubSecretHandler(Handler):
             return github_app.start(ctx)
         name = str(ctx.target)
         ctx.step(f"Create the new {name}")
-        url = ISSUER_URLS.get(name)
+        url = issuer_url(name)
         if url:
             browser_step(ctx, url, f"create a new value for {name}")
         else:
-            ctx.say(f"No issuer URL is known for {name}; create the new value where the old one came from.")
+            ctx.say(
+                f"No issuer URL is known for {name}; create the new value where the old one came from."
+            )
             confirm_done(ctx, f"create a new value for {name}")
         value = prompt_secret(ctx, name)
         ctx.step(f"Set {name} in {len(ctx.repos)} repositories")
         set_github_secret(ctx, name, value)
-        return StartResult(digest(value), {"repos": list(ctx.repos)})
+        return StartResult(ctx.fingerprint(value), {"repos": list(ctx.repos)})
 
     def verify(self, ctx: RotationContext) -> bool:
         self._require_repos(ctx)
@@ -73,7 +81,7 @@ class GithubSecretHandler(Handler):
             return
         name = str(ctx.target)
         ctx.step(f"Revoke the old {name}")
-        url = ISSUER_URLS.get(name)
+        url = issuer_url(name)
         since = f" created before {ctx.started_at:%Y-%m-%d}" if ctx.started_at else ""
         if url:
             browser_step(ctx, url, f"revoke the old value{since}")

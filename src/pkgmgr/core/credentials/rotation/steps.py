@@ -9,7 +9,6 @@ from . import envfiles
 from .context import RotationContext
 from .errors import RotationAborted, RotationError
 from .io import RunResult
-from .state import digest
 
 CLOCK_SKEW = timedelta(minutes=1)
 
@@ -39,7 +38,7 @@ def prompt_secret(ctx: RotationContext, label: str) -> str:
     value = ctx.io.secret(f"  Paste the new {label} (hidden input): ")
     if not value:
         raise RotationAborted(f"No {label} entered.")
-    ctx.say(f"Received the new {label}: {digest(value)}")
+    ctx.say(f"Received the new {label}: {ctx.fingerprint(value)}")
     return value
 
 
@@ -52,7 +51,9 @@ def run_checked(
 ) -> RunResult:
     result = ctx.io.run(argv, stdin=stdin, env=env)
     if result.returncode != 0:
-        raise RotationError(f"'{' '.join(argv[:3])}' failed with exit {result.returncode}.")
+        raise RotationError(
+            f"'{' '.join(argv[:3])}' failed with exit {result.returncode}."
+        )
     return result
 
 
@@ -70,7 +71,9 @@ def _json_rows(text: str) -> list[dict]:
     if not text:
         return []
     data = json.loads(text)
-    return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+    return (
+        [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+    )
 
 
 def gh_json(ctx: RotationContext, argv: Sequence[str]) -> list[dict]:
@@ -94,7 +97,9 @@ def _parse_time(text: str) -> datetime | None:
 
 
 def _secret_updated_at(ctx: RotationContext, repo: str, name: str) -> datetime | None:
-    result = ctx.io.run(["gh", "secret", "list", "--repo", repo, "--json", "name,updatedAt"])
+    result = ctx.io.run(
+        ["gh", "secret", "list", "--repo", repo, "--json", "name,updatedAt"]
+    )
     if result.returncode != 0:
         return None
     try:
@@ -133,20 +138,35 @@ def sweep_env_files(
         new: the new value, compared and written in memory only.
 
     Returns:
-        The number of stale lines left after the operator's choice.
+        The number of stale lines left after the operator's choice. A line is
+        stale only when its value matches a digest of ctx.old_digests; any
+        other value is reported as unrelated and left alone.
     """
     root = ctx.root
     if not root:
         ctx.say("No --root given; no env file was swept.")
         return 0
-    counts = envfiles.sweep(Path(root).expanduser(), matcher, new)
+    old = ctx.old_digests()
+
+    def is_old(value: str) -> bool:
+        return ctx.fingerprint(value) in old
+
+    counts = envfiles.sweep(Path(root).expanduser(), matcher, new, is_old)
     for count in counts:
-        ctx.say(f"{count.path}: {count.stale} stale, {count.current} current line(s)")
+        ctx.say(
+            f"{count.path}: {count.stale} stale, {count.current} current, "
+            f"{count.unrelated} unrelated line(s)"
+        )
+    unrelated = sum(count.unrelated for count in counts)
+    if unrelated:
+        ctx.say(f"{unrelated} line(s) carry another value: unrelated, left alone.")
     stale = sum(count.stale for count in counts)
     files = sum(1 for count in counts if count.stale)
     ctx.say(f"Env files under {root}: {stale} stale line(s) in {files} file(s).")
-    if stale and ctx.io.confirm(f"  Rewrite the {stale} stale line(s) with the new value?"):
-        written = envfiles.rewrite(counts, matcher, new)
+    if stale and ctx.io.confirm(
+        f"  Rewrite the {stale} stale line(s) with the new value?"
+    ):
+        written = envfiles.replace_values(counts, matcher, new, is_old)
         ctx.say(f"Rewrote {written} line(s).")
         stale -= written
     return stale

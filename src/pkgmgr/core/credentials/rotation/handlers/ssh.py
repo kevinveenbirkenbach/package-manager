@@ -23,9 +23,12 @@ class SshHandler(Handler):
         "The old key stays on GitHub until complete: point IdentityFile back at it "
         "and remove the new one with `gh ssh-key delete`."
     )
+    old_refs = ("old_key_id",)
 
     def _new_path(self, ctx: RotationContext, today: str) -> Path:
-        path = Path(ctx.options.key_path or NEW_KEY_TEMPLATE.format(today=today)).expanduser()
+        path = Path(
+            ctx.options.key_path or NEW_KEY_TEMPLATE.format(today=today)
+        ).expanduser()
         if path.exists() or Path(f"{path}.pub").exists():
             raise RotationError(f"{path} exists; pass another --key-path.")
         return path
@@ -49,11 +52,24 @@ class SshHandler(Handler):
         path = self._new_path(ctx, today)
         ctx.step(f"Generate {path}")
         ctx.say("ssh-keygen asks for a passphrase in your terminal.")
-        run_tty(ctx, ["ssh-keygen", "-t", "ed25519", "-f", str(path), "-C", f"pkgmgr-rotate-{today}"])
+        run_tty(
+            ctx,
+            [
+                "ssh-keygen",
+                "-t",
+                "ed25519",
+                "-f",
+                str(path),
+                "-C",
+                f"pkgmgr-rotate-{today}",
+            ],
+        )
         ctx.step("Find the old key on GitHub")
         old_id = self._old_key_id(ctx)
         ctx.step("Add the new public key to GitHub")
-        run_checked(ctx, ["gh", "ssh-key", "add", f"{path}.pub", "--title", f"pkgmgr-{today}"])
+        run_checked(
+            ctx, ["gh", "ssh-key", "add", f"{path}.pub", "--title", f"pkgmgr-{today}"]
+        )
         ctx.say(f"Point IdentityFile in ~/.ssh/config at {path} once verify passes.")
         return StartResult(None, {"key_path": str(path), "old_key_id": old_id})
 
@@ -63,7 +79,9 @@ class SshHandler(Handler):
         if key:
             argv += ["-i", str(Path(key).expanduser()), "-o", "IdentitiesOnly=yes"]
         code = ctx.io.run_interactive([*argv, "git@github.com"])
-        ctx.say(f"ssh -T git@github.com: exit {code} (1 means authenticated, 255 refused).")
+        ctx.say(
+            f"ssh -T git@github.com: exit {code} (1 means authenticated, 255 refused)."
+        )
         return code == GITHUB_AUTHENTICATED_EXIT
 
     def complete(self, ctx: RotationContext) -> None:
@@ -73,4 +91,6 @@ class SshHandler(Handler):
             ctx.say("No old GitHub key id was recorded; nothing deleted.")
             return
         run_checked(ctx, ["gh", "ssh-key", "delete", str(old_id), "--yes"])
-        ctx.say(f"Deleted GitHub key {old_id}; remove the old private key file once nothing uses it.")
+        ctx.say(
+            f"Deleted GitHub key {old_id}; remove the old private key file once nothing uses it."
+        )

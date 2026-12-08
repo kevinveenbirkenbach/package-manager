@@ -48,15 +48,17 @@ def _credential_parent() -> argparse.ArgumentParser:
     parent.add_argument(
         "--force",
         action="store_true",
-        help="start: replace a pending rotation; complete: run before the grace deadline "
-        "or with stale env lines left.",
+        help="start: replace a pending rotation; complete: run unverified, before the "
+        "grace deadline or with stale env lines left.",
     )
     return parent
 
 
 def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
     credentials = subparsers.add_parser("credentials", help="Manage credentials.")
-    credentials_sub = credentials.add_subparsers(dest="credentials_command", required=True)
+    credentials_sub = credentials.add_subparsers(
+        dest="credentials_command", required=True
+    )
     rotate = credentials_sub.add_parser(
         "rotate",
         help="Rotate a credential with a guided start, verify and complete.",
@@ -68,19 +70,49 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
         ),
     )
     actions = rotate.add_subparsers(dest="rotate_action", required=True)
-    list_parser = actions.add_parser("list", help="List credentials, last rotation and pending state.")
-    list_parser.add_argument("--json", action="store_true", help="Print the rows as JSON.")
+    list_parser = actions.add_parser(
+        "list", help="List credentials, last rotation and pending state."
+    )
+    list_parser.add_argument(
+        "--json", action="store_true", help="Print the rows as JSON."
+    )
 
     parent = _credential_parent()
-    start = actions.add_parser("start", parents=[parent], help="Issue the new credential.")
+    _add_start_parser(actions, parent)
+    actions.add_parser(
+        "verify", parents=[parent], help="Check that the new credential works."
+    )
+    actions.add_parser(
+        "complete",
+        parents=[parent],
+        help="Revoke the old credential and stamp the rotation.",
+    )
+
+
+def _add_start_parser(
+    actions: argparse._SubParsersAction, parent: argparse.ArgumentParser
+) -> None:
+    start = actions.add_parser(
+        "start", parents=[parent], help="Issue the new credential."
+    )
     start.add_argument(
         "--grace-hours",
         type=_positive_float,
         metavar="H",
         help=f"Hours before complete is allowed (default: {DEFAULT_GRACE_HOURS:g}).",
     )
-    start.add_argument("--key-path", metavar="FILE", help="ssh: new key file (default: ~/.ssh/id_ed25519_<date>).")
-    start.add_argument("--old-key", metavar="FILE", help="ssh: public key being replaced (default: ~/.ssh/id_ed25519.pub).")
-    start.add_argument("--app-url", metavar="URL", help="github-secret BOT_APP_*: settings URL of the GitHub App.")
-    actions.add_parser("verify", parents=[parent], help="Check that the new credential works.")
-    actions.add_parser("complete", parents=[parent], help="Revoke the old credential and stamp the rotation.")
+    start.add_argument(
+        "--key-path",
+        metavar="FILE",
+        help="ssh: new key file (default: the standard ed25519 key name in ~/.ssh with today's date appended).",
+    )
+    start.add_argument(
+        "--old-key",
+        metavar="FILE",
+        help="ssh: public key being replaced (default: the standard ed25519 public key in ~/.ssh).",
+    )
+    start.add_argument(
+        "--app-url",
+        metavar="URL",
+        help="github-secret BOT_APP_*: settings URL of the GitHub App.",
+    )

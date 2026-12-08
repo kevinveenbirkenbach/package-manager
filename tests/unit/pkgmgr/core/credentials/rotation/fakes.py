@@ -12,6 +12,7 @@ from pkgmgr.core.credentials.types import TokenRequest
 
 NOW = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
 OK = RunResult(0, "")
+DIGEST_KEY = b"k" * 32
 
 
 @dataclass
@@ -37,7 +38,9 @@ class FakeIO:
     secrets: list[str] = field(default_factory=list)
     answers: list[str] = field(default_factory=list)
     confirms: list[bool] = field(default_factory=list)
-    responses: dict[tuple[str, ...], RunResult | list[RunResult]] = field(default_factory=dict)
+    responses: dict[tuple[str, ...], RunResult | list[RunResult]] = field(
+        default_factory=dict
+    )
     interactive_codes: dict[tuple[str, ...], int] = field(default_factory=dict)
     clock: datetime = NOW
     calls: list[Call] = field(default_factory=list)
@@ -46,7 +49,7 @@ class FakeIO:
     said: list[str] = field(default_factory=list)
     keyring: dict[tuple[str, str], str] = field(default_factory=dict)
     http_code: int = 200
-    http: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    http: list[tuple[str, tuple[str, str] | None]] = field(default_factory=list)
 
     def say(self, text: str) -> None:
         self.said.append(text)
@@ -64,10 +67,14 @@ class FakeIO:
         return self.secrets.pop(0)
 
     @staticmethod
-    def _match(table: Mapping[tuple[str, ...], object], argv: Sequence[str]) -> object | None:
+    def _match(
+        table: Mapping[tuple[str, ...], object], argv: Sequence[str]
+    ) -> object | None:
         best = None
         for prefix in table:
-            if tuple(argv[: len(prefix)]) == prefix and (best is None or len(prefix) > len(best)):
+            if tuple(argv[: len(prefix)]) == prefix and (
+                best is None or len(prefix) > len(best)
+            ):
                 best = prefix
         return table[best] if best is not None else None
 
@@ -92,8 +99,8 @@ class FakeIO:
     def open_url(self, url: str) -> None:
         self.opened.append(url)
 
-    def http_status(self, url: str, headers: Mapping[str, str] | None = None) -> int:
-        self.http.append((url, dict(headers or {})))
+    def http_status(self, url: str, basic_auth: tuple[str, str] | None = None) -> int:
+        self.http.append((url, basic_auth))
         return self.http_code
 
     @staticmethod
@@ -117,11 +124,19 @@ class FakeIO:
         return [call.argv for call in self.calls] + self.interactive
 
     def commands(self, *prefix: str) -> list[Call]:
-        return [call for call in self.calls if tuple(call.argv[: len(prefix)]) == prefix]
+        return [
+            call for call in self.calls if tuple(call.argv[: len(prefix)]) == prefix
+        ]
 
 
 def context(io: FakeIO, target: str | None = None, **options) -> RotationContext:
-    return RotationContext(io=io, options=RotateOptions(**options), target=target, started_at=io.clock)
+    return RotationContext(
+        io=io,
+        options=RotateOptions(**options),
+        target=target,
+        digest_key=DIGEST_KEY,
+        started_at=io.clock,
+    )
 
 
 def assert_never_leaked(test, io: FakeIO, value: str, *files: Path) -> None:

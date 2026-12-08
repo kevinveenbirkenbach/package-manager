@@ -31,6 +31,31 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         """
 
 
+class _PriorBasicAuth(
+    urllib.request.AbstractBasicAuthHandler, urllib.request.BaseHandler
+):
+    pass
+
+
+def _probe_opener(
+    url: str, basic_auth: tuple[str, str] | None
+) -> urllib.request.OpenerDirector:
+    """
+    Args:
+        url: the probed URL, the only one the credentials are bound to.
+        basic_auth: user and password sent with the first request, so no
+            401 challenge is needed; a 401 is returned, never retried.
+
+    Returns:
+        An opener that follows no redirect.
+    """
+    if basic_auth is None:
+        return urllib.request.build_opener(_NoRedirect)
+    passwords = urllib.request.HTTPPasswordMgrWithPriorAuth()
+    passwords.add_password(None, url, *basic_auth, is_authenticated=True)
+    return urllib.request.build_opener(_NoRedirect, _PriorBasicAuth(passwords))
+
+
 @dataclass(frozen=True)
 class RunResult:
     returncode: int
@@ -58,7 +83,9 @@ class RotationIO(Protocol):
 
     def open_url(self, url: str) -> None: ...
 
-    def http_status(self, url: str, headers: Mapping[str, str] | None = None) -> int: ...
+    def http_status(
+        self, url: str, basic_auth: tuple[str, str] | None = None
+    ) -> int: ...
 
     def keyring_get(self, request: TokenRequest) -> str | None: ...
 
@@ -134,12 +161,13 @@ class SystemIO:
         except FileNotFoundError:
             self.say("xdg-open is not available; open the URL yourself.")
 
-    def http_status(self, url: str, headers: Mapping[str, str] | None = None) -> int:
+    def http_status(self, url: str, basic_auth: tuple[str, str] | None = None) -> int:
         """
         Args:
             url: the probed URL; it may carry a credential, so it is never
                 printed, logged or put into an error message.
-            headers: request headers, e.g. Basic authorization.
+            basic_auth: user and password for HTTP basic authentication,
+                sent to url only.
 
         Returns:
             The HTTP status code, 0 when no response arrived; a redirect is
@@ -150,10 +178,9 @@ class SystemIO:
         """
         if urllib.parse.urlsplit(url).scheme != PROBE_SCHEME:
             raise RotationError("Credential probes go over https only.")
-        request = urllib.request.Request(url, headers=dict(headers or {}), method="GET")
-        opener = urllib.request.build_opener(_NoRedirect)
+        opener = _probe_opener(url, basic_auth)
         try:
-            with opener.open(request, timeout=HTTP_TIMEOUT) as response:
+            with opener.open(url, timeout=HTTP_TIMEOUT) as response:
                 return int(response.status)
         except urllib.error.HTTPError as exc:
             return int(exc.code)

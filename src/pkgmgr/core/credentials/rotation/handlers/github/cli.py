@@ -3,7 +3,6 @@ from __future__ import annotations
 from ...context import RotationContext
 from ...envfiles import GhoTokenMatcher
 from ...errors import RotationError
-from ...state import digest
 from ...steps import browser_step, require_no_stale, run_tty, sweep_env_files
 from ..base import Handler, StartResult
 
@@ -17,8 +16,9 @@ class GhCliHandler(Handler):
     revokes_at_start = True
     undo = (
         "Revoking the GitHub CLI app ends every gh token, so there is no old one to "
-        "return to: run `gh auth login --web` again and rerun start to sweep env files."
+        "return to: run `gh auth login --web` again and rerun start (--force once a rotation is pending) to sweep env files."
     )
+    old_refs = ("previous_digest",)
 
     def _token(self, ctx: RotationContext) -> str:
         result = ctx.io.run(["gh", "auth", "token", "--hostname", HOST])
@@ -26,18 +26,25 @@ class GhCliHandler(Handler):
 
     def start(self, ctx: RotationContext) -> StartResult:
         old = self._token(ctx)
+        if "previous_digest" not in ctx.refs:
+            ctx.refs["previous_digest"] = ctx.fingerprint(old) if old else None
+        ctx.refs["root"] = ctx.root
         ctx.step("Revoke the GitHub CLI authorization")
-        ctx.say("GitHub revokes every gh token of the app at once, so this comes first.")
-        browser_step(ctx, APPLICATIONS_URL, "revoke 'GitHub CLI' under Authorized OAuth Apps")
+        ctx.say(
+            "GitHub revokes every gh token of the app at once, so this comes first."
+        )
+        browser_step(
+            ctx, APPLICATIONS_URL, "revoke 'GitHub CLI' under Authorized OAuth Apps"
+        )
         ctx.step("Log in again; gh opens the browser for the device code")
         run_tty(ctx, ["gh", "auth", "login", "--web", "--hostname", HOST])
         new = self._token(ctx)
         if not new:
             raise RotationError("gh holds no token after the login.")
+        ctx.digest = ctx.fingerprint(new)
         ctx.step("Sweep env files for gho_ tokens")
         sweep_env_files(ctx, GhoTokenMatcher(), new)
-        refs = {"previous_digest": digest(old) if old else None, "root": ctx.root}
-        return StartResult(digest(new), refs)
+        return StartResult(ctx.digest, dict(ctx.refs))
 
     def verify(self, ctx: RotationContext) -> bool:
         code = ctx.io.run(["gh", "auth", "status", "--hostname", HOST]).returncode

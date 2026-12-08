@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from ..context import RotationContext
 from ..errors import RotationAborted
-from ..state import digest
 from ..steps import browser_step, prompt_secret, run_checked
 from .base import Handler, StartResult
 
@@ -19,13 +18,17 @@ class DockerHandler(Handler):
         "The old token stays valid until complete: log in with it again via "
         "`docker login --password-stdin`."
     )
-    target_label = "REGISTRY"
+    target_hint = "REGISTRY"
     target_choices = tuple(TOKEN_URLS)
 
     def start(self, ctx: RotationContext) -> StartResult:
         registry = str(ctx.target)
         ctx.step(f"Create a new {registry} token")
-        browser_step(ctx, TOKEN_URLS[registry], "create a new access token with push and pull scope")
+        browser_step(
+            ctx,
+            TOKEN_URLS[registry],
+            "create a new access token with push and pull scope",
+        )
         user = ctx.io.ask(f"  {registry} user name: ")
         if not user:
             raise RotationAborted("No user name entered.")
@@ -36,7 +39,7 @@ class DockerHandler(Handler):
             ["docker", "login", registry, "--username", user, "--password-stdin"],
             stdin=value,
         )
-        return StartResult(digest(value), {"user": user})
+        return StartResult(ctx.fingerprint(value), {"user": user})
 
     def verify(self, ctx: RotationContext) -> bool:
         code = ctx.io.run(["docker", "login", str(ctx.target)], stdin="").returncode

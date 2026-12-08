@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import email.message
 import io
 import sys
@@ -14,7 +15,7 @@ from pkgmgr.core.credentials.types import KeyringOperationError, TokenRequest
 
 REQUEST = TokenRequest(provider_kind="pypi", host="pypi.org")
 PROBE_URL = "https://probe.invalid/server"
-AUTH = {"Authorization": "Basic probe"}
+LOGIN = ("probe", "probe-value")
 
 
 class _RedirectingHTTPS(urllib.request.BaseHandler):
@@ -27,7 +28,9 @@ class _RedirectingHTTPS(urllib.request.BaseHandler):
         self.requests.append(req)
         headers = email.message.Message()
         headers["Location"] = "https://elsewhere.invalid/"
-        response = urllib.response.addinfourl(io.BytesIO(b""), headers, req.full_url, 302)
+        response = urllib.response.addinfourl(
+            io.BytesIO(b""), headers, req.full_url, 302
+        )
         response.msg = "Found"
         return response
 
@@ -35,7 +38,11 @@ class _RedirectingHTTPS(urllib.request.BaseHandler):
 class TestSystemIO(unittest.TestCase):
     def test_run_feeds_stdin_and_env_and_captures_stdout(self) -> None:
         code = "import os, sys; print(sys.stdin.read() + os.environ['PKGMGR_ROTATE_PROBE'])"
-        result = SystemIO().run([sys.executable, "-c", code], stdin="in-", env={"PKGMGR_ROTATE_PROBE": "env"})
+        result = SystemIO().run(
+            [sys.executable, "-c", code],
+            stdin="in-",
+            env={"PKGMGR_ROTATE_PROBE": "env"},
+        )
         self.assertEqual((result.returncode, result.stdout.strip()), (0, "in-env"))
 
     def test_missing_binary_exits_127(self) -> None:
@@ -50,24 +57,39 @@ class TestSystemIO(unittest.TestCase):
 
     def test_http_probe_refuses_plain_http(self) -> None:
         with self.assertRaises(RotationError) as caught:
-            SystemIO().http_status("http://probe.invalid/server", AUTH)
+            SystemIO().http_status("http://probe.invalid/server", LOGIN)
         self.assertNotIn("probe.invalid", str(caught.exception))
 
-    def test_http_probe_does_not_follow_a_redirect(self) -> None:
-        server = _RedirectingHTTPS()
+    @staticmethod
+    def _probe(server: _RedirectingHTTPS, *login: str) -> int:
         build = urllib.request.build_opener
         with mock.patch.object(
-            urllib.request, "build_opener", side_effect=lambda *handlers: build(*handlers, server)
+            urllib.request,
+            "build_opener",
+            side_effect=lambda *handlers: build(*handlers, server),
         ):
-            status = SystemIO().http_status(PROBE_URL, AUTH)
-        self.assertEqual(status, 302)
+            return SystemIO().http_status(PROBE_URL, tuple(login) or None)
+
+    def test_http_probe_sends_login_first_and_does_not_follow_a_redirect(self) -> None:
+        server = _RedirectingHTTPS()
+        self.assertEqual(self._probe(server, *LOGIN), 302)
         self.assertEqual([req.full_url for req in server.requests], [PROBE_URL])
+        scheme, encoded = server.requests[0].unredirected_hdrs["Authorization"].split()
+        self.assertEqual(
+            (scheme, base64.b64decode(encoded).decode()), ("Basic", ":".join(LOGIN))
+        )
+
+    def test_http_probe_without_login_sends_no_credentials(self) -> None:
+        server = _RedirectingHTTPS()
+        self._probe(server)
+        self.assertFalse(server.requests[0].has_header("Authorization"))
 
 
 class TestKeyringDelete(unittest.TestCase):
     def _provider_with(self, backend: mock.Mock) -> KeyringTokenProvider:
         patcher = mock.patch(
-            "pkgmgr.core.credentials.providers.keyring._import_keyring", return_value=backend
+            "pkgmgr.core.credentials.providers.keyring._import_keyring",
+            return_value=backend,
         )
         patcher.start()
         self.addCleanup(patcher.stop)

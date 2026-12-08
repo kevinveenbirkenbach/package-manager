@@ -6,7 +6,6 @@ from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.credentials.types import TokenRequest
 
 from ...context import RotationContext
-from ...state import digest
 from ...steps import browser_step, prompt_secret
 from ..base import Handler, StartResult
 
@@ -27,8 +26,9 @@ class KeyringTokenHandler(Handler):
     revoke_url: ClassVar[str]
     undo = (
         "The old value stays in the keyring entry ending in _previous and stays "
-        "valid upstream until complete; run start again to replace the new one."
+        "valid upstream until complete; run start --force to replace the new one."
     )
+    old_refs = ("previous_digest",)
 
     def request(self, ctx: RotationContext) -> TokenRequest:
         raise NotImplementedError
@@ -55,26 +55,32 @@ class KeyringTokenHandler(Handler):
         value = prompt_secret(ctx, self.label)
         ctx.step("Store it in the keyring and keep the old one as _PREVIOUS")
         request = self.request(ctx)
-        old = ctx.io.keyring_get(request)
-        if old:
-            ctx.io.keyring_set(previous_request(request), old)
-            ctx.say(f"Kept the old value {digest(old)} as _PREVIOUS.")
+        if "previous_digest" in ctx.refs:
+            ctx.say("A rotation was pending: _PREVIOUS keeps the original old value.")
+        else:
+            old = ctx.io.keyring_get(request)
+            if old:
+                ctx.io.keyring_set(previous_request(request), old)
+                ctx.say(f"Kept the old value {ctx.fingerprint(old)} as _PREVIOUS.")
+            ctx.refs["previous_digest"] = ctx.fingerprint(old) if old else None
         ctx.io.keyring_set(request, value)
+        ctx.digest = ctx.fingerprint(value)
         key = build_keyring_key(request.provider_kind, request.host, request.owner)
         ctx.say(f"Stored under {key.service} / {key.username}.")
-        refs = {"previous_digest": digest(old) if old else None}
+        refs = dict(ctx.refs)
         refs.update(self.after_store(ctx, value))
-        return StartResult(digest(value), refs)
+        return StartResult(ctx.digest, refs)
 
     def stored_value(self, ctx: RotationContext) -> str | None:
         value = ctx.io.keyring_get(self.request(ctx))
         if not value:
             ctx.say("The keyring holds no value.")
             return None
-        if ctx.digest and digest(value) != ctx.digest:
-            ctx.say(f"The keyring holds {digest(value)}, not the rotated {ctx.digest}.")
+        held = ctx.fingerprint(value)
+        if ctx.digest and held != ctx.digest:
+            ctx.say(f"The keyring holds {held}, not the rotated {ctx.digest}.")
             return None
-        ctx.say(f"The keyring holds {digest(value)}.")
+        ctx.say(f"The keyring holds {held}.")
         return value
 
     def verify(self, ctx: RotationContext) -> bool:
@@ -83,7 +89,11 @@ class KeyringTokenHandler(Handler):
     def complete(self, ctx: RotationContext) -> None:
         self.before_revoke(ctx)
         ctx.step(f"Revoke the old {self.label}")
-        since = f" created before {ctx.started_at:%Y-%m-%d %H:%M} UTC" if ctx.started_at else ""
+        since = (
+            f" created before {ctx.started_at:%Y-%m-%d %H:%M} UTC"
+            if ctx.started_at
+            else ""
+        )
         browser_step(ctx, self.revoke_link(ctx), f"revoke the old {self.label}{since}")
         ctx.io.keyring_delete(previous_request(self.request(ctx)))
         ctx.say("Removed the _PREVIOUS keyring entry.")

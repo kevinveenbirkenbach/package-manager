@@ -25,7 +25,9 @@ class LlmProvider:
 
 PROVIDERS = {
     "openai": LlmProvider("https://platform.openai.com/api-keys", "api.openai.com"),
-    "anthropic": LlmProvider("https://console.anthropic.com/settings/keys", "api.anthropic.com"),
+    "anthropic": LlmProvider(
+        "https://console.anthropic.com/settings/keys", "api.anthropic.com"
+    ),
     "openrouter": LlmProvider("https://openrouter.ai/settings/keys", "openrouter.ai"),
 }
 
@@ -41,9 +43,11 @@ def env_matcher(provider: str) -> KeyMatcher:
 
 class LlmHandler(KeyringTokenHandler):
     kind = "llm"
-    summary = "LLM provider API key: keyring, GitHub secret API_<PROVIDER>_KEY, env files"
+    summary = (
+        "LLM provider API key: keyring, GitHub secret API_<PROVIDER>_KEY, env files"
+    )
     label = "API key"
-    target_label = "PROVIDER"
+    target_hint = "PROVIDER"
     target_choices = tuple(PROVIDERS)
 
     def issue_link(self, ctx: RotationContext) -> str:
@@ -53,16 +57,20 @@ class LlmHandler(KeyringTokenHandler):
         return self.issue_link(ctx)
 
     def request(self, ctx: RotationContext) -> TokenRequest:
-        return TokenRequest(provider_kind=str(ctx.target), host=PROVIDERS[str(ctx.target)].api_host)
+        return TokenRequest(
+            provider_kind=str(ctx.target), host=PROVIDERS[str(ctx.target)].api_host
+        )
 
     def after_store(self, ctx: RotationContext, value: str) -> dict[str, Any]:
         name = secret_name(str(ctx.target))
+        refs = {"repos": list(ctx.repos), "root": ctx.root}
+        ctx.refs.update(refs)
         if ctx.repos:
             ctx.step(f"Set {name} in {len(ctx.repos)} repositories")
             set_github_secret(ctx, name, value)
         ctx.step(f"Sweep env files for {name} and INFINITO_{name}")
         sweep_env_files(ctx, env_matcher(str(ctx.target)), value)
-        return {"repos": list(ctx.repos), "root": ctx.root}
+        return refs
 
     def verify(self, ctx: RotationContext) -> bool:
         if self.stored_value(ctx) is None:

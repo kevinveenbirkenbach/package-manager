@@ -185,8 +185,16 @@ A value never travels in an argument, a log line or the state file: it comes
 from a hidden prompt or from the tool that creates it, reaches other tools
 through stdin or a child's environment (the Telegram `getMe` URL, which
 carries the token by design, is requested in-process and never printed), and
-shows only as a `sha256:` digest prefix. Keyring credentials keep the old value in a `_previous` entry until
-complete. The state lives in `$XDG_STATE_HOME/pkgmgr/credentials.json`
+shows only as an `hmac-sha256:` digest prefix keyed with a random per-install
+key (`digest.key` beside the state file, mode 0600), so a digest gives no
+dictionary attack on an operator-chosen password. Keyring credentials keep the
+old value in a `_previous` entry until complete; a `start --force` over a
+pending rotation keeps the original old value and old key ids, and for `gpg`
+first deletes the new key of the abandoned start from GitHub (its local secret
+key stays in the keyring for the operator to remove). Env sweeps
+rewrite only lines that carry the old value and leave other values alone.
+complete refuses a rotation that never passed `verify` unless `--force`. The
+state lives in `$XDG_STATE_HOME/pkgmgr/credentials.json`
 (default `~/.local/state`, mode 0600) and holds names, timestamps, digests and
 non-secret references such as key ids. Steps that need a terminal (`gh auth
 login`, `ssh-keygen`, `gpg`) refuse to run without one.
