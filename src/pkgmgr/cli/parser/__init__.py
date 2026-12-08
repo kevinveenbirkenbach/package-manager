@@ -20,6 +20,7 @@ from .publish_cmd import add_publish_subparser
 from .release_cmd import add_release_subparser
 from .review_cmd import add_review_subparser
 from .version_cmd import add_version_subparser
+from .workspace_cmd import add_workspace_subparsers
 from .worktree_cmd import add_worktree_subparsers
 
 
@@ -59,6 +60,7 @@ def create_parser(description_text: str) -> argparse.ArgumentParser:
     add_install_update_subparsers(subparsers)
     add_config_subparsers(subparsers)
     add_navigation_subparsers(subparsers)
+    add_workspace_subparsers(subparsers)
 
     add_branch_subparsers(subparsers)
     add_review_subparser(subparsers)

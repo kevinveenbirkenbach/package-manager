@@ -43,11 +43,19 @@ def _ensure_identifiers_are_filename_safe(identifiers: list[str]) -> None:
             + "\n\n"
             "Hint:\n"
             "  The repository has no short identifier yet.\n"
-            "  Add an explicit identifier in your configuration before using `pkgmgr tools code`.\n"
+            "  Add an explicit identifier in your configuration before using `pkgmgr workspace open`.\n"
         )
 
 
-def _resolve_workspaces_dir(ctx: CLIContext) -> str:
+def resolve_workspaces_dir(ctx: CLIContext) -> str:
+    """
+    Args:
+        ctx: the CLI context.
+
+    Returns:
+        ``directories.workspaces`` of the config, user-expanded, default
+        ``~/Workspaces``.
+    """
     directories_cfg = ctx.config_merged.get("directories") or {}
     return os.path.expanduser(directories_cfg.get("workspaces", "~/Workspaces"))
 
@@ -86,7 +94,7 @@ def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
     identifiers = [get_repo_identifier(repo, ctx.all_repositories) for repo in selected]
     _ensure_identifiers_are_filename_safe(identifiers)
 
-    workspaces_dir = _resolve_workspaces_dir(ctx)
+    workspaces_dir = resolve_workspaces_dir(ctx)
     os.makedirs(workspaces_dir, exist_ok=True)
 
     workspace_name = _build_workspace_filename(identifiers)

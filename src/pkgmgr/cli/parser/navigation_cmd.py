@@ -31,7 +31,7 @@ def add_navigation_subparsers(
 
     code_parser = subparsers.add_parser(
         "code",
-        help="Open repository workspace with VS Code",
+        help="Alias of `pkgmgr workspace open`",
     )
     add_identifier_arguments(code_parser)
 

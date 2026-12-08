@@ -154,6 +154,33 @@ or `null` without a worktree or a flow; flow warnings join the repository's
 
 ---
 
+### Workspaces
+
+`TARGET` is an absolute directory or a repository identifier; without it, the
+repository of the current directory.
+
+| Command | Does |
+| --- | --- |
+| `pkgmgr workspace open [IDENTIFIER ...]` | Creates (if missing) `<directories.workspaces>/<identifiers>.code-workspace` (default `~/Workspaces`) with the repositories as folders and opens it with VS Code; `pkgmgr code` is an alias |
+| `pkgmgr workspace add [TARGET] --workspace FILE [--agent claude] [--settings FILE] [--dry-run]` | Adds the directory to the workspace file's folders, relative to the file as its other folders are, and with `--agent claude` to `permissions.additionalDirectories` of `~/.claude/settings.json` (or `--settings`); prints `workspace:`/`settings: added\|present FILE` |
+| `pkgmgr workspace check [TARGET] [--workspace FILE] [--agent claude] [--settings FILE]` | Prints `workspace:` and with `--agent` `settings:` (`yes`, `no`, `-` when skipped) and `writable:`; exits 1 when the directory is not writable |
+| `pkgmgr workspace locate [--folder TARGET] [--root DIR]` | Prints every `.code-workspace` file under `--root` (default `directories.workspaces`) whose folders include the directory, skipping the editor's `History` copies |
+
+Folder entries are joined to the workspace file's directory lexically, as the
+editor does, before symlinks are resolved, so `../Repositories/x` keeps its
+meaning when `~/Workspaces` is a symlink. `add` is idempotent, keeps each
+file's indent (workspace 4, settings 2), trailing newline and mode, writes
+atomically, and refuses a relative or missing directory before any write.
+With `--agent claude`, `check` ends a not writable result with `restart:
+needed` when the settings file lists the directory (a running Claude session
+reloads it at once, so only a restart helps) or `restart: not enough, add it
+first`, since the workspace file alone grants nothing until a restart. Exit
+codes: 0 done, 1 `check` found the directory not writable, 2 usage error.
+The [`kvb-pkgmgr-workspace`](skills/kvb-pkgmgr-workspace/SKILL.md) skill
+drives these commands for agents.
+
+---
+
 ## Architecture & Setup Map 🗺️
 
 The following diagram gives a full overview of:
