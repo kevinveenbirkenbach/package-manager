@@ -1,3 +1,4 @@
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -55,7 +56,8 @@ class TestResolveRepos(unittest.TestCase):
 
         self.assertEqual(result, [])
         mock_print.assert_called_with(
-            "Identifier 'does-not-exist' did not match any repository in config."
+            "Identifier 'does-not-exist' did not match any repository in config.",
+            file=sys.stderr,
         )
 
     def test_duplicate_identifiers_return_duplicates(self):
@@ -73,5 +75,6 @@ class TestResolveRepos(unittest.TestCase):
 
         self.assertEqual(result, [])
         mock_print.assert_called_with(
-            "Identifier 'github.com/alice/demo' did not match any repository in config."
+            "Identifier 'github.com/alice/demo' did not match any repository in config.",
+            file=sys.stderr,
         )

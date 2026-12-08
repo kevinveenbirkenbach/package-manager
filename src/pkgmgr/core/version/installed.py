@@ -155,6 +155,10 @@ def _element_version(name: str, elem: dict) -> InstalledVersion | None:
     return None
 
 
+def _element_name(key: str, elem: dict) -> str:
+    return (elem.get("name") or elem.get("pname") or key).strip()
+
+
 def _from_profile_json(out: str, wanted: set[str]) -> InstalledVersion | None:
     data = json.loads(out)
     elements = data.get("elements") or data.get("items") or {}
@@ -163,7 +167,7 @@ def _from_profile_json(out: str, wanted: set[str]) -> InstalledVersion | None:
     for key, elem in elements.items():
         if not isinstance(elem, dict):
             continue
-        name = (elem.get("name") or elem.get("pname") or key).strip()
+        name = _element_name(key, elem)
         found = _element_version(name, elem) if _normalize(name) in wanted else None
         if found:
             return found
