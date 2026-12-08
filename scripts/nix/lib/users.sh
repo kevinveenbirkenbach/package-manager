@@ -38,7 +38,9 @@ ensure_nix_store_dir_for_container_user() {
     return 0
   fi
 
-  if [[ -n "$(find /nix \( ! -user nix -o ! -group nixbld \) -print -quit)" ]]; then
+  local mismatch
+  mismatch="$(find /nix \( ! -user nix -o ! -group nixbld \) -print -quit)"
+  if [[ -n "${mismatch}" ]]; then
     echo "[init-nix] Fixing /nix ownership to nix:nixbld..."
     find /nix \( ! -user nix -o ! -group nixbld \) -exec chown -h nix:nixbld {} +
   fi
