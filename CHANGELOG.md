@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.6.2] - 2026-12-08
+
+Fixed:
+
+- Lint: pydocstyle uses the Google convention of the repository's docstrings
+
 ## [2.6.1] - 2026-12-07
 
 Fixed:
