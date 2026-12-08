@@ -154,6 +154,45 @@ or `null` without a worktree or a flow; flow warnings join the repository's
 
 ---
 
+### Credential rotation
+
+`pkgmgr credentials rotate` walks the operator through replacing a
+credential, one step at a time: it says what happens, prints the exact URL of
+every browser step (and offers to open it with `xdg-open`), waits for a
+confirmation, verifies the result and ends with done or how to undo.
+
+| Command | Does |
+| --- | --- |
+| `pkgmgr credentials rotate list [--json]` | Every credential with its last rotation and pending state |
+| `pkgmgr credentials rotate start <name> [target] [options]` | Issues the new credential, keeps the old one usable, verifies |
+| `pkgmgr credentials rotate verify <name> [target]` | Checks that the new credential works |
+| `pkgmgr credentials rotate complete <name> [target] [--force]` | After the grace window (`--grace-hours` at start, default 24): revokes the old credential and stamps `<NAME>_LAST_ROTATED` |
+
+| Name | Target | Rotation |
+| --- | --- | --- |
+| `gh-cli` | | Revoke the GitHub CLI app (ends every gh token), `gh auth login --web`, sweep `.env`/`custom.env` under `--root` for `gho_` tokens and rewrite them on confirmation |
+| `github-secret` | `NAME` | New value from a hidden prompt, `gh secret set` through stdin in every `--repo`, checked by its updated time; `BOT_APP_CLIENT_ID`/`BOT_APP_PRIVATE_KEY` rotate a GitHub App key (`--app-url`) |
+| `pypi` | | Project-scoped token into the keyring entry `pkgmgr publish` reads |
+| `llm` | `openai`, `anthropic`, `openrouter` | Keyring, `API_<PROVIDER>_KEY` secret in every `--repo`, env files under `--root` by key name |
+| `ssh` | | `ssh-keygen` to `--key-path`, `gh ssh-key add`, `ssh -T git@github.com`; complete deletes the GitHub key matching `--old-key` |
+| `gpg` | | `gpg --quick-gen-key`, `gh gpg-key add`, `user.signingkey`, a signed throwaway commit; complete revokes the old key |
+| `docker` | `docker.io`, `ghcr.io` | `docker login --password-stdin` |
+| `claude` | | Logout and login of Claude Code; complete ends old sessions |
+| `pkgmgr-token` | | GitHub token in pkgmgr's keyring, checked with `gh api user` |
+| `provider-token` | `TELEGRAM_BOT_TOKEN`, `HETZNER_ROBOT_USER`, `HETZNER_ROBOT_PASSWORD` | BotFather `/revoke` or a Robot webservice password change, the new value replaced in place under `--key` (default: the name) in the YAML `--inventory-file`, checked with Telegram `getMe` or a Robot webservice call |
+
+A value never travels in an argument, a log line or the state file: it comes
+from a hidden prompt or from the tool that creates it, reaches other tools
+through stdin or a child's environment (the Telegram `getMe` URL, which
+carries the token by design, is requested in-process and never printed), and
+shows only as a `sha256:` digest prefix. Keyring credentials keep the old value in a `_previous` entry until
+complete. The state lives in `$XDG_STATE_HOME/pkgmgr/credentials.json`
+(default `~/.local/state`, mode 0600) and holds names, timestamps, digests and
+non-secret references such as key ids. Steps that need a terminal (`gh auth
+login`, `ssh-keygen`, `gpg`) refuse to run without one.
+
+---
+
 ## Architecture & Setup Map 🗺️
 
 The following diagram gives a full overview of:

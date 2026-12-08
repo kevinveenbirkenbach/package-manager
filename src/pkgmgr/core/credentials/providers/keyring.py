@@ -67,3 +67,15 @@ class KeyringTokenProvider:
             raise KeyringOperationError(
                 f"Writing the keyring entry for {key.service!r} failed."
             ) from exc
+
+    def delete(self, request: TokenRequest) -> None:
+        keyring = _import_keyring()
+        key = build_keyring_key(request.provider_kind, request.host, request.owner)
+        try:
+            if keyring.get_password(key.service, key.username) is None:
+                return
+            keyring.delete_password(key.service, key.username)
+        except Exception as exc:
+            raise KeyringOperationError(
+                f"Deleting the keyring entry for {key.service!r} failed."
+            ) from exc

@@ -22,9 +22,17 @@ from pkgmgr.cli.commands import (
     release_at_cwd,
 )
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.credentials import handle_credentials
 from pkgmgr.cli.proxy import maybe_handle_proxy
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
+
+REPOSITORY_FREE_HANDLERS = {
+    "archive": handle_archive,
+    "code-scanning": handle_code_scanning,
+    "review": handle_review,
+    "credentials": handle_credentials,
+}
 
 
 def _select_repo_for_current_directory(ctx: CLIContext) -> list[dict[str, Any]]:
@@ -54,16 +62,8 @@ def dispatch_command(args, ctx: CLIContext) -> None:
     if maybe_handle_proxy(args, ctx):
         return
 
-    if args.command == "archive":
-        handle_archive(args, ctx)
-        return
-
-    if args.command == "code-scanning":
-        handle_code_scanning(args, ctx)
-        return
-
-    if args.command == "review":
-        handle_review(args, ctx)
+    if args.command in REPOSITORY_FREE_HANDLERS:
+        REPOSITORY_FREE_HANDLERS[args.command](args, ctx)
         return
 
     commands_with_selection = {

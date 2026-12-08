@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+import base64
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+
+from pkgmgr.core.credentials.rotation import (
+    RotateOptions,
+    Rotation,
+    RotationError,
+    StateStore,
+)
+from pkgmgr.core.credentials.rotation.inventory import read_value, write_value
+
+from .fakes import FakeIO, assert_never_leaked
+
+INVENTORY = (
+    "# group vars\n"
+    "TELEGRAM_CHAT_ID: 4711\n"
+    'TELEGRAM_BOT_TOKEN: "111:OLDTOKEN"  # bot\n'
+    "HETZNER_ROBOT_USER: '#ws+olduser'\n"
+    "HETZNER_ROBOT_PASSWORD: oldpassword\n"
+    "nested:\n"
+    "  TELEGRAM_BOT_TOKEN: untouched\n"
+)
+NEW_TOKEN = "222:NEWTOKENVALUE"
+NEW_PASSWORD = "new pass'word"
+
+
+class ProviderTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.inventory = self.tmp / "all.yml"
+        self.inventory.write_text(INVENTORY, encoding="utf-8")
+        self.inventory.chmod(0o640)
+        self.state_path = self.tmp / "credentials.json"
+        self.store = StateStore(self.state_path)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+
+class TestInventoryEdit(ProviderTestCase):
+    def test_reads_plain_single_and_double_quoted_values(self) -> None:
+        self.assertEqual(read_value(self.inventory, "TELEGRAM_BOT_TOKEN"), "111:OLDTOKEN")
+        self.assertEqual(read_value(self.inventory, "HETZNER_ROBOT_USER"), "#ws+olduser")
+        self.assertEqual(read_value(self.inventory, "HETZNER_ROBOT_PASSWORD"), "oldpassword")
+
+    def test_write_changes_only_the_value_and_keeps_quotes_comment_and_mode(self) -> None:
+        write_value(self.inventory, "TELEGRAM_BOT_TOKEN", NEW_TOKEN)
+        write_value(self.inventory, "HETZNER_ROBOT_PASSWORD", NEW_PASSWORD)
+        expected = INVENTORY.replace('"111:OLDTOKEN"', f'"{NEW_TOKEN}"').replace(
+            "HETZNER_ROBOT_PASSWORD: oldpassword", "HETZNER_ROBOT_PASSWORD: \"new pass'word\""
+        )
+        self.assertEqual(self.inventory.read_text(encoding="utf-8"), expected)
+        self.assertEqual(stat.S_IMODE(self.inventory.stat().st_mode), 0o640)
+        self.assertEqual(read_value(self.inventory, "HETZNER_ROBOT_PASSWORD"), NEW_PASSWORD)
+
+    def test_missing_duplicate_or_vaulted_key_is_refused(self) -> None:
+        self.inventory.write_text(
+            "A: 1\nA: 2\nV: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n", encoding="utf-8"
+        )
+        for key in ("A", "V", "MISSING"):
+            with self.assertRaises(RotationError):
+                read_value(self.inventory, key)
+
+
+class TestProviderTokenHandler(ProviderTestCase):
+    def test_telegram_token_is_written_in_place_and_checked_with_get_me(self) -> None:
+        io = FakeIO(secrets=[NEW_TOKEN])
+        rotation = Rotation(io, self.store)
+        options = RotateOptions(inventory_file=str(self.inventory))
+        self.assertEqual(rotation.start("provider-token", "TELEGRAM_BOT_TOKEN", options), 0)
+        self.assertEqual(read_value(self.inventory, "TELEGRAM_BOT_TOKEN"), NEW_TOKEN)
+        self.assertIn("  TELEGRAM_BOT_TOKEN: untouched\n", self.inventory.read_text(encoding="utf-8"))
+        self.assertEqual(io.opened, ["https://t.me/BotFather"])
+        self.assertEqual(io.http, [(f"https://api.telegram.org/bot{NEW_TOKEN}/getMe", {})])
+        self.assertEqual(self.store.get("provider-token:TELEGRAM_BOT_TOKEN")["refs"]["key"], "TELEGRAM_BOT_TOKEN")
+        self.assertEqual(rotation.complete("provider-token", "TELEGRAM_BOT_TOKEN", RotateOptions(force=True)), 0)
+        assert_never_leaked(self, io, NEW_TOKEN, self.state_path)
+        assert_never_leaked(self, io, "OLDTOKEN", self.state_path)
+
+    def test_hetzner_password_verifies_with_basic_auth_from_the_file(self) -> None:
+        io = FakeIO(secrets=[NEW_PASSWORD], http_code=404)
+        options = RotateOptions(inventory_file=str(self.inventory))
+        self.assertEqual(Rotation(io, self.store).start("provider-token", "HETZNER_ROBOT_PASSWORD", options), 0)
+        url, headers = io.http[0]
+        self.assertEqual(url, "https://robot-ws.your-server.de/server")
+        expected = base64.b64encode(f"#ws+olduser:{NEW_PASSWORD}".encode()).decode()
+        self.assertEqual(headers, {"Authorization": f"Basic {expected}"})
+        assert_never_leaked(self, io, NEW_PASSWORD, self.state_path)
+
+    def test_rejected_value_fails_and_unreadable_key_stops_before_the_provider(self) -> None:
+        io = FakeIO(secrets=[NEW_TOKEN], http_code=401)
+        options = RotateOptions(inventory_file=str(self.inventory))
+        self.assertEqual(Rotation(io, self.store).start("provider-token", "TELEGRAM_BOT_TOKEN", options), 1)
+        io = FakeIO(secrets=[NEW_TOKEN])
+        other = RotateOptions(inventory_file=str(self.inventory), key="NO_SUCH_KEY", force=True)
+        self.assertEqual(Rotation(io, self.store).start("provider-token", "TELEGRAM_BOT_TOKEN", other), 1)
+        self.assertEqual((io.opened, io.secrets), ([], [NEW_TOKEN]))
+
+    def test_needs_an_inventory_file(self) -> None:
+        io = FakeIO(secrets=[NEW_TOKEN])
+        self.assertEqual(Rotation(io, self.store).start("provider-token", "TELEGRAM_BOT_TOKEN", RotateOptions()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
