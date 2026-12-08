@@ -53,3 +53,8 @@ include = ["pkgmgr*"]
 [tool.setuptools.package-data]
 "pkgmgr.config" = ["*.yml", "*.yaml"]
 "pkgmgr.actions.review" = ["*.j2", "*.LICENSE"]
+
+# Docstrings hold only Args/Returns/Raises sections, without a summary line.
+[tool.pydocstyle]
+convention = "google"
+add-ignore = "D1,D200,D202,D205,D212,D415"
