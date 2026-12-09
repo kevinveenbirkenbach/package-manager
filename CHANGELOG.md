@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.6.2] - 2026-12-08
+
+Fixed:
+
+- Lint: pydocstyle uses the Google convention of the repository's docstrings
+
+## [2.6.1] - 2026-12-07
+
+Fixed:
+
+- CI: the Quality gate and Python lint workflows run Quality v1.5.0
+
 ## [2.6.0] - 2026-12-02
 
 Added:
