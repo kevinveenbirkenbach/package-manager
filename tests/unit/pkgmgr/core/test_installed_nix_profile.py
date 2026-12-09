@@ -103,6 +103,12 @@ class TestNixProfileVersion(unittest.TestCase):
             "2.44.0",
         )
 
+    def test_unstable_snapshot_version_is_kept_whole_in_json_and_text(self):
+        self._assert_profile_version(
+            ["/nix/store/cccczdqzcmzgv2lnx4lrci09l8jcp1krq-git-0-unstable-2026-12-01"],
+            "0-unstable-2026-12-01",
+        )
+
     def test_store_path_with_a_trailing_newline_yields_no_version(self):
         self.assertIsNone(installed._extract_version_from_store_path(f"{STORE_PATH}\n"))
 

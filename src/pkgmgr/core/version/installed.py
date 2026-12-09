@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 STORE_VERSION = re.compile(
-    r"[0-9][A-Za-z0-9+._]*(?:-[A-Za-z+._]*[0-9][A-Za-z0-9+._]*)*"
+    r"[0-9][A-Za-z0-9+._]*(?:(?:-[A-Za-z+._]+)*-[A-Za-z+._]*[0-9][A-Za-z0-9+._]*)*"
 )
 
 
