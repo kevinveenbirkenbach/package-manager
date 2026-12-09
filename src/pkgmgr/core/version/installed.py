@@ -12,6 +12,7 @@ ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 STORE_VERSION = re.compile(
     r"[0-9][A-Za-z0-9+._]*(?:(?:-[A-Za-z+._]+)*-[A-Za-z+._]*[0-9][A-Za-z0-9+._]*)*"
 )
+OUTPUT_SUFFIX = re.compile(r"-[A-Za-z]+$")
 
 
 @dataclass(frozen=True)
@@ -150,13 +151,12 @@ def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | No
 def _version_after(path: str, name: str) -> str | None:
     rest = path.rstrip("/").rsplit("/", 1)[-1].partition("-")[2]
     for index, char in enumerate(rest):
+        if char != "-" or _normalize(rest[:index]) != _normalize(name):
+            continue
         version = rest[index + 1 :]
-        if (
-            char == "-"
-            and STORE_VERSION.fullmatch(version)
-            and _normalize(rest[:index]) == _normalize(name)
-        ):
-            return version
+        for guess in (version, OUTPUT_SUFFIX.sub("", version)):
+            if STORE_VERSION.fullmatch(guess):
+                return guess
     return None
 
 

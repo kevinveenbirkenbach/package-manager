@@ -103,6 +103,15 @@ class TestNixProfileVersion(unittest.TestCase):
             "2.44.0",
         )
 
+    def test_a_package_installed_only_as_named_outputs_reports_its_version(self):
+        self._assert_profile_version(
+            [
+                "/nix/store/ddddzdqzcmzgv2lnx4lrci09l8jcp1krq-git-2.44.0-bin",
+                "/nix/store/eeeezdqzcmzgv2lnx4lrci09l8jcp1krq-git-2.44.0-man",
+            ],
+            "2.44.0",
+        )
+
     def test_unstable_snapshot_version_is_kept_whole_in_json_and_text(self):
         self._assert_profile_version(
             ["/nix/store/cccczdqzcmzgv2lnx4lrci09l8jcp1krq-git-0-unstable-2026-12-01"],
