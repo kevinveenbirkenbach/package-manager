@@ -73,13 +73,12 @@ class TestNixProfileVersion(unittest.TestCase):
             self.assertIsNone(installed.get_installed_nix_profile_version("git"))
             self.assertIsNone(installed.get_installed_nix_profile_version("make"))
 
-    def test_hyphenated_version_is_kept_whole_in_json_and_text(self):
-        store_path = "/nix/store/gitzdqzcmzgv2lnx4lrci09l8jcp1krq-git-2.44.0-1"
-        profile = {"elements": {"git": {"storePaths": [store_path]}}}
-        listing = f"Store paths:        {store_path}\n"
+    def _assert_profile_version(self, store_paths: list[str], expected: str) -> None:
+        profile = {"elements": {"git": {"storePaths": store_paths}}}
+        listing = f"Store paths:        {' '.join(store_paths)}\n"
         for json_output, text_output in ((json.dumps(profile), ""), ("", listing)):
             with (
-                self.subTest(json=bool(json_output)),
+                self.subTest(json=bool(json_output), paths=store_paths),
                 patch.object(installed.shutil, "which", return_value="/usr/bin/nix"),
                 patch.object(
                     installed, "_run_nix", side_effect=_nix(json_output, text_output)
@@ -87,8 +86,22 @@ class TestNixProfileVersion(unittest.TestCase):
             ):
                 found = installed.get_installed_nix_profile_version("git")
                 self.assertEqual(
-                    found, installed.InstalledVersion(name="git", version="2.44.0-1")
+                    found, installed.InstalledVersion(name="git", version=expected)
                 )
+
+    def test_hyphenated_version_is_kept_whole_in_json_and_text(self):
+        self._assert_profile_version(
+            ["/nix/store/gitzdqzcmzgv2lnx4lrci09l8jcp1krq-git-2.44.0-1"], "2.44.0-1"
+        )
+
+    def test_output_suffix_is_not_part_of_the_version(self):
+        self._assert_profile_version(
+            [
+                "/nix/store/aaaazdqzcmzgv2lnx4lrci09l8jcp1krq-git-2.44.0-man",
+                "/nix/store/bbbbzdqzcmzgv2lnx4lrci09l8jcp1krq-git-2.44.0",
+            ],
+            "2.44.0",
+        )
 
     def test_store_path_with_a_trailing_newline_yields_no_version(self):
         self.assertIsNone(installed._extract_version_from_store_path(f"{STORE_PATH}\n"))
