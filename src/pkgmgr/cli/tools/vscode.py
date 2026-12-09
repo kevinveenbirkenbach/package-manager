@@ -109,4 +109,4 @@ def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
     else:
         print(f"Using existing workspace file: {workspace_file}")
 
-    run_command(f'code "{workspace_file}"')
+    run_command(["code", workspace_file])

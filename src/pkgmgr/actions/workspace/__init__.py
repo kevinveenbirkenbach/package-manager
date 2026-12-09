@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -9,6 +10,9 @@ HISTORY = "History"
 WORKSPACE_INDENT = 4
 SETTINGS_INDENT = 2
 AGENT_SETTINGS = {"claude": "~/.claude/settings.json"}
+_STRING = r'("(?:\\.|[^"\\])*")'
+_COMMENT = re.compile(_STRING + r"|//[^\n]*|/\*.*?\*/", re.DOTALL)
+_TRAILING_COMMA = re.compile(_STRING + r"|,(?=\s*[\]}])")
 
 
 class WorkspaceError(Exception):
@@ -30,14 +34,52 @@ def directory(text: str) -> Path:
     return path.resolve()
 
 
-def _load(path: Path) -> dict:
+def _keep_string(match: re.Match) -> str:
+    string = match.group(1)
+    return " " if string is None else string
+
+
+def _load(path: Path, editing: bool = False) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise WorkspaceError(f"cannot read {path}: {error}") from error
+    plain = _COMMENT.sub(_keep_string, text)
+    if editing and plain != text:
+        raise WorkspaceError(
+            f"{path} has comments, which a rewrite would drop; edit it by hand"
+        )
+    try:
+        data = json.loads(_TRAILING_COMMA.sub(_keep_string, plain))
+    except ValueError as error:
         raise WorkspaceError(f"cannot read {path} as JSON: {error}") from error
     if not isinstance(data, dict):
         raise WorkspaceError(f"{path} holds no JSON object")
     return data
+
+
+def _array(owner: dict, key: str, path: Path, label: str) -> list:
+    entries = owner.setdefault(key, [])
+    if not isinstance(entries, list):
+        raise WorkspaceError(f"{path}: {label} is no JSON array")
+    return entries
+
+
+def _additional_directories(data: dict, settings: Path) -> list[str]:
+    permissions = data.setdefault("permissions", {})
+    if not isinstance(permissions, dict):
+        raise WorkspaceError(f"{settings}: permissions is no JSON object")
+    extra = _array(
+        permissions,
+        "additionalDirectories",
+        settings,
+        "permissions.additionalDirectories",
+    )
+    if not all(isinstance(entry, str) for entry in extra):
+        raise WorkspaceError(
+            f"{settings}: permissions.additionalDirectories holds a non-string entry"
+        )
+    return extra
 
 
 def _save(path: Path, data: dict, indent: int) -> None:
@@ -67,14 +109,16 @@ def folders(workspace: Path, data: dict) -> list[Path]:
     """
     return [
         Path(os.path.normpath(workspace.parent / entry["path"])).resolve()
-        for entry in data.get("folders", [])
+        for entry in _array(data, "folders", workspace, "folders")
         if isinstance(entry, dict) and isinstance(entry.get("path"), str)
     ]
 
 
-def _settings_directories(data: dict) -> set[Path]:
-    extra = (data.get("permissions") or {}).get("additionalDirectories") or []
-    return {Path(entry).expanduser().resolve() for entry in extra}
+def _settings_directories(data: dict, settings: Path) -> set[Path]:
+    return {
+        Path(os.path.expanduser(entry)).resolve()
+        for entry in _additional_directories(data, settings)
+    }
 
 
 def listed(
@@ -94,7 +138,7 @@ def listed(
     if workspace is not None:
         found["workspace"] = target in folders(workspace, _load(workspace))
     if settings is not None and settings.is_file():
-        found["settings"] = target in _settings_directories(_load(settings))
+        found["settings"] = target in _settings_directories(_load(settings), settings)
     return found
 
 
@@ -133,27 +177,25 @@ def locate(target: Path, root: Path) -> list[Path]:
         if HISTORY in workspace.relative_to(root).parts:
             continue
         try:
-            data = _load(workspace)
+            entries = folders(workspace, _load(workspace))
         except WorkspaceError:
             continue
-        if target in folders(workspace, data):
+        if target in entries:
             hits.append(workspace)
     return hits
 
 
 def _with_folder(target: Path, workspace: Path) -> dict:
-    data = _load(workspace)
-    data.setdefault("folders", []).append(
+    data = _load(workspace, editing=True)
+    _array(data, "folders", workspace, "folders").append(
         {"path": os.path.relpath(target, workspace.parent)}
     )
     return data
 
 
 def _with_directory(target: Path, settings: Path) -> dict:
-    data = _load(settings)
-    data.setdefault("permissions", {}).setdefault("additionalDirectories", []).append(
-        str(target)
-    )
+    data = _load(settings, editing=True)
+    _additional_directories(data, settings).append(str(target))
     return data
 
 

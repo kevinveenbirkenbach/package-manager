@@ -168,16 +168,18 @@ repository of the current directory.
 
 Folder entries are joined to the workspace file's directory lexically, as the
 editor does, before symlinks are resolved, so `../Repositories/x` keeps its
-meaning when `~/Workspaces` is a symlink. `add` is idempotent, keeps each
-file's indent (workspace 4, settings 2), trailing newline and mode, writes
-atomically, and refuses a relative or missing directory before any write.
+meaning when `~/Workspaces` is a symlink. Both files are read as JSON with
+comments and trailing commas, as the editor writes them. `add` is idempotent,
+rewrites a changed file with a fixed indent (workspace 4 spaces, settings 2),
+keeps its trailing newline and mode, writes atomically, and refuses before any
+write a relative or missing directory or a file with comments (rewriting would
+drop them). A `folders`, `permissions` or `additionalDirectories` value of the
+wrong type is a usage error.
 With `--agent claude`, `check` ends a not writable result with `restart:
 needed` when the settings file lists the directory (a running Claude session
 reloads it at once, so only a restart helps) or `restart: not enough, add it
 first`, since the workspace file alone grants nothing until a restart. Exit
 codes: 0 done, 1 `check` found the directory not writable, 2 usage error.
-The [`kvb-pkgmgr-workspace`](skills/kvb-pkgmgr-workspace/SKILL.md) skill
-drives these commands for agents.
 
 ---
 

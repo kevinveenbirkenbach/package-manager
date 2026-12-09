@@ -51,7 +51,7 @@ class TestWorkspaceCommand(unittest.TestCase):
         history = self.cloud / "History" / "x"
         history.mkdir(parents=True)
         (history / "copy.code-workspace").write_text(
-            self.workspace.read_text(encoding="utf-8"), encoding="utf-8"
+            json.dumps({"folders": [{"path": str(self.old)}]}), encoding="utf-8"
         )
 
     def write_settings(self) -> None:
@@ -222,6 +222,74 @@ class TestWorkspaceCommand(unittest.TestCase):
                 self.assertIn("is no existing absolute directory", err)
         self.assertEqual(self.snapshot(), before)
 
+    def test_comments_and_trailing_commas_are_read_as_the_editor_does(self) -> None:
+        self.workspace.write_text(
+            '{\n  // repositories\n  "folders": [{"path": "../Repositories/old"},],\n'
+            '  /* "folders": [] */ "settings": {"url": "http://x/*y*/"},\n}\n',
+            encoding="utf-8",
+        )
+        located = self.run_cli("workspace", "locate", "--folder", str(self.old))
+        checked = self.run_cli(
+            "workspace", "check", str(self.old), "--workspace", str(self.workspace)
+        )
+        self.assertEqual(located[:2], (0, f"{self.workspace}\n"))
+        self.assertEqual(checked[:2], (0, "workspace: yes\nwritable: yes\n"))
+
+    def test_add_refuses_a_file_with_comments_before_any_write(self) -> None:
+        self.settings.write_text(
+            "// keep me\n" + self.settings.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        before = self.snapshot()
+        code, _, err = self.add()
+        self.assertEqual(code, 2)
+        self.assertIn("has comments", err)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_add_rewrites_a_file_with_trailing_commas_without_comments(self) -> None:
+        self.workspace.write_text(
+            '{"folders": [{"path": "../Repositories/old"},],}', encoding="utf-8"
+        )
+        code, _, err = self.add()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(
+            json.loads(self.workspace.read_text(encoding="utf-8"))["folders"],
+            [{"path": "../Repositories/old"}, {"path": "../Repositories/new"}],
+        )
+
+    def test_a_wrongly_typed_value_is_a_usage_error_before_any_write(self) -> None:
+        cases = {
+            "permissions is no JSON object": [
+                {"permissions": None},
+                {"permissions": ["Read"]},
+            ],
+            "permissions.additionalDirectories is no JSON array": [
+                {"permissions": {"additionalDirectories": None}},
+                {"permissions": {"additionalDirectories": "/x"}},
+            ],
+            "holds a non-string entry": [
+                {"permissions": {"additionalDirectories": [1]}},
+                {"permissions": {"additionalDirectories": [None]}},
+            ],
+        }
+        for message, contents in cases.items():
+            for content in contents:
+                with self.subTest(content=content):
+                    self.settings.write_text(json.dumps(content), encoding="utf-8")
+                    before = self.snapshot()
+                    code, _, err = self.add()
+                    self.assertEqual((code, self.snapshot()), (2, before))
+                    self.assertIn(message, err)
+        for folders in (None, {"path": "../Repositories/new"}):
+            with self.subTest(folders=folders):
+                self.workspace.write_text(
+                    json.dumps({"folders": folders}), encoding="utf-8"
+                )
+                before = self.snapshot()
+                code, _, err = self.add()
+                self.assertEqual((code, self.snapshot()), (2, before))
+                self.assertIn("folders is no JSON array", err)
+
     def test_settings_without_agent_is_a_usage_error(self) -> None:
         before = self.snapshot()
         code, _, err = self.run_cli(
@@ -334,7 +402,7 @@ class TestWorkspaceCommand(unittest.TestCase):
         workspace_file = self.home / "Workspaces" / "new.code-workspace"
         self.assertEqual(calls[0], calls[1])
         self.assertEqual(len(calls[0]), 1)
-        self.assertEqual(calls[0][0].args, (f'code "{workspace_file}"',))
+        self.assertEqual(calls[0][0].args, (["code", str(workspace_file)],))
         self.assertEqual(
             json.loads(workspace_file.read_text(encoding="utf-8"))["folders"],
             [{"path": str(self.new)}],
