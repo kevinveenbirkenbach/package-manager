@@ -19,6 +19,13 @@ class TestWorkspaceCommand(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name).resolve()
+        self.make_directories()
+        self.write_workspace()
+        self.write_history_copy()
+        self.write_settings()
+        self.ctx = self.make_context()
+
+    def make_directories(self) -> None:
         self.cloud = self.home / "Clouds" / "Workspaces"
         self.cloud.mkdir(parents=True)
         (self.home / "Workspaces").symlink_to(self.cloud)
@@ -27,6 +34,8 @@ class TestWorkspaceCommand(unittest.TestCase):
         self.new = self.repos / "new"
         self.old.mkdir(parents=True)
         self.new.mkdir()
+
+    def write_workspace(self) -> None:
         self.workspace = self.home / "Workspaces" / "main.code-workspace"
         self.workspace.write_text(
             json.dumps(
@@ -37,11 +46,15 @@ class TestWorkspaceCommand(unittest.TestCase):
             ),
             encoding="utf-8",
         )
+
+    def write_history_copy(self) -> None:
         history = self.cloud / "History" / "x"
         history.mkdir(parents=True)
         (history / "copy.code-workspace").write_text(
             self.workspace.read_text(encoding="utf-8"), encoding="utf-8"
         )
+
+    def write_settings(self) -> None:
         self.settings = self.home / "settings.json"
         self.settings.write_text(
             json.dumps(
@@ -54,7 +67,9 @@ class TestWorkspaceCommand(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        self.ctx = CLIContext(
+
+    def make_context(self) -> CLIContext:
+        return CLIContext(
             config_merged={
                 "directories": {"workspaces": str(self.home / "Workspaces")}
             },
@@ -79,7 +94,7 @@ class TestWorkspaceCommand(unittest.TestCase):
             try:
                 dispatch_command(args, self.ctx)
             except SystemExit as exit_:
-                code = exit_.code or 0
+                code = exit_.code
         return code, out.getvalue(), err.getvalue()
 
     def add(self, *extra: str) -> tuple[int, str, str]:

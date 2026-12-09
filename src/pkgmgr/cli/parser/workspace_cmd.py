@@ -28,21 +28,7 @@ def _add_agent_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def add_workspace_subparsers(subparsers: argparse._SubParsersAction) -> None:
-    """
-    Args:
-        subparsers: the top-level subparsers that get ``workspace``.
-    """
-    workspace_parser = subparsers.add_parser(
-        "workspace",
-        help="VS Code workspaces: open, add a folder, check access, locate",
-    )
-    workspace_subparsers = workspace_parser.add_subparsers(
-        dest="subcommand",
-        help="Workspace subcommands",
-        required=True,
-    )
-
+def _add_open_parser(workspace_subparsers: argparse._SubParsersAction) -> None:
     open_parser = workspace_subparsers.add_parser(
         "open",
         help=(
@@ -52,6 +38,8 @@ def add_workspace_subparsers(subparsers: argparse._SubParsersAction) -> None:
     )
     add_identifier_arguments(open_parser)
 
+
+def _add_add_parser(workspace_subparsers: argparse._SubParsersAction) -> None:
     add_parser = workspace_subparsers.add_parser(
         "add",
         help=(
@@ -68,6 +56,8 @@ def add_workspace_subparsers(subparsers: argparse._SubParsersAction) -> None:
         "--dry-run", action="store_true", help="Print the result, write nothing"
     )
 
+
+def _add_check_parser(workspace_subparsers: argparse._SubParsersAction) -> None:
     check_parser = workspace_subparsers.add_parser(
         "check",
         help=(
@@ -81,6 +71,8 @@ def add_workspace_subparsers(subparsers: argparse._SubParsersAction) -> None:
     )
     _add_agent_options(check_parser)
 
+
+def _add_locate_parser(workspace_subparsers: argparse._SubParsersAction) -> None:
     locate_parser = workspace_subparsers.add_parser(
         "locate",
         help="Print every workspace file whose folders include a directory",
@@ -91,3 +83,23 @@ def add_workspace_subparsers(subparsers: argparse._SubParsersAction) -> None:
         metavar="DIR",
         help="Directory searched (default: directories.workspaces)",
     )
+
+
+def add_workspace_subparsers(subparsers: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        subparsers: the top-level subparsers that get ``workspace``.
+    """
+    workspace_parser = subparsers.add_parser(
+        "workspace",
+        help="VS Code workspaces: open, add a folder, check access, locate",
+    )
+    workspace_subparsers = workspace_parser.add_subparsers(
+        dest="subcommand",
+        help="Workspace subcommands",
+        required=True,
+    )
+    _add_open_parser(workspace_subparsers)
+    _add_add_parser(workspace_subparsers)
+    _add_check_parser(workspace_subparsers)
+    _add_locate_parser(workspace_subparsers)

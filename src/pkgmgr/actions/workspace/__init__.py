@@ -141,6 +141,46 @@ def locate(target: Path, root: Path) -> list[Path]:
     return hits
 
 
+def _with_folder(target: Path, workspace: Path) -> dict:
+    data = _load(workspace)
+    data.setdefault("folders", []).append(
+        {"path": os.path.relpath(target, workspace.parent)}
+    )
+    return data
+
+
+def _with_directory(target: Path, settings: Path) -> dict:
+    data = _load(settings)
+    data.setdefault("permissions", {}).setdefault("additionalDirectories", []).append(
+        str(target)
+    )
+    return data
+
+
+def _changes(
+    target: Path, workspace: Path, settings: Path | None, before: dict
+) -> list[tuple[Path, dict, int]]:
+    changes: list[tuple[Path, dict, int]] = []
+    if not before["workspace"]:
+        changes.append((workspace, _with_folder(target, workspace), WORKSPACE_INDENT))
+    if settings is not None and not before["settings"]:
+        changes.append((settings, _with_directory(target, settings), SETTINGS_INDENT))
+    return changes
+
+
+def _report(
+    workspace: Path, settings: Path | None, before: dict, dry_run: bool
+) -> list[str]:
+    lines = []
+    for name, path in (("workspace", workspace), ("settings", settings)):
+        if path is None:
+            continue
+        state = "present" if before[name] else "added"
+        suffix = " (dry run)" if dry_run and not before[name] else ""
+        lines.append(f"{name}: {state} {path}{suffix}")
+    return lines
+
+
 def add(
     target: Path, workspace: Path, settings: Path | None, dry_run: bool
 ) -> list[str]:
@@ -160,30 +200,11 @@ def add(
     before = listed(target, workspace, settings)
     if settings is not None and before["settings"] is None:
         raise WorkspaceError(f"{settings} does not exist")
-    changes: list[tuple[Path, dict, int]] = []
-    if not before["workspace"]:
-        data = _load(workspace)
-        data.setdefault("folders", []).append(
-            {"path": os.path.relpath(target, workspace.parent)}
-        )
-        changes.append((workspace, data, WORKSPACE_INDENT))
-    if settings is not None and not before["settings"]:
-        data = _load(settings)
-        data.setdefault("permissions", {}).setdefault(
-            "additionalDirectories", []
-        ).append(str(target))
-        changes.append((settings, data, SETTINGS_INDENT))
+    changes = _changes(target, workspace, settings, before)
     if not dry_run:
         for path, data, indent in changes:
             _save(path, data, indent)
-    lines = []
-    for name, path in (("workspace", workspace), ("settings", settings)):
-        if path is None:
-            continue
-        state = "present" if before[name] else "added"
-        suffix = " (dry run)" if dry_run and not before[name] else ""
-        lines.append(f"{name}: {state} {path}{suffix}")
-    return lines
+    return _report(workspace, settings, before, dry_run)
 
 
 def check(
