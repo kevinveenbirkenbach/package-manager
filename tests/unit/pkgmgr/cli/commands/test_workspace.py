@@ -295,6 +295,15 @@ class TestWorkspaceCommand(unittest.TestCase):
             ],
         )
 
+    def test_an_add_whose_settings_file_is_its_workspace_file_does_not_wait_on_itself(
+        self,
+    ) -> None:
+        self.settings = self.workspace
+        worker = threading.Thread(target=self.add, daemon=True)
+        worker.start()
+        worker.join(10)
+        self.assertFalse(worker.is_alive())
+
     def test_a_wrongly_typed_value_is_a_usage_error_before_any_write(self) -> None:
         cases = {
             "permissions is no JSON object": [

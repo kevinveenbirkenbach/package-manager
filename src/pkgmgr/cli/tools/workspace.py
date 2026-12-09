@@ -248,9 +248,9 @@ def add(
         raise WorkspaceError(f"{settings} does not exist")
     with ExitStack() as guard:
         if not dry_run:
-            for path in (workspace, settings):
-                if path is not None:
-                    guard.enter_context(locked(str(path.resolve())))
+            files = {path.resolve() for path in (workspace, settings) if path}
+            for path in sorted(files):
+                guard.enter_context(locked(str(path)))
         before = listed(target, workspace, settings)
         changes = _changes(target, workspace, settings, before)
         if not dry_run:
