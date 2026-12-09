@@ -6,8 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-import pkgmgr
-from pkgmgr import cli
+import pkgmgr.cli
 from pkgmgr.core.version.own import own_version
 
 
@@ -22,7 +21,7 @@ def _pkgmgr_version(*arguments: str) -> str:
     ):
         os.chdir(outside)
         try:
-            cli.main()
+            pkgmgr.cli.main()
         finally:
             os.chdir(cwd)
     return stdout.getvalue()

@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+STORE_VERSION = re.compile(r"[0-9][A-Za-z0-9+._-]*")
 
 
 @dataclass(frozen=True)
@@ -144,12 +145,27 @@ def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | No
     return None
 
 
+def _version_after(path: str, name: str) -> str | None:
+    rest = path.rstrip("/").rsplit("/", 1)[-1].partition("-")[2]
+    for index, char in enumerate(rest):
+        version = rest[index + 1 :]
+        if (
+            char == "-"
+            and STORE_VERSION.fullmatch(version)
+            and _normalize(rest[:index]) == _normalize(name)
+        ):
+            return version
+    return None
+
+
 def _element_version(name: str, elem: dict) -> InstalledVersion | None:
     version = (elem.get("version") or "").strip()
     if version:
         return InstalledVersion(name=name, version=version)
     for store_path in elem.get("storePaths", []) or []:
-        guess = _extract_version_from_store_path(store_path)
+        guess = _version_after(store_path, name) or _extract_version_from_store_path(
+            store_path
+        )
         if guess:
             return InstalledVersion(name=name, version=guess)
     return None
@@ -174,17 +190,12 @@ def _from_profile_json(out: str, wanted: set[str]) -> InstalledVersion | None:
     return None
 
 
-def _store_name(path: str, version: str) -> str:
-    base = path.rstrip("/").rsplit("/", 1)[-1]
-    return _normalize(base.partition("-")[2].removesuffix(f"-{version}"))
-
-
 def _from_profile_line(line: str, wanted: set[str]) -> InstalledVersion | None:
     for token in line.split():
         if not token.startswith("/nix/store/"):
             continue
-        guess = _extract_version_from_store_path(token)
-        name = _store_name(token, guess) if guess else None
-        if name in wanted:
-            return InstalledVersion(name=name, version=guess)
+        for name in sorted(wanted):
+            version = _version_after(token, name)
+            if version:
+                return InstalledVersion(name=name, version=version)
     return None

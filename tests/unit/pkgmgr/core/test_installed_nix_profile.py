@@ -73,6 +73,23 @@ class TestNixProfileVersion(unittest.TestCase):
             self.assertIsNone(installed.get_installed_nix_profile_version("git"))
             self.assertIsNone(installed.get_installed_nix_profile_version("make"))
 
+    def test_hyphenated_version_is_kept_whole_in_json_and_text(self):
+        store_path = "/nix/store/gitzdqzcmzgv2lnx4lrci09l8jcp1krq-git-2.44.0-1"
+        profile = {"elements": {"git": {"storePaths": [store_path]}}}
+        listing = f"Store paths:        {store_path}\n"
+        for json_output, text_output in ((json.dumps(profile), ""), ("", listing)):
+            with (
+                self.subTest(json=bool(json_output)),
+                patch.object(installed.shutil, "which", return_value="/usr/bin/nix"),
+                patch.object(
+                    installed, "_run_nix", side_effect=_nix(json_output, text_output)
+                ),
+            ):
+                found = installed.get_installed_nix_profile_version("git")
+                self.assertEqual(
+                    found, installed.InstalledVersion(name="git", version="2.44.0-1")
+                )
+
     def test_store_path_with_a_trailing_newline_yields_no_version(self):
         self.assertIsNone(installed._extract_version_from_store_path(f"{STORE_PATH}\n"))
 
