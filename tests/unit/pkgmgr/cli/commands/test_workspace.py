@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -12,6 +13,7 @@ from unittest.mock import patch
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
+from pkgmgr.core.lock import locked
 
 
 class TestWorkspaceCommand(unittest.TestCase):
@@ -255,6 +257,42 @@ class TestWorkspaceCommand(unittest.TestCase):
         self.assertEqual(
             json.loads(self.workspace.read_text(encoding="utf-8"))["folders"],
             [{"path": "../Repositories/old"}, {"path": "../Repositories/new"}],
+        )
+
+    def test_a_file_that_is_no_utf8_is_skipped_by_locate_and_refused_by_add(
+        self,
+    ) -> None:
+        (self.cloud / "broken.code-workspace").write_bytes(b'{"folders": "\xff"}')
+        located = self.run_cli("workspace", "locate", "--folder", str(self.old))
+        self.workspace.write_bytes(b'{"folders": "\xff"}')
+        code, _, err = self.add()
+        self.assertEqual(located[:2], (0, f"{self.workspace}\n"))
+        self.assertEqual(code, 2)
+        self.assertIn(f"cannot read {self.workspace}", err)
+
+    def test_an_add_waits_for_the_lock_and_keeps_the_entry_added_meanwhile(
+        self,
+    ) -> None:
+        other = self.repos / "other"
+        other.mkdir()
+        results: list[tuple[int, str, str]] = []
+        with locked(str(self.workspace.resolve())):
+            worker = threading.Thread(target=lambda: results.append(self.add()))
+            worker.start()
+            worker.join(0.5)
+            self.assertTrue(worker.is_alive())
+            data = json.loads(self.workspace.read_text(encoding="utf-8"))
+            data["folders"].append({"path": "../Repositories/other"})
+            self.workspace.write_text(json.dumps(data), encoding="utf-8")
+        worker.join(10)
+        self.assertEqual(results[0][0], 0, results[0][2])
+        self.assertEqual(
+            json.loads(self.workspace.read_text(encoding="utf-8"))["folders"],
+            [
+                {"path": "../Repositories/old"},
+                {"path": "../Repositories/other"},
+                {"path": "../Repositories/new"},
+            ],
         )
 
     def test_a_wrongly_typed_value_is_a_usage_error_before_any_write(self) -> None:

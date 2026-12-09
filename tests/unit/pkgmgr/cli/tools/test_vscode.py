@@ -173,7 +173,7 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
                 f.write(
                     '#!/bin/sh\nprintf %s "$*" > "$0.argv"\nprintf %s "$#" >> "$0.argv"\n'
                 )
-            os.chmod(code_cli, 0o755)
+            os.chmod(code_cli, 0o700)
             workspaces_dir = os.path.join(tmp, "Workspaces")
             ctx = SimpleNamespace(
                 config_merged={"directories": {"workspaces": workspaces_dir}},

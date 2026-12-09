@@ -18,7 +18,6 @@ from pkgmgr.cli.commands import (
     handle_review,
     handle_tools_command,
     handle_version,
-    handle_workspace,
     handle_worktree,
     release_at_cwd,
 )
@@ -130,12 +129,8 @@ def dispatch_command(args, ctx: CLIContext) -> None:
         )
         return
 
-    if args.command in ("explore", "terminal", "code"):
+    if args.command in ("explore", "terminal", "code", "workspace"):
         handle_tools_command(args, ctx, selected)
-        return
-
-    if args.command == "workspace":
-        handle_workspace(args, ctx, selected)
         return
 
     if args.command == "release":

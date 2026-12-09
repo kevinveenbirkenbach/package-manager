@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 
@@ -17,6 +14,7 @@ import yaml
 from pkgmgr.actions.worktree import flow
 from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.git.errors import GitBaseError
+from pkgmgr.core.lock import locked
 
 from . import gc
 from .gc_forge import GITHUB_HOST, ForgeFacts, facts_with_token, github_slugs
@@ -87,15 +85,6 @@ def _forge_access() -> tuple[str | None, str | None]:
         return None, str(exc)
 
 
-@contextmanager
-def _locked(path: str) -> Iterator[None]:
-    folder, name = os.path.split(os.path.abspath(path))
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, f".{name}.lock"), "w", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
-
-
 def _replace(path: str, text: str) -> None:
     folder, name = os.path.split(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.")
@@ -111,7 +100,7 @@ def _replace(path: str, text: str) -> None:
 
 
 def _write(path: str, text: str) -> None:
-    with _locked(path):
+    with locked(path):
         _replace(path, text)
 
 
@@ -364,7 +353,7 @@ def refresh_tree_entry(repo_root: str) -> None:
     root = os.path.realpath(repo_root)
     token, reason = _forge_access()
     fresh = _scan(root, True, token, reason, gc.list_compose_containers(), True)
-    with _locked(path):
+    with locked(path):
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
         index = next(

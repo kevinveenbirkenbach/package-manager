@@ -4,7 +4,10 @@ import json
 import os
 import re
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
+
+from pkgmgr.core.lock import locked
 
 HISTORY = "History"
 WORKSPACE_INDENT = 4
@@ -42,7 +45,7 @@ def _keep_string(match: re.Match) -> str:
 def _load(path: Path, editing: bool = False) -> dict:
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeError) as error:
         raise WorkspaceError(f"cannot read {path}: {error}") from error
     plain = _COMMENT.sub(_keep_string, text)
     if editing and plain != text:
@@ -237,15 +240,22 @@ def add(
 
     Returns:
         One line per file, ``<name>: added|present <path>``, with
-        `` (dry run)`` on an addition that was not written.
+        `` (dry run)`` on an addition that was not written. A written add
+        holds each file's lock from its read to its replace, so overlapping
+        adds keep every target.
     """
-    before = listed(target, workspace, settings)
-    if settings is not None and before["settings"] is None:
+    if settings is not None and not settings.is_file():
         raise WorkspaceError(f"{settings} does not exist")
-    changes = _changes(target, workspace, settings, before)
-    if not dry_run:
-        for path, data, indent in changes:
-            _save(path, data, indent)
+    with ExitStack() as guard:
+        if not dry_run:
+            for path in (workspace, settings):
+                if path is not None:
+                    guard.enter_context(locked(str(path.resolve())))
+        before = listed(target, workspace, settings)
+        changes = _changes(target, workspace, settings, before)
+        if not dry_run:
+            for path, data, indent in changes:
+                _save(path, data, indent)
     return _report(workspace, settings, before, dry_run)
 
 
