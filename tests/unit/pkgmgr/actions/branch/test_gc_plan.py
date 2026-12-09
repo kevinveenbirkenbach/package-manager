@@ -232,6 +232,14 @@ class TestTreeDefault(unittest.TestCase):
     def _default(self, repo: str) -> str:
         return gc.plan_repo(repo, [], True, **self.options).default
 
+    def _clone_without_main(self, upstream: str) -> str:
+        clone = os.path.join(self.root, "clone")
+        git(self.root, "clone", upstream, clone)
+        git(clone, "checkout", "-b", "work")
+        git(clone, "branch", "-D", "main")
+        git(clone, "remote", "set-head", "origin", "-d")
+        return clone
+
     def _cherry_picked_topic(self) -> gc.Item:
         repo = self._repo("main")
         git(repo, "checkout", "-b", "topic")
@@ -267,12 +275,7 @@ class TestTreeDefault(unittest.TestCase):
     def test_remote_tracking_default_is_not_shadowed_by_a_local_branch(
         self,
     ) -> None:
-        upstream = self._repo("main")
-        clone = os.path.join(self.root, "clone")
-        git(self.root, "clone", upstream, clone)
-        git(clone, "checkout", "-b", "work")
-        git(clone, "branch", "-D", "main")
-        git(clone, "remote", "set-head", "origin", "-d")
+        clone = self._clone_without_main(self._repo("main"))
         self._commit(clone, "stale")
         git(clone, "branch", "origin/main")
 
@@ -396,11 +399,7 @@ class TestTreeDefault(unittest.TestCase):
     def test_symbolic_remote_main_target_stays_protected(self) -> None:
         upstream = self._repo("main")
         git(upstream, "branch", "trunk")
-        clone = os.path.join(self.root, "clone")
-        git(self.root, "clone", upstream, clone)
-        git(clone, "checkout", "-b", "work")
-        git(clone, "branch", "-D", "main")
-        git(clone, "remote", "set-head", "origin", "-d")
+        clone = self._clone_without_main(upstream)
         git(clone, "update-ref", "-d", "refs/remotes/origin/main")
         git(
             clone,
