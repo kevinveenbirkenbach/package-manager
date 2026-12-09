@@ -35,10 +35,14 @@ reproducible and checked for drift.
    values: *--check* compares names only and its report says secret values
    are not compared; *--apply* writes missing secrets only; *--apply
    --rotate NAME* (repeatable) or *--rotate-all* re-reads the source and
-   re-sends that secret. Rejected: re-sending every secret on every
-   *--apply* (prompts for each secret and breaks idempotence); a digest of
-   each value in a repository variable (leaks guessable information about
-   weak secrets and adds a second artefact to keep in sync).
+   re-sends that secret. A name declared in several scopes is rotated in
+   each of them; *ENV:NAME* selects only environment ENV and *:NAME* only
+   the repository scope (GitHub forbids *:* in secret names, so the
+   selector cannot clash with a name). Rejected: re-sending every secret
+   on every *--apply* (prompts for each secret and breaks idempotence); a
+   digest of each value in a repository variable (leaks guessable
+   information about weak secrets and adds a second artefact to keep in
+   sync).
 6. **Guided steps**: a setting no API can set is a numbered step of the
    *--apply* run: the script itself opens the URL at that step, waits for
    Enter, verifies the result through the API and repeats or aborts. A
@@ -131,6 +135,11 @@ flowchart TD
       *--apply --rotate NAME* sends exactly that secret once, read anew
       from its source; *--rotate-all* sends every declared secret once.
 - [ ] *--rotate NAME* for a name the file does not declare exits 2 before
+      any API call.
+- [ ] With *TOKEN* declared at repository level and in environment
+      *updater*, *--rotate TOKEN* sends both once, *--rotate updater:TOKEN*
+      only the environment secret and *--rotate :TOKEN* only the repository
+      secret; *--rotate other:TOKEN* for an undeclared scope exits 2 before
       any API call.
 
 ### Guided steps
