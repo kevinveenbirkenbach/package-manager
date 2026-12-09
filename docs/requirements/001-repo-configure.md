@@ -31,7 +31,14 @@ reproducible and checked for drift.
    *prompt*, *file* such as an App's .pem key with its path asked at apply
    time, or a *pass* entry), never a value. *--apply* reads values hidden
    and hands them to GitHub through stdin, never through argv, an
-   environment dump or a log line.
+   environment dump or a log line. GitHub returns secret names, never
+   values: *--check* compares names only and its report says secret values
+   are not compared; *--apply* writes missing secrets only; *--apply
+   --rotate NAME* (repeatable) or *--rotate-all* re-reads the source and
+   re-sends that secret. Rejected: re-sending every secret on every
+   *--apply* (prompts for each secret and breaks idempotence); a digest of
+   each value in a repository variable (leaks guessable information about
+   weak secrets and adds a second artefact to keep in sync).
 6. **Guided steps**: a setting no API can set is a numbered step of the
    *--apply* run: the script itself opens the URL at that step, waits for
    Enter, verifies the result through the API and repeats or aborts. A
@@ -117,6 +124,14 @@ flowchart TD
 - [ ] A second *--apply* on an unchanged repository makes no write call.
 - [ ] A secret value reaches gh only through stdin: the fake gh's recorded
       argv and the run's output contain no secret value.
+- [ ] *--check* on a repository whose declared secrets all exist by name
+      reports no secret drift and prints the line "secret values: not
+      compared".
+- [ ] *--apply* sends a declared secret that exists by name no second time;
+      *--apply --rotate NAME* sends exactly that secret once, read anew
+      from its source; *--rotate-all* sends every declared secret once.
+- [ ] *--rotate NAME* for a name the file does not declare exits 2 before
+      any API call.
 
 ### Guided steps
 
