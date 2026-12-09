@@ -120,7 +120,7 @@ class TestBuildImagePublish(unittest.TestCase):
                 ),
                 (
                     "run --rm --pull always --platform linux/arm64 --entrypoint bash "
-                    "ghcr.io/o/pkgmgr-debian:2.1.2 -lc id -un; dpkg-query -W"
+                    "ghcr.io/o/pkgmgr-debian:2.1.2-arm64 -lc id -un; dpkg-query -W"
                 ),
                 (
                     "buildx build --push -t ghcr.io/o/pkgmgr-debian:2.1.2-arm64 "
@@ -140,7 +140,7 @@ class TestBuildImagePublish(unittest.TestCase):
             "linux/arm64",
             FAKE_BUILT_SET="same",
             FAKE_PUBLISHED_SET="same",
-            FAKE_PUBLISHED_TAGS="ghcr.io/o/pkgmgr-debian:2.3.0",
+            FAKE_PUBLISHED_TAGS="ghcr.io/o/pkgmgr-debian:2.3.0-arm64",
         )
 
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -153,7 +153,7 @@ class TestBuildImagePublish(unittest.TestCase):
             "2.3.0",
             "--platform",
             "linux/arm64",
-            FAKE_PUBLISHED_TAGS="ghcr.io/o/pkgmgr-debian:2.3.0",
+            FAKE_PUBLISHED_TAGS="ghcr.io/o/pkgmgr-debian:2.3.0-arm64",
         )
 
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -174,7 +174,7 @@ class TestBuildImagePublish(unittest.TestCase):
         self.assertIn(
             (
                 "run --rm --pull always --platform linux/arm64 --entrypoint bash "
-                "ghcr.io/o/pkgmgr-debian:2.4.0 -lc id -un; dpkg-query -W"
+                "ghcr.io/o/pkgmgr-debian:2.4.0-arm64 -lc id -un; dpkg-query -W"
             ),
             calls,
         )
@@ -191,6 +191,22 @@ class TestBuildImagePublish(unittest.TestCase):
             FAKE_BUILT_SET="same",
             FAKE_PUBLISHED_SET="same",
             FAKE_PUBLISHED_USER="root",
+            FAKE_PUBLISHED_TAGS="ghcr.io/o/pkgmgr-debian:2.3.0-arm64",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(calls[-1].startswith("buildx build --push"), calls)
+
+    def test_platform_pushes_when_only_its_version_index_matches_not_its_arch_tag(
+        self,
+    ) -> None:
+        result, calls = self._publish(
+            "debian",
+            "2.3.0",
+            "--platform",
+            "linux/arm64",
+            FAKE_BUILT_SET="same",
+            FAKE_PUBLISHED_SET="same",
             FAKE_PUBLISHED_TAGS="ghcr.io/o/pkgmgr-debian:2.3.0",
         )
 
