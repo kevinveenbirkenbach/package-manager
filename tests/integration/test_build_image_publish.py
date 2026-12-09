@@ -16,10 +16,15 @@ echo "$*" >> "$FAKE_DOCKER_LOG"
 case "$*" in
   "run "*" ghcr.io/"*)
     for tag in ${FAKE_PUBLISHED_TAGS}; do
-      if [[ "$*" == *" ${tag} -lc "* ]]; then echo "${FAKE_PUBLISHED_SET}"; exit 0; fi
+      if [[ "$*" == *" ${tag} -lc "* ]]; then
+        if [[ "$*" == *"id -un"* ]]; then echo "${FAKE_PUBLISHED_USER}"; fi
+        echo "${FAKE_PUBLISHED_SET}"; exit 0
+      fi
     done
     exit 1 ;;
-  "run "*) echo "${FAKE_BUILT_SET}" ;;
+  "run "*)
+    if [[ "$*" == *"id -un"* ]]; then echo "${FAKE_BUILT_USER}"; fi
+    echo "${FAKE_BUILT_SET}" ;;
   "buildx imagetools create --dry-run "*) echo "${FAKE_PLANNED_INDEX}" ;;
   "buildx imagetools inspect --raw "*)
     if [[ " ${FAKE_CURRENT_TAGS} " == *" ${!#} "* ]]; then
@@ -63,6 +68,8 @@ class TestBuildImagePublish(unittest.TestCase):
         self.env["FAKE_DOCKER_LOG"] = str(self.log)
         self.env["FAKE_BUILT_SET"] = "built"
         self.env["FAKE_PUBLISHED_SET"] = "published"
+        self.env["FAKE_BUILT_USER"] = "nix"
+        self.env["FAKE_PUBLISHED_USER"] = "nix"
         self.env["FAKE_PUBLISHED_TAGS"] = ""
         self.env["FAKE_PLANNED_INDEX"] = "planned"
         self.env["FAKE_CURRENT_TAGS"] = ""
@@ -109,11 +116,11 @@ class TestBuildImagePublish(unittest.TestCase):
                 + BASE.format(distro="debian"),
                 (
                     "run --rm --platform linux/arm64 --entrypoint bash "
-                    "pkgmgr-debian:probe -lc dpkg-query -W"
+                    "pkgmgr-debian:probe -lc id -un; dpkg-query -W"
                 ),
                 (
                     "run --rm --pull always --platform linux/arm64 --entrypoint bash "
-                    "ghcr.io/o/pkgmgr-debian:2.1.2 -lc dpkg-query -W"
+                    "ghcr.io/o/pkgmgr-debian:2.1.2 -lc id -un; dpkg-query -W"
                 ),
                 (
                     "buildx build --push -t ghcr.io/o/pkgmgr-debian:2.1.2-arm64 "
@@ -167,10 +174,27 @@ class TestBuildImagePublish(unittest.TestCase):
         self.assertIn(
             (
                 "run --rm --pull always --platform linux/arm64 --entrypoint bash "
-                "ghcr.io/o/pkgmgr-debian:2.4.0 -lc dpkg-query -W"
+                "ghcr.io/o/pkgmgr-debian:2.4.0 -lc id -un; dpkg-query -W"
             ),
             calls,
         )
+        self.assertTrue(calls[-1].startswith("buildx build --push"), calls)
+
+    def test_platform_pushes_when_its_published_image_runs_as_another_user(
+        self,
+    ) -> None:
+        result, calls = self._publish(
+            "debian",
+            "2.3.0",
+            "--platform",
+            "linux/arm64",
+            FAKE_BUILT_SET="same",
+            FAKE_PUBLISHED_SET="same",
+            FAKE_PUBLISHED_USER="root",
+            FAKE_PUBLISHED_TAGS="ghcr.io/o/pkgmgr-debian:2.3.0",
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(calls[-1].startswith("buildx build --push"), calls)
 
     def test_merge_of_the_newest_release_tags_latest_and_its_prefixes(self) -> None:

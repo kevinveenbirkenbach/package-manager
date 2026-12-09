@@ -45,7 +45,7 @@ Publish options:
   --aliases "<tags>"    Moving tags besides <version>, space separated, may be empty
                         (e.g. "latest 2 2.4 stable")
   --platform <os/arch>  Build and push only this platform; with --publish as <version>-<arch>,
-                        skipped when its package set equals the published <version>
+                        skipped when its package set and default user equal the published <version>
   --merge               Join the <version>-<arch> tags of all platforms under the publish tags;
                         when <version> already joins exactly these images, only the aliases
                         that do not are moved and no <version>.<unix-ts> is added
@@ -267,9 +267,9 @@ elif [[ "${PUSH}" == "1" ]]; then
     probe="${REPO_PREFIX}-${PKGMGR_DISTRO}:probe"
     docker buildx build --load --platform "${PLATFORM}" -t "${probe}" "${build_args[@]}" .
 
-    package_set="$(package_set_cmd "${PKGMGR_DISTRO}")"
-    built_set="$(docker run --rm --platform "${PLATFORM}" --entrypoint bash "${probe}" -lc "${package_set}" | sha256sum)"
-    published_set="$(docker run --rm --pull always --platform "${PLATFORM}" --entrypoint bash "${DISTRO_TAG_BASE}:${VERSION}" -lc "${package_set}" 2>/dev/null | sha256sum || true)"
+    fingerprint="id -un; $(package_set_cmd "${PKGMGR_DISTRO}")"
+    built_set="$(docker run --rm --platform "${PLATFORM}" --entrypoint bash "${probe}" -lc "${fingerprint}" | sha256sum)"
+    published_set="$(docker run --rm --pull always --platform "${PLATFORM}" --entrypoint bash "${DISTRO_TAG_BASE}:${VERSION}" -lc "${fingerprint}" 2>/dev/null | sha256sum || true)"
     if [[ "${built_set}" == "${published_set}" ]]; then
       echo "[build] ${PKGMGR_DISTRO} ${PLATFORM} unchanged since the published ${VERSION}, nothing to push."
       exit 0
