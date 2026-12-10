@@ -19,13 +19,17 @@ def locked(path: str) -> Iterator[None]:
 
     Raises:
         OSError: the lock file is a symlink or no regular file; it is never
-            followed, truncated or written.
+            followed, truncated or written. It is opened for writing because
+            flock on NFS needs that, and without blocking so a FIFO there is
+            refused instead of waited on.
     """
     folder, name = os.path.split(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     lock_path = os.path.join(folder, f".{name}.lock")
     fd = os.open(
-        lock_path, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600
+        lock_path,
+        os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK,
+        0o600,
     )
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):

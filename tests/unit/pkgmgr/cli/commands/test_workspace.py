@@ -325,6 +325,24 @@ class TestWorkspaceCommand(unittest.TestCase):
         self.assertEqual(victim.read_text(encoding="utf-8"), "keep")
         self.assertEqual(self.snapshot(), before)
 
+    def test_an_add_refuses_a_lock_file_that_is_a_fifo_without_waiting(self) -> None:
+        os.mkfifo(self.workspace.resolve().parent / ".main.code-workspace.lock")
+        before = self.snapshot()
+        raised: list[BaseException] = []
+
+        def run() -> None:
+            try:
+                self.add()
+            except OSError as exc:
+                raised.append(exc)
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(raised), 1)
+        self.assertEqual(self.snapshot(), before)
+
     def test_a_wrongly_typed_value_is_a_usage_error_before_any_write(self) -> None:
         cases = {
             "permissions is no JSON object": [
