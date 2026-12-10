@@ -75,7 +75,7 @@ class TemplateRenderer:
                 template = env.get_template(rel_src)
                 rendered = template.render(**context)
 
-                with open(abs_out, "w", encoding="utf-8") as f:
+                with open(abs_out, "x", encoding="utf-8") as f:
                     f.write(rendered)
 
     def _preview(self) -> None:

@@ -13,6 +13,28 @@ from .planner import CreateRepoPlanner
 from .templates import TemplateRenderer
 
 
+def _unoccupied(planner: CreateRepoPlanner) -> CreateRepoPlanner:
+    """
+    Args:
+        planner: the plan whose repo_dir create would write into.
+
+    Returns:
+        The planner, when repo_dir is missing or an empty directory.
+
+    Raises:
+        SystemExit: when repo_dir exists and is no empty directory.
+    """
+    repo_dir = planner.repo_dir
+    if os.path.lexists(repo_dir) and not (
+        os.path.isdir(repo_dir) and not os.listdir(repo_dir)
+    ):
+        raise SystemExit(
+            f"[ERROR] Target '{repo_dir}' already exists and is not an empty "
+            "directory. Refusing to create a repository there."
+        )
+    return planner
+
+
 class CreateRepoService:
     def __init__(
         self,
@@ -42,7 +64,7 @@ class CreateRepoService:
             "repositories", "~/Repositories"
         )
 
-        planner = CreateRepoPlanner(parts, base_dir)
+        planner = _unoccupied(CreateRepoPlanner(parts, base_dir))
 
         writer = ConfigRepoWriter(
             config_merged=self.config_merged,

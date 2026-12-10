@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from pkgmgr.actions.repository.create import service as service_mod
+from pkgmgr.actions.repository.create.git_bootstrap import GitBootstrapper
+from pkgmgr.actions.repository.create.mirrors import MirrorBootstrapper
+from pkgmgr.actions.repository.create.templates import TemplateRenderer
+
+
+class TestCreateTargetGuard(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.repos_base = self.tmp / "Repositories"
+        self.user_cfg = self.tmp / "user.yml"
+        self.target = self.repos_base / "github.com" / "acme" / "repo"
+
+        tpl_dir = self.tmp / "tpl"
+        tpl_dir.mkdir()
+        (tpl_dir / "README.md.j2").write_text("# {{ repository }}\n", encoding="utf-8")
+
+        patches = [
+            patch.object(
+                TemplateRenderer, "_resolve_templates_dir", return_value=str(tpl_dir)
+            ),
+            patch.object(GitBootstrapper, "init_repo"),
+            patch.object(MirrorBootstrapper, "write_defaults"),
+            patch.object(MirrorBootstrapper, "setup"),
+            patch.object(service_mod, "get_config_value", return_value=None),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self._tmp.cleanup)
+
+    def _run(self, identifier: str, repositories: list | None = None) -> None:
+        config = {
+            "directories": {"repositories": str(self.repos_base)},
+            "repositories": repositories or [],
+        }
+        service_mod.CreateRepoService(
+            config_merged=config,
+            user_config_path=str(self.user_cfg),
+            bin_dir=str(self.tmp / "bin"),
+        ).run(identifier=identifier, preview=False, remote=False)
+
+    def _seed_existing_checkout(self) -> Path:
+        self.target.mkdir(parents=True)
+        readme = self.target / "README.md"
+        readme.write_text("uncommitted work\n", encoding="utf-8")
+        return readme
+
+    def test_existing_non_empty_target_is_refused_and_untouched(self) -> None:
+        readme = self._seed_existing_checkout()
+
+        with self.assertRaises(SystemExit) as ctx:
+            self._run("github.com/acme/repo")
+
+        self.assertIn(str(self.target), str(ctx.exception.code))
+        self.assertEqual(readme.read_text(encoding="utf-8"), "uncommitted work\n")
+        self.assertFalse(self.user_cfg.exists())
+
+    def test_missing_target_is_created(self) -> None:
+        self._run("github.com/acme/repo")
+
+        self.assertEqual(
+            (self.target / "README.md").read_text(encoding="utf-8"), "# repo\n"
+        )
+
+    def test_empty_target_is_used(self) -> None:
+        self.target.mkdir(parents=True)
+
+        self._run("github.com/acme/repo")
+
+        self.assertEqual(
+            (self.target / "README.md").read_text(encoding="utf-8"), "# repo\n"
+        )
+
+    def test_port_identifier_refused_on_checkout_sharing_its_path(self) -> None:
+        readme = self._seed_existing_checkout()
+
+        with self.assertRaises(SystemExit):
+            self._run("github.com:2222/acme/repo")
+
+        self.assertEqual(readme.read_text(encoding="utf-8"), "uncommitted work\n")
+
+    def test_port_differing_from_configured_entry_is_refused(self) -> None:
+        configured = {"provider": "github.com", "account": "acme", "repository": "repo"}
+
+        with self.assertRaises(SystemExit) as ctx:
+            self._run("github.com:2222/acme/repo", repositories=[configured])
+
+        self.assertIn("2222", str(ctx.exception.code))
+        self.assertFalse(self.target.exists())
+
+    def test_render_never_overwrites_an_existing_file(self) -> None:
+        readme = self._seed_existing_checkout()
+
+        with self.assertRaises(FileExistsError):
+            TemplateRenderer().render(
+                repo_dir=str(self.target),
+                context={"repository": "repo"},
+                preview=False,
+            )
+
+        self.assertEqual(readme.read_text(encoding="utf-8"), "uncommitted work\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
