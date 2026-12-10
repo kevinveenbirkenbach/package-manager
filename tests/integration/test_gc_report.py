@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from pkgmgr.actions.gc.report import disk_report, render_text
 from pkgmgr.actions.gc.report import docker_usage as docker_module
+from pkgmgr.actions.gc.report import preserved as preserved_module
 from pkgmgr.actions.gc.report import walk as walk_module
 from pkgmgr.cli.commands.worktree import handle_gc
 from pkgmgr.cli.parser import create_parser
@@ -177,6 +179,18 @@ class TestDiskReport(unittest.TestCase):
         )
         after = git(self.kept, "status", "--porcelain=v2", "--untracked-files=all")
         self.assertEqual(before, after)
+
+    def test_preserved_runs_no_filter_added_after_the_config_check(self) -> None:
+        marker = os.path.join(self.tmp, "filter-ran")
+        git(self.repo, "config", "filter.x.clean", f"touch {shlex.quote(marker)}; cat")
+        write(os.path.join(self.lost, ".gitattributes"), "* filter=x\n")
+        write(os.path.join(self.lost, "a.txt"), "edit")
+
+        with patch.object(preserved_module, "local_config", return_value=[]):
+            verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertFalse(os.path.exists(marker))
+        self.assertIn("a.txt: content in no ref", verdicts[self.lost]["reasons"])
 
     def test_roots_core_dumps_docker_and_balance(self) -> None:
         report = self._report()
