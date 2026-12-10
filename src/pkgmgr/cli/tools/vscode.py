@@ -102,11 +102,11 @@ def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
 
     workspace_data = _build_workspace_data(selected, ctx)
 
-    if not os.path.exists(workspace_file):
-        with open(workspace_file, "w", encoding="utf-8") as f:
+    try:
+        with open(workspace_file, "x", encoding="utf-8") as f:
             json.dump(workspace_data, f, indent=4)
         print(f"Created workspace file: {workspace_file}")
-    else:
+    except FileExistsError:
         print(f"Using existing workspace file: {workspace_file}")
 
     run_command(["code", workspace_file])
