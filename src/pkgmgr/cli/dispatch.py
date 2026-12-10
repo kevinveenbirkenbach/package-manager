@@ -26,6 +26,18 @@ from pkgmgr.cli.proxy import maybe_handle_proxy
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
 
+REPOS_COMMANDS = frozenset(
+    {"install", "deinstall", "delete", "status", "path", "shell", "create", "list"}
+)
+TOOLS_COMMANDS = frozenset({"explore", "terminal", "code", "workspace"})
+COMMANDS_WITH_SELECTION = (
+    REPOS_COMMANDS
+    | TOOLS_COMMANDS
+    | frozenset(
+        {"update", "make", "release", "publish", "version", "changelog", "mirror"}
+    )
+)
+
 
 def _select_repo_for_current_directory(ctx: CLIContext) -> list[dict[str, Any]]:
     cwd = os.path.abspath(os.getcwd())
@@ -66,29 +78,7 @@ def dispatch_command(args, ctx: CLIContext) -> None:
         handle_review(args, ctx)
         return
 
-    commands_with_selection = {
-        "install",
-        "update",
-        "deinstall",
-        "delete",
-        "status",
-        "path",
-        "shell",
-        "create",
-        "list",
-        "make",
-        "release",
-        "publish",
-        "version",
-        "changelog",
-        "explore",
-        "terminal",
-        "code",
-        "workspace",
-        "mirror",
-    }
-
-    if args.command in commands_with_selection:
+    if args.command in COMMANDS_WITH_SELECTION:
         selected = (
             get_selected_repos(args, ctx.all_repositories)
             if has_explicit_selection(args)
@@ -97,16 +87,7 @@ def dispatch_command(args, ctx: CLIContext) -> None:
     else:
         selected = []
 
-    if args.command in {
-        "install",
-        "deinstall",
-        "delete",
-        "status",
-        "path",
-        "shell",
-        "create",
-        "list",
-    }:
+    if args.command in REPOS_COMMANDS:
         handle_repos_command(args, ctx, selected)
         return
 
@@ -129,7 +110,7 @@ def dispatch_command(args, ctx: CLIContext) -> None:
         )
         return
 
-    if args.command in ("explore", "terminal", "code", "workspace"):
+    if args.command in TOOLS_COMMANDS:
         handle_tools_command(args, ctx, selected)
         return
 
