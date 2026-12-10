@@ -325,6 +325,12 @@ docker run --rm -it \
   pkgmgr --help
 ```
 
+The images run as the unprivileged user `nix`, which owns the Nix store under
+`/nix`. Its UID differs from yours, so it cannot write into a bind-mounted host
+directory such as `"$PWD"` above. Pass `--user root` for commands that write
+there and for steps that install distribution packages, such as
+`REINSTALL_PKGMGR=1` or `make install`.
+
 ---
 
 ### Run via virtual environment (venv)

@@ -20,6 +20,15 @@ ensure_nix_build_group() {
   done
 }
 
+ensure_nix_user() {
+  if id nix >/dev/null 2>&1; then
+    return 0
+  fi
+
+  echo "[init-nix] Creating user 'nix'..."
+  useradd -m -r -g nixbld -s "$BASH" nix
+}
+
 # Container-only helper: /nix ownership + perms for single-user install as 'nix'
 ensure_nix_store_dir_for_container_user() {
   if [[ ! -d /nix ]]; then
@@ -29,12 +38,11 @@ ensure_nix_store_dir_for_container_user() {
     return 0
   fi
 
-  local current_owner current_group
-  current_owner="$(stat -c '%U' /nix 2>/dev/null || echo '?')"
-  current_group="$(stat -c '%G' /nix 2>/dev/null || echo '?')"
-  if [[ "$current_owner" != "nix" || "$current_group" != "nixbld" ]]; then
-    echo "[init-nix] Fixing /nix ownership from $current_owner:$current_group to nix:nixbld..."
-    chown -R nix:nixbld /nix
+  local mismatch
+  mismatch="$(find /nix \( ! -user nix -o ! -group nixbld \) -print -quit)"
+  if [[ -n "${mismatch}" ]]; then
+    echo "[init-nix] Fixing /nix ownership to nix:nixbld..."
+    find /nix \( ! -user nix -o ! -group nixbld \) -exec chown -h nix:nixbld {} +
   fi
 }
 

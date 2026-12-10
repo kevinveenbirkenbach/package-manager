@@ -69,15 +69,7 @@ main() {
     echo "[init-nix] Container + root: installing as 'nix' user (single-user)."
 
     ensure_nix_build_group
-
-    if ! id nix >/dev/null 2>&1; then
-      echo "[init-nix] Creating user 'nix'..."
-      local BASH_SHELL
-      BASH_SHELL="$(command -v bash || true)"
-      [[ -z "$BASH_SHELL" ]] && BASH_SHELL="/bin/sh"
-      useradd -m -r -g nixbld -s "$BASH_SHELL" nix
-    fi
-
+    ensure_nix_user
     ensure_nix_store_dir_for_container_user
 
     install_nix_with_retry "no-daemon" "nix"

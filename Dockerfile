@@ -16,10 +16,13 @@ COPY . .
 RUN set -eu; \
   echo "Building and installing package-manager via make install..."; \
   make install; \
+  bash scripts/docker/runtime-user.sh; \
   rm -rf /build
 
 COPY scripts/docker/entry.sh /usr/local/bin/docker-entry.sh
 
 WORKDIR /opt/src/pkgmgr
+USER nix
+HEALTHCHECK NONE
 ENTRYPOINT ["/usr/local/bin/docker-entry.sh"]
 CMD ["pkgmgr", "--help"]
