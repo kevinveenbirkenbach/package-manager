@@ -128,16 +128,27 @@ def prepare(
     return repos, host_ns, chosen
 
 
+def _host_prune(repos: list[Repo]) -> None:
+    refused = [repo.repo for repo in repos if repo.refused]
+    if refused:
+        print(
+            f"SKIP     docker image and builder prune: refused {', '.join(refused)}",
+            file=sys.stderr,
+        )
+        return
+    for args in (["image", "prune", "-f"], ["builder", "prune", "-f"]):
+        try:
+            probes._docker(args)
+        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+            print(f"WARN     {_describe(exc)}", file=sys.stderr)
+
+
 def _finish(repos: list[Repo]) -> int:
     results = [item.result for repo in repos for item in repo.items if item.result]
     if any(result.startswith("done") for result in results) and any(
         repo.containers is not None and repo.scope != "local" for repo in repos
     ):
-        for args in (["image", "prune", "-f"], ["builder", "prune", "-f"]):
-            try:
-                probes._docker(args)
-            except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-                print(f"WARN     {_describe(exc)}", file=sys.stderr)
+        _host_prune(repos)
     return 1 if any(result.startswith("failed") for result in results) else 0
 
 
