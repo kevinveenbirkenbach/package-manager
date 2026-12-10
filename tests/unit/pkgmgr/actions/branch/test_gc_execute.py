@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import os
+import unittest
+from unittest.mock import patch
+
+from pkgmgr.actions.branch import gc
+from pkgmgr.actions.branch.sweep import execute as gc_execute
+from pkgmgr.core.git.errors import GitBaseError
+from tests.integration.test_branch_gc import GcFixture
+from tests.support.git_sandbox import git
+
+
+class TestExecuteAfterThePlan(GcFixture, unittest.TestCase):
+    def _execute_merged(self, after_removal) -> gc.Item:
+        plan = self._plan(host_ns=True, cwds={})
+        item = self._items(plan)["merged"]
+        remove = gc_execute._remove_worktree
+
+        def remove_then(repo_root: str, path: str) -> None:
+            remove(repo_root, path)
+            after_removal()
+
+        with patch.object(gc_execute, "_remove_worktree", side_effect=remove_then):
+            gc.execute(plan, item)
+        return item
+
+    def test_a_branch_moved_after_the_check_is_kept_and_the_item_fails(self) -> None:
+        item = self._execute_merged(
+            lambda: git(self.repo, "branch", "-f", "merged", "main")
+        )
+        self.assertTrue(item.result.startswith("failed"), item.result)
+        self.assertEqual(
+            git(self.repo, "rev-parse", "merged"), git(self.repo, "rev-parse", "main")
+        )
+
+    def test_a_branch_checked_out_again_after_the_check_is_kept(self) -> None:
+        again = os.path.join(self.root, "wt-again")
+        item = self._execute_merged(
+            lambda: git(self.repo, "worktree", "add", again, "merged")
+        )
+        self.assertIn("checked out", item.result)
+        self.assertTrue(os.path.isdir(again))
+        git(self.repo, "rev-parse", "--verify", "refs/heads/merged")
+
+    def test_an_unchanged_branch_is_deleted(self) -> None:
+        item = self._execute_merged(lambda: None)
+        self.assertTrue(item.result.startswith("done"), item.result)
+        self.assertNotIn("merged", git(self.repo, "branch", "--list", "merged"))
+
+    def test_a_default_gone_before_apply_fails_the_item_without_raising(
+        self,
+    ) -> None:
+        plan = self._plan(host_ns=True, cwds={})
+        item = self._items(plan)["merged"]
+        with patch.object(
+            gc_execute, "_rebuild", side_effect=GitBaseError("bad revision origin/main")
+        ):
+            gc.execute(plan, item)
+        self.assertEqual(item.result, "failed: bad revision origin/main")
+        self.assertTrue(os.path.isdir(self.merged_wt))
+
+
+if __name__ == "__main__":
+    unittest.main()

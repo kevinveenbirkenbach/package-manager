@@ -138,53 +138,115 @@ def _drop_branch_config(repo_root: str, branch: str) -> str | None:
     return None
 
 
-def execute(repo: Repo, item: Item) -> None:
-    fresh = _rebuild(repo, item)
+def _delete_branch(repo_root: str, item: Item) -> str | None:
+    """
+    Args:
+        repo_root: main worktree root of the repository.
+        item: the planned item; its branch is deleted at its local_sha only.
+
+    Returns:
+        None, or a note why the branch's config section was kept.
+
+    Raises:
+        RuntimeError: when a worktree has the branch checked out.
+        GitBaseError: when the branch moved since the plan.
+    """
+    listed = _git(["worktree", "list", "--porcelain"], repo_root).splitlines()
+    if f"branch refs/heads/{item.branch}" in listed:
+        raise RuntimeError(f"branch {item.branch} is checked out in a worktree")
+    _git(
+        ["update-ref", "--no-deref", "-d", f"refs/heads/{item.branch}", item.local_sha],
+        repo_root,
+    )
+    return _drop_branch_config(repo_root, item.branch)
+
+
+def _preflight(repo: Repo, item: Item) -> str | None:
+    """
+    Args:
+        repo: the planned repository.
+        item: an eligible item of it.
+
+    Returns:
+        The item's failed or skipped result when it must not run, else None.
+    """
+    try:
+        fresh = _rebuild(repo, item)
+    except (RuntimeError, OSError, ValueError) as exc:
+        return f"failed: {_describe(exc)}"
     if _fingerprint(fresh) != _fingerprint(item):
-        item.result = f"skipped: changed since plan ({fresh.skip or fresh.reason})"
-        return
+        return f"skipped: changed since plan ({fresh.skip or fresh.reason})"
     refusal = _remote_refusal(local_config(repo.repo, UNSAFE_CONFIG), item)
     if refusal:
-        item.result = f"skipped: {refusal}"
-        return
-
-    notes: list[str] = []
+        return f"skipped: {refusal}"
     removes_tree = "worktree" in item.actions
     if removes_tree and _linked_meta(_registrations(repo.repo), item.worktree) is None:
-        item.result = f"skipped: {NOT_LINKED}"
+        return f"skipped: {NOT_LINKED}"
+    return None
+
+
+def _teardown(repo: Repo, item: Item, notes: list[str]) -> str | None:
+    """
+    Args:
+        repo: the planned repository.
+        item: an item whose actions remove its worktree.
+        notes: collects the images kept.
+
+    Returns:
+        The skipped result when the fini hook changed the worktree, else None.
+
+    Raises:
+        subprocess.CalledProcessError: when the hook or docker compose fails.
+        RuntimeError: when the worktree cannot be removed.
+        OSError: when the worktree cannot be read or removed.
+    """
+    if f"hook:{FINI_HOOK}" in item.actions:
+        _run_fini_hook(repo, item.worktree)
+        changed = _changed_by_hook(repo, item)
+        if changed:
+            return f"skipped: changed during {FINI_HOOK} ({changed})"
+    for project in item.compose_projects:
+        probes._docker(["compose", "-p", project, "down", "-v", "--remove-orphans"])
+    for image in item.images:
+        try:
+            probes._docker(["image", "rm", image])
+        except subprocess.CalledProcessError:
+            notes.append(f"image kept: {image}")
+    _remove_worktree(repo.repo, item.worktree)
+    return None
+
+
+def _delete_remotes(repo: Repo, item: Item) -> None:
+    for remote, sha in item.remotes.items():
+        if f"remote-branch:{remote}" not in item.actions:
+            continue
+        probes.run(
+            [
+                *SCAN_FLAGS,
+                "push",
+                f"--force-with-lease=refs/heads/{item.branch}:{sha}",
+                "--",
+                remote,
+                f":refs/heads/{item.branch}",
+            ],
+            cwd=repo.repo,
+        )
+
+
+def execute(repo: Repo, item: Item) -> None:
+    blocked = _preflight(repo, item)
+    if blocked:
+        item.result = blocked
         return
+    notes: list[str] = []
     try:
-        if f"hook:{FINI_HOOK}" in item.actions:
-            _run_fini_hook(repo, item.worktree)
-            changed = _changed_by_hook(repo, item)
-            if changed:
-                item.result = f"skipped: changed during {FINI_HOOK} ({changed})"
-                return
-        for project in item.compose_projects if removes_tree else []:
-            probes._docker(["compose", "-p", project, "down", "-v", "--remove-orphans"])
-        for image in item.images if removes_tree else []:
-            try:
-                probes._docker(["image", "rm", image])
-            except subprocess.CalledProcessError:
-                notes.append(f"image kept: {image}")
-        if removes_tree:
-            _remove_worktree(repo.repo, item.worktree)
+        skipped = _teardown(repo, item, notes) if "worktree" in item.actions else None
+        if skipped:
+            item.result = skipped
+            return
         if "local-branch" in item.actions:
-            _git(["branch", "-D", "--", item.branch], repo.repo)
-        for remote, sha in item.remotes.items():
-            if f"remote-branch:{remote}" not in item.actions:
-                continue
-            probes.run(
-                [
-                    *SCAN_FLAGS,
-                    "push",
-                    f"--force-with-lease=refs/heads/{item.branch}:{sha}",
-                    "--",
-                    remote,
-                    f":refs/heads/{item.branch}",
-                ],
-                cwd=repo.repo,
-            )
+            notes.extend(filter(None, [_delete_branch(repo.repo, item)]))
+        _delete_remotes(repo, item)
     except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
         item.result = f"failed: {_describe(exc)}"
         return
@@ -261,11 +323,7 @@ def _delete_local(repo: Repo, item: Item) -> None:
     if kept:
         item.result = f"skipped: changed since plan ({kept})"
         return
-    _git(
-        ["update-ref", "--no-deref", "-d", f"refs/heads/{item.branch}", item.local_sha],
-        repo.repo,
-    )
-    note = _drop_branch_config(repo.repo, item.branch)
+    note = _delete_branch(repo.repo, item)
     item.result = "; ".join(["done", *([note] if note else [])])
 
 
