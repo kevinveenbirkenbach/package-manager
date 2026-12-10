@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -104,34 +105,40 @@ def _exit_code(repos: list[Repo], apply: bool) -> int:
     return 2 if any(repo.refused for repo in repos) else 0
 
 
-def _branch_refs(root: str) -> set[str]:
+def _refused_names(root: str) -> set[str] | None:
+    """
+    Args:
+        root: a repository the plan refused.
+
+    Returns:
+        Its local and remote branch names and worktree paths, the forms
+        `--branch` takes; None when git cannot list them.
+    """
     try:
-        listed = probes._git(
+        refs = probes._git(
             ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"],
             root,
-        )
+        ).splitlines()
+        remotes = probes._git(["remote"], root).split()
+        trees = probes._git(["worktree", "list", "--porcelain"], root).splitlines()
     except (GitBaseError, OSError, UnicodeError):
-        return set()
-    return set(listed.splitlines())
-
-
-def _names_branch(refs: set[str], name: str) -> bool:
-    return f"refs/heads/{name}" in refs or any(
-        ref.startswith("refs/remotes/") and ref.split("/", 3)[3:] == [name]
-        for ref in refs
-    )
+        return None
+    prefixes = ["refs/heads/", *(f"refs/remotes/{r}/" for r in remotes)]
+    names = {ref.removeprefix(p) for ref in refs for p in prefixes if ref.startswith(p)}
+    paths = {line.removeprefix("worktree ") for line in trees}
+    return names | {p for p in paths if os.path.isabs(p)}
 
 
 def _unknown_names(repos: list[Repo], include: list[str]) -> list[str]:
-    refused_refs = {r.repo: _branch_refs(r.repo) for r in repos if r.refused}
-    return [
-        n
-        for n in include
-        if not any(
-            r.may_hold(n) or _names_branch(refused_refs.get(r.repo, set()), n)
-            for r in repos
-        )
-    ]
+    refused = {r.repo: _refused_names(r.repo) for r in repos if r.refused}
+
+    def held(repo: Repo, name: str) -> bool:
+        if not repo.refused:
+            return repo.may_hold(name)
+        names = refused[repo.repo]
+        return names is None or bool({name, os.path.abspath(name)} & names)
+
+    return [n for n in include if not any(held(r, n) for r in repos)]
 
 
 def prepare(

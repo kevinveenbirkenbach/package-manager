@@ -10,7 +10,7 @@ from pkgmgr.core.git.queries import UNSAFE_CONFIG, local_config
 from pkgmgr.core.git.run import SCAN_FLAGS
 
 from ..default_ref import _sha
-from ..held import _common_dir
+from ..held import _common_dir, _held_branches
 from ..nofollow import remove_tree
 from . import probes
 from .classify import _build, _snapshot
@@ -148,12 +148,13 @@ def _delete_branch(repo_root: str, item: Item) -> str | None:
         None, or a note why the branch's config section was kept.
 
     Raises:
-        RuntimeError: when a worktree has the branch checked out.
+        RuntimeError: when a worktree checks the branch out, rebases or
+            bisects it, or a symbolic ref points at it.
         GitBaseError: when the branch moved since the plan.
     """
-    listed = _git(["worktree", "list", "--porcelain"], repo_root).splitlines()
-    if f"branch refs/heads/{item.branch}" in listed:
-        raise RuntimeError(f"branch {item.branch} is checked out in a worktree")
+    held = _held_branches(repo_root).get(item.branch)
+    if held:
+        raise RuntimeError(f"branch {item.branch} is held: {held}")
     _git(
         ["update-ref", "--no-deref", "-d", f"refs/heads/{item.branch}", item.local_sha],
         repo_root,

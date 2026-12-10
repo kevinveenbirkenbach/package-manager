@@ -43,6 +43,17 @@ class TestExecuteAfterThePlan(GcFixture, unittest.TestCase):
         self.assertTrue(os.path.isdir(again))
         git(self.repo, "rev-parse", "--verify", "refs/heads/merged")
 
+    def test_a_branch_a_rebase_holds_after_the_check_is_kept(self) -> None:
+        def hold() -> None:
+            state = os.path.join(self.repo, ".git", "rebase-merge")
+            os.makedirs(state)
+            with open(os.path.join(state, "head-name"), "w", encoding="utf-8") as fh:
+                fh.write("refs/heads/merged\n")
+
+        item = self._execute_merged(hold)
+        self.assertIn("rebase in progress", item.result)
+        git(self.repo, "rev-parse", "--verify", "refs/heads/merged")
+
     def test_an_unchanged_branch_is_deleted(self) -> None:
         item = self._execute_merged(lambda: None)
         self.assertTrue(item.result.startswith("done"), item.result)
