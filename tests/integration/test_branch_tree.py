@@ -198,6 +198,11 @@ class TestBranchTree(unittest.TestCase):
             (False, "Secret Service locked"),
         )
 
+    def test_default_is_a_plain_branch_name_under_a_shadowing_branch(self) -> None:
+        git(self.repo, "branch", "origin/main")
+
+        self.assertEqual(self._entry()["default"], "main")
+
     def test_yaml_prints_the_same_data(self) -> None:
         self.assertEqual(
             stable(yaml.safe_load(self._tree("yaml"))),

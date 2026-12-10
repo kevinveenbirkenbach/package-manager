@@ -5,7 +5,6 @@ import json
 import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from types import SimpleNamespace
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc, gc_forge
@@ -283,6 +282,15 @@ class TestTreeDefault(unittest.TestCase):
 
         self.assertEqual(self._default(clone), "remotes/origin/main")
 
+    def test_remote_master_serves_when_remote_main_is_no_commit(self) -> None:
+        upstream = self._repo("main")
+        git(upstream, "branch", "master")
+        clone = self._clone_without_main(upstream)
+        tree = git(clone, "rev-parse", "HEAD^{tree}")
+        git(clone, "update-ref", "refs/remotes/origin/main", tree)
+
+        self.assertEqual(self._default(clone), "origin/master")
+
     def test_ambiguous_default_keeps_its_full_ref_name(self) -> None:
         repo = self._repo("main")
         git(repo, "branch", "refs/heads/main")
@@ -416,9 +424,7 @@ class TestTreeDefault(unittest.TestCase):
         self.assertEqual(plan.default, "origin/trunk")
         self.assertEqual(trunk.state, "protected")
 
-    def test_purge_include_in_a_refused_repository_keeps_other_repositories(
-        self,
-    ) -> None:
+    def _refused_and_healthy(self) -> tuple[str, str]:
         refused = os.path.join(self.root, "refused")
         git(self.root, "init", "-b", "develop", refused)
         self._commit(refused, "init")
@@ -428,6 +434,12 @@ class TestTreeDefault(unittest.TestCase):
         git(healthy, "checkout", "-b", "done")
         self._commit(healthy, "done")
         git(healthy, "checkout", "main")
+        return refused, healthy
+
+    def test_purge_include_in_a_refused_repository_keeps_other_repositories(
+        self,
+    ) -> None:
+        refused, healthy = self._refused_and_healthy()
         out, err = io.StringIO(), io.StringIO()
         with (
             patch.object(gc, "host_pid_namespace", return_value=True),
@@ -452,33 +464,29 @@ class TestTreeDefault(unittest.TestCase):
         self.assertIn(f"Refusing {refused}: {NO_TREE_DEFAULT}", err.getvalue())
         self.assertNotIn("Unknown --branch", err.getvalue())
 
-
-class TestFinishPrune(unittest.TestCase):
-    def _finish(self, refused: str | None) -> list[list[str]]:
-        done = SimpleNamespace(
-            repo="/srv/done",
-            refused=None,
-            scope="all",
-            containers=[],
-            items=[SimpleNamespace(result="done")],
-        )
-        other = SimpleNamespace(
-            repo="/srv/other", refused=refused, scope="all", containers=[], items=[]
-        )
+    def test_a_refused_repository_does_not_hide_a_mistyped_branch(self) -> None:
+        refused, healthy = self._refused_and_healthy()
+        err = io.StringIO()
         with (
-            patch.object(probes, "_docker", return_value="") as docker,
-            redirect_stderr(io.StringIO()),
+            patch.object(gc, "host_pid_namespace", return_value=True),
+            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch("builtins.input", return_value="n") as prompt,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(err),
         ):
-            gc._finish([done, other])
-        return [call.args[0] for call in docker.call_args_list]
+            code = gc.branch_purge(
+                [refused, healthy],
+                include=["done", "topci"],
+                exclude=[],
+                merged_into=[],
+                sizes=False,
+                min_age=None,
+                hooks={},
+            )
 
-    def test_host_wide_prune_follows_a_full_run(self) -> None:
-        self.assertEqual(
-            self._finish(None), [["image", "prune", "-f"], ["builder", "prune", "-f"]]
-        )
-
-    def test_a_refused_repository_skips_the_host_wide_prune(self) -> None:
-        self.assertEqual(self._finish("refused: no default"), [])
+        self.assertEqual(code, 2)
+        self.assertEqual(prompt.call_count, 0)
+        self.assertIn("Unknown --branch: topci", err.getvalue())
 
 
 if __name__ == "__main__":

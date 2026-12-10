@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -452,6 +452,33 @@ class TestBranchGc(GcFixture, unittest.TestCase):
             hooks={os.path.realpath(self.repo): pins},
         )
         refresh.assert_called_once_with([self.repo])
+
+    def test_purge_never_prompts_an_item_left_without_actions(self) -> None:
+        self._branch_with_commit("remote-only")
+        git(self.repo, "branch", "-D", "remote-only")
+        git(self.repo, "config", "credential.helper", "store")
+        with (
+            patch.object(gc, "host_pid_namespace", return_value=True),
+            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
+            patch.object(probes, "_process_cwds", return_value={}),
+            patch.object(probes, "_docker", return_value="") as docker,
+            patch("builtins.input", return_value="y") as prompt,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            gc.branch_purge(
+                [self.repo],
+                include=["remote-only"],
+                exclude=[],
+                merged_into=[],
+                sizes=False,
+                min_age=None,
+                hooks={},
+            )
+
+        self.assertEqual(prompt.call_count, 0)
+        docker.assert_not_called()
 
 
 if __name__ == "__main__":

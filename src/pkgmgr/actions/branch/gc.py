@@ -25,7 +25,7 @@ from .sweep.model import (
     Registrations,
     Repo,
 )
-from .sweep.plan import _plan, plan_repo
+from .sweep.plan import _branch_names, _plan, plan_repo
 from .sweep.probes import (
     _busy,
     _describe,
@@ -59,6 +59,7 @@ __all__ = [
     "Item",
     "Registrations",
     "Repo",
+    "_branch_names",
     "_busy",
     "_describe",
     "_docker",
@@ -103,6 +104,36 @@ def _exit_code(repos: list[Repo], apply: bool) -> int:
     return 2 if any(repo.refused for repo in repos) else 0
 
 
+def _branch_refs(root: str) -> set[str]:
+    try:
+        listed = probes._git(
+            ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"],
+            root,
+        )
+    except (GitBaseError, OSError, UnicodeError):
+        return set()
+    return set(listed.splitlines())
+
+
+def _names_branch(refs: set[str], name: str) -> bool:
+    return f"refs/heads/{name}" in refs or any(
+        ref.startswith("refs/remotes/") and ref.split("/", 3)[3:] == [name]
+        for ref in refs
+    )
+
+
+def _unknown_names(repos: list[Repo], include: list[str]) -> list[str]:
+    refused_refs = {r.repo: _branch_refs(r.repo) for r in repos if r.refused}
+    return [
+        n
+        for n in include
+        if not any(
+            r.may_hold(n) or _names_branch(refused_refs.get(r.repo, set()), n)
+            for r in repos
+        )
+    ]
+
+
 def prepare(
     repo_roots: list[str],
     include: list[str],
@@ -112,7 +143,7 @@ def prepare(
     host_ns = host_pid_namespace()
     containers = [] if options["scope"] == "local" else list_compose_containers()
     repos = [_plan(root, containers, host_ns, options) for root in repo_roots]
-    unknown = [n for n in include if not any(r.may_hold(n) for r in repos)]
+    unknown = _unknown_names(repos, include)
     if unknown:
         print(f"Unknown --branch: {', '.join(unknown)}", file=sys.stderr)
         return None
@@ -351,7 +382,7 @@ def branch_purge(
                 print(f"{repo.repo}: {warning}", file=sys.stderr)
             print(f"Refusing {repo.repo}: {repo.refused}", file=sys.stderr)
         for item in repo.items:
-            if item.state in ("unmerged", "dirty") and not item.skip and chosen(item):
+            if item.state in ("unmerged", "dirty") and item.eligible and chosen(item):
                 _purge(repo, item)
     return _exit_code(repos, apply=True)
 

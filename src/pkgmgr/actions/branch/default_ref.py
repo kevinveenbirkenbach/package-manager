@@ -165,7 +165,11 @@ def _tree_default(
     Raises:
         NoTreeDefaultError: when none of them resolves.
     """
-    tracking = [_remote_tracking(repo_root, r, ALWAYS_PROTECTED) for r in remotes]
+    tracking = [
+        _remote_tracking(repo_root, r, (name,))
+        for r in remotes
+        for name in ALWAYS_PROTECTED
+    ]
     candidates = [
         *heads.values(),
         *(f"refs/heads/{name}" for name in ALWAYS_PROTECTED),

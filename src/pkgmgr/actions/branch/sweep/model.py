@@ -131,4 +131,4 @@ class Repo:
     upstreams: set[tuple[str, str]] = field(default_factory=set)
 
     def may_hold(self, name: str) -> bool:
-        return bool(self.refused) or any(item.matches(name) for item in self.items)
+        return any(item.matches(name) for item in self.items)

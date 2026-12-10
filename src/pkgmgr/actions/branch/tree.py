@@ -255,17 +255,21 @@ def _scan(
             forge_source=source,
         )
         registrations = gc._registrations(root)
+        default_names = (
+            gc._branch_names(root, repo.default, repo.remotes)
+            if repo.default
+            else set()
+        )
     except GitBaseError as exc:
         entry["warnings"] = [f"scan failed: {str(exc).strip().splitlines()[0]}"]
         return entry
-    owner = next((r for r in repo.remotes if repo.default.startswith(f"{r}/")), None)
     items = [asdict(item) for item in repo.items]
     for item in items:
         git_dir = _git_dir(root, registrations, item["worktree"])
         item["flow"] = _flow(git_dir, item, repo.warnings)
     entry.update(
         remote=repo.urls[repo.remotes[0]] if repo.remotes else None,
-        default=repo.default.removeprefix(f"{owner}/") if owner else repo.default,
+        default=next(iter(sorted(default_names)), repo.default),
         forge=sources[0],
         warnings=repo.warnings,
         items=items,
