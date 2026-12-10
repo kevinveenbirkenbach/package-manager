@@ -10,6 +10,16 @@ from tests.unit.pkgmgr.cli.commands.test_workspace import WorkspaceFixture
 
 
 class TestWorkspaceLock(WorkspaceFixture):
+    def add_in_a_thread(self) -> tuple[int, str, str]:
+        results: list[tuple[int, str, str]] = []
+        worker = threading.Thread(
+            target=lambda: results.append(self.add()), daemon=True
+        )
+        worker.start()
+        worker.join(10)
+        self.assertFalse(worker.is_alive())
+        return results[0]
+
     def test_an_add_waits_for_the_lock_and_keeps_the_entry_added_meanwhile(
         self,
     ) -> None:
@@ -39,14 +49,8 @@ class TestWorkspaceLock(WorkspaceFixture):
         self,
     ) -> None:
         self.settings = self.workspace
-        results: list[tuple[int, str, str]] = []
-        worker = threading.Thread(
-            target=lambda: results.append(self.add()), daemon=True
-        )
-        worker.start()
-        worker.join(10)
-        self.assertFalse(worker.is_alive())
-        self.assertEqual(results[0][0], 0, results[0][2])
+        code, _, err = self.add_in_a_thread()
+        self.assertEqual(code, 0, err)
         data = json.loads(self.workspace.read_text(encoding="utf-8"))
         self.assertIn({"path": "../Repositories/new"}, data["folders"])
         self.assertEqual(data["permissions"]["additionalDirectories"], [str(self.new)])
@@ -71,15 +75,9 @@ class TestWorkspaceLock(WorkspaceFixture):
         fifo = self.home / "fifo.code-workspace"
         os.mkfifo(fifo)
         self.workspace = fifo
-        results: list[tuple[int, str, str]] = []
-        worker = threading.Thread(
-            target=lambda: results.append(self.add()), daemon=True
-        )
-        worker.start()
-        worker.join(10)
-        self.assertFalse(worker.is_alive())
-        self.assertEqual(results[0][0], 2)
-        self.assertIn("no regular file", results[0][2])
+        code, _, err = self.add_in_a_thread()
+        self.assertEqual(code, 2)
+        self.assertIn("no regular file", err)
 
     def test_an_add_refuses_a_lock_file_that_is_a_fifo_without_waiting(self) -> None:
         os.mkfifo(self.workspace.resolve().parent / ".main.code-workspace.lock")
