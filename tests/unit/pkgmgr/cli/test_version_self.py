@@ -65,7 +65,7 @@ class TestVersionFlag(unittest.TestCase):
     def test_version_flag_json_lists_the_release_features(self):
         report = json.loads(_pkgmgr("--version", "--json", config=NO_REPOSITORIES))
         self.assertEqual(report["version"], own_version(pkgmgr.__file__))
-        self.assertTrue({"release-cwd", "expect-tree"} <= set(report["features"]))
+        self.assertLessEqual({"release-cwd", "expect-tree"}, set(report["features"]))
 
     def test_json_before_the_command_without_version_is_a_usage_error(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exit_:
