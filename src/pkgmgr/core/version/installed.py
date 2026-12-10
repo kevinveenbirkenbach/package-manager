@@ -8,6 +8,12 @@ import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+STORE_VERSION = re.compile(
+    r"[0-9][A-Za-z0-9+._]*(?:(?:-[A-Za-z+._]+)*-[A-Za-z+._]*[0-9][A-Za-z0-9+._]*)*"
+)
+OUTPUT_SUFFIX = re.compile(r"-[A-Za-z]+$")
+
 
 @dataclass(frozen=True)
 class InstalledVersion:
@@ -103,7 +109,7 @@ def _extract_version_from_store_path(path: str) -> str | None:
     if "-" not in base:
         return None
     tail = base.split("-")[-1]
-    if re.match(r"\d+(\.\d+){0,3}([a-z0-9+._-]*)?$", tail, re.IGNORECASE):
+    if re.fullmatch(r"\d+(\.\d+){0,3}([a-z0-9+._-]*)?", tail, re.IGNORECASE):
         return tail
     return None
 
@@ -125,43 +131,73 @@ def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | No
 
     norm_candidates = {_normalize(c) for c in candidates}
 
-    # Preferred: JSON output
     rc, out, _ = _run_nix(["nix", "profile", "list", "--json"])
     if rc == 0 and out.strip():
         with contextlib.suppress(json.JSONDecodeError, AttributeError):
-            data = json.loads(out)
-            elements = data.get("elements") or data.get("items") or {}
-            if isinstance(elements, dict):
-                for elem in elements.values():
-                    if not isinstance(elem, dict):
-                        continue
-                    name = (elem.get("name") or elem.get("pname") or "").strip()
-                    version = (elem.get("version") or "").strip()
-                    norm_name = _normalize(name)
+            found = _from_profile_json(out, norm_candidates)
+            if found:
+                return found
 
-                    if norm_name in norm_candidates:
-                        if version:
-                            return InstalledVersion(name=name, version=version)
-                        for sp in elem.get("storePaths", []) or []:
-                            guess = _extract_version_from_store_path(sp)
-                            if guess:
-                                return InstalledVersion(name=name, version=guess)
-
-    # Fallback: text mode
     rc, out, _ = _run_nix(["nix", "profile", "list"])
     if rc != 0:
         return None
+    for line in ANSI_ESCAPE.sub("", out).splitlines():
+        found = _from_profile_line(line, norm_candidates)
+        if found:
+            return found
+    return None
 
-    for line in out.splitlines():
-        norm_line = _normalize(line)
-        for c in norm_candidates:
-            if c in norm_line:
-                m = re.search(r"\b\d+(\.\d+){0,3}[a-z0-9+._-]*\b", line, re.IGNORECASE)
-                if m:
-                    return InstalledVersion(name=c, version=m.group(0))
-                if "/nix/store/" in line:
-                    guess = _extract_version_from_store_path(line.split()[-1])
-                    if guess:
-                        return InstalledVersion(name=c, version=guess)
 
+def _version_after(path: str, name: str) -> str | None:
+    rest = path.rstrip("/").rsplit("/", 1)[-1].partition("-")[2]
+    for index, char in enumerate(rest):
+        if char != "-" or _normalize(rest[:index]) != _normalize(name):
+            continue
+        version = rest[index + 1 :]
+        for guess in (version, OUTPUT_SUFFIX.sub("", version)):
+            if STORE_VERSION.fullmatch(guess):
+                return guess
+    return None
+
+
+def _element_version(name: str, elem: dict) -> InstalledVersion | None:
+    version = (elem.get("version") or "").strip()
+    if version:
+        return InstalledVersion(name=name, version=version)
+    for store_path in elem.get("storePaths", []) or []:
+        guess = _version_after(store_path, name) or _extract_version_from_store_path(
+            store_path
+        )
+        if guess:
+            return InstalledVersion(name=name, version=guess)
+    return None
+
+
+def _element_name(key: str, elem: dict) -> str:
+    return (elem.get("name") or elem.get("pname") or key).strip()
+
+
+def _from_profile_json(out: str, wanted: set[str]) -> InstalledVersion | None:
+    data = json.loads(out)
+    elements = data.get("elements") or data.get("items") or {}
+    if not isinstance(elements, dict):
+        return None
+    for key, elem in elements.items():
+        if not isinstance(elem, dict):
+            continue
+        name = _element_name(key, elem)
+        found = _element_version(name, elem) if _normalize(name) in wanted else None
+        if found:
+            return found
+    return None
+
+
+def _from_profile_line(line: str, wanted: set[str]) -> InstalledVersion | None:
+    for token in line.split():
+        if not token.startswith("/nix/store/"):
+            continue
+        for name in sorted(wanted):
+            version = _version_after(token, name)
+            if version:
+                return InstalledVersion(name=name, version=version)
     return None

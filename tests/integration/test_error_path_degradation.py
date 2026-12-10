@@ -633,7 +633,7 @@ class TestCliRepoDirDegradation(unittest.TestCase):
             patch("sys.stdout", buf),
         ):
             mod.handle_version(
-                SimpleNamespace(), self._ctx(), [{"repository": "demo"}]
+                SimpleNamespace(json=False), self._ctx(), [{"repository": "demo"}]
             )
         self.assertIn("Skipped", buf.getvalue())
 
@@ -678,7 +678,7 @@ class TestCliRepoDirDegradation(unittest.TestCase):
                 patch("sys.stdout", buf),
             ):
                 mod.handle_version(
-                    SimpleNamespace(), self._ctx(), [{"directory": tmp}]
+                    SimpleNamespace(json=False), self._ctx(), [{"directory": tmp}]
                 )
             self.assertIn("Could not read git tags", buf.getvalue())
 
