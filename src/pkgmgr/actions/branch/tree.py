@@ -269,7 +269,7 @@ def _scan(
         item["flow"] = _flow(git_dir, item, repo.warnings)
     entry.update(
         remote=repo.urls[repo.remotes[0]] if repo.remotes else None,
-        default=next(iter(sorted(default_names)), repo.default),
+        default=min(sorted(default_names), key=len, default=repo.default),
         forge=sources[0],
         warnings=repo.warnings,
         items=items,

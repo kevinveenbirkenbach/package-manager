@@ -54,6 +54,13 @@ class TestExecuteAfterThePlan(GcFixture, unittest.TestCase):
         self.assertIn("rebase in progress", item.result)
         git(self.repo, "rev-parse", "--verify", "refs/heads/merged")
 
+    def test_an_unreadable_hold_fails_the_item_without_raising(self) -> None:
+        undecodable = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        with patch.object(gc_execute, "_held_branches", side_effect=undecodable):
+            item = self._execute_merged(lambda: None)
+        self.assertTrue(item.result.startswith("failed"), item.result)
+        git(self.repo, "rev-parse", "--verify", "refs/heads/merged")
+
     def test_an_unchanged_branch_is_deleted(self) -> None:
         item = self._execute_merged(lambda: None)
         self.assertTrue(item.result.startswith("done"), item.result)

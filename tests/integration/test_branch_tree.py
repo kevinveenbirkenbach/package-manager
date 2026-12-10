@@ -203,6 +203,10 @@ class TestBranchTree(unittest.TestCase):
 
         self.assertEqual(self._entry()["default"], "main")
 
+    def test_default_takes_the_name_under_the_longest_remote(self) -> None:
+        with patch.object(gc, "_branch_names", return_value={"fork/main", "main"}):
+            self.assertEqual(self._entry()["default"], "main")
+
     def test_yaml_prints_the_same_data(self) -> None:
         self.assertEqual(
             stable(yaml.safe_load(self._tree("yaml"))),

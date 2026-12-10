@@ -248,7 +248,7 @@ def execute(repo: Repo, item: Item) -> None:
         if "local-branch" in item.actions:
             notes.extend(filter(None, [_delete_branch(repo.repo, item)]))
         _delete_remotes(repo, item)
-    except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
+    except (subprocess.CalledProcessError, RuntimeError, OSError, ValueError) as exc:
         item.result = f"failed: {_describe(exc)}"
         return
     item.result = "; ".join(["done", *notes])
