@@ -238,7 +238,6 @@ def load_config(user_config_path: str) -> dict[str, Any]:
     config_dir = user_cfg_path.parent
     if not str(config_dir):
         config_dir = Path(os.path.expanduser("~/.config/pkgmgr"))
-    config_dir.mkdir(parents=True, exist_ok=True)
 
     user_cfg_name = user_cfg_path.name
 

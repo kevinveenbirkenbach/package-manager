@@ -269,6 +269,28 @@ class LoadConfigIntegrationUnitTests(unittest.TestCase):
             self.assertIsInstance(merged["repositories"], list)
 
 
+class ReadOnlyHomeTests(unittest.TestCase):
+    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
+    def test_missing_dir_under_read_only_parent_yields_defaults_and_writes_nothing(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as td:
+            empty_dir = Path(td) / "empty"
+            empty_dir.mkdir()
+            expected = load_config(str(empty_dir / "config.yaml"))
+
+            parent = Path(td) / "home" / ".config"
+            parent.mkdir(parents=True)
+            parent.chmod(0o500)
+            try:
+                merged = load_config(str(parent / "pkgmgr" / "config.yaml"))
+            finally:
+                parent.chmod(0o700)
+
+            self.assertEqual(merged, expected)
+            self.assertEqual(list(parent.iterdir()), [])
+
+
 class PackageDefaultKeysTests(unittest.TestCase):
     def _load(self, files: dict[str, dict]) -> dict:
         with tempfile.TemporaryDirectory() as td:
