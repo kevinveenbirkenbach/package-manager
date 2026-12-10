@@ -16,6 +16,8 @@ import yaml
 
 from pkgmgr.actions.branch import gc, tree
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
+from pkgmgr.actions.branch.sweep import plan as gc_plan
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.parser import create_parser
@@ -107,7 +109,7 @@ class TestBranchTree(unittest.TestCase):
         self.patches = [
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc, "_process_cwds", return_value={}),
+            patch.object(probes, "_process_cwds", return_value={}),
             patch.object(
                 tree,
                 "_forge_access",
@@ -205,7 +207,7 @@ class TestBranchTree(unittest.TestCase):
     def test_tree_and_gc_share_every_state(self) -> None:
         out = io.StringIO()
         with (
-            patch.object(gc, "fetch_forge_facts", return_value=ForgeFacts()),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=ForgeFacts()),
             redirect_stdout(out),
         ):
             gc.cleanup(

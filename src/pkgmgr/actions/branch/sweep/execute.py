@@ -1,0 +1,291 @@
+from __future__ import annotations
+
+import os
+import subprocess
+from graphlib import CycleError, TopologicalSorter
+
+from pkgmgr.actions.worktree.hooks import FINI_HOOK, hook_command, run_hook
+from pkgmgr.core.git.errors import GitBaseError, GitRunError
+from pkgmgr.core.git.queries import UNSAFE_CONFIG, local_config
+from pkgmgr.core.git.run import SCAN_FLAGS
+
+from ..default_ref import _sha
+from ..held import _common_dir
+from ..nofollow import remove_tree
+from . import probes
+from .classify import _build, _snapshot
+from .keeps import _config_keeps, _local_upstreams, _opted_out
+from .model import CLEANUP_IMAGE, NOT_LINKED, Item, Repo
+from .probes import _busy, _describe, _git
+from .worktrees import _linked_meta, _read_worktree, _registrations
+
+
+def _remote_refusal(unsafe: list[str], item: Item) -> str | None:
+    if unsafe and any(a.startswith("remote-branch:") for a in item.actions):
+        return f"repository config sets {', '.join(unsafe)}"
+    return None
+
+
+def _foreign_owned(path: str) -> bool:
+    uid = os.getuid()
+    if os.lstat(path).st_uid != uid:
+        return True
+    for root, dirs, files in os.walk(path):
+        for name in (*dirs, *files):
+            if os.lstat(os.path.join(root, name)).st_uid != uid:
+                return True
+    return False
+
+
+def _remove_worktree(repo_root: str, path: str) -> None:
+    meta = _linked_meta(_registrations(repo_root), path)
+    if meta is None:
+        raise RuntimeError(f"{path}: {NOT_LINKED}")
+
+    if _foreign_owned(path):
+        parent, name = os.path.split(path.rstrip("/"))
+        probes._docker(
+            [
+                "run",
+                "--rm",
+                "-v",
+                f"{parent}:/w",
+                CLEANUP_IMAGE,
+                "rm",
+                "-rf",
+                f"/w/{name}",
+            ]
+        )
+    else:
+        remove_tree(path)
+    if os.path.lexists(path):
+        raise RuntimeError(f"worktree {path} still exists; metadata {meta} kept")
+    remove_tree(meta)
+
+
+def _rebuild(repo: Repo, item: Item) -> Item:
+    trees, snapshot = _snapshot(repo)
+    tree = next(
+        (
+            t
+            for t in trees
+            if (t.branch == item.branch if item.branch else t.path == item.worktree)
+        ),
+        None,
+    )
+    return _build(repo, item.branch, tree, snapshot)
+
+
+def _fingerprint(item: Item) -> tuple:
+    return (
+        item.state,
+        item.skip,
+        item.local_sha,
+        item.remotes,
+        item.worktree,
+        item.compose_projects,
+        item.actions,
+    )
+
+
+def _run_fini_hook(repo: Repo, path: str) -> None:
+    run_hook(
+        FINI_HOOK,
+        hook_command(FINI_HOOK, repo.hooks[FINI_HOOK], path, None),
+        path,
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def _changed_by_hook(repo: Repo, item: Item) -> str | None:
+    path = item.worktree
+    dirty, unread, _ = _read_worktree(Item(branch=None, worktree=path), True)
+    if unread or dirty:
+        return unread or f"dirty: {dirty} paths"
+    if _sha(path, "HEAD") != item.head:
+        return "HEAD moved"
+    if item.branch and _sha(repo.repo, f"refs/heads/{item.branch}") != item.local_sha:
+        return f"branch {item.branch} moved"
+    return _busy(probes._process_cwds(), path) if repo.host_ns else None
+
+
+def _drop_branch_config(repo_root: str, branch: str) -> str | None:
+    """
+    Remove a deleted branch's `branch.<name>` section, as `branch -D` does,
+    from the config file in the repository's own git common dir.
+
+    Args:
+        repo_root: main worktree root of the repository.
+        branch: the deleted branch; a missing section is no error.
+
+    Returns:
+        None, or a note why the section was kept, e.g. a locked config.
+    """
+    config = os.path.join(_common_dir(repo_root), "config")
+    try:
+        _git(
+            ["config", "--file", config, "--remove-section", f"branch.{branch}"],
+            repo_root,
+        )
+    except GitRunError as exc:
+        stderr = (exc.stderr or "").strip()
+        if "no such section" in stderr.lower():
+            return None
+        return f"config branch.{branch} kept: {(stderr or str(exc)).splitlines()[0]}"
+    return None
+
+
+def execute(repo: Repo, item: Item) -> None:
+    fresh = _rebuild(repo, item)
+    if _fingerprint(fresh) != _fingerprint(item):
+        item.result = f"skipped: changed since plan ({fresh.skip or fresh.reason})"
+        return
+    refusal = _remote_refusal(local_config(repo.repo, UNSAFE_CONFIG), item)
+    if refusal:
+        item.result = f"skipped: {refusal}"
+        return
+
+    notes: list[str] = []
+    removes_tree = "worktree" in item.actions
+    if removes_tree and _linked_meta(_registrations(repo.repo), item.worktree) is None:
+        item.result = f"skipped: {NOT_LINKED}"
+        return
+    try:
+        if f"hook:{FINI_HOOK}" in item.actions:
+            _run_fini_hook(repo, item.worktree)
+            changed = _changed_by_hook(repo, item)
+            if changed:
+                item.result = f"skipped: changed during {FINI_HOOK} ({changed})"
+                return
+        for project in item.compose_projects if removes_tree else []:
+            probes._docker(["compose", "-p", project, "down", "-v", "--remove-orphans"])
+        for image in item.images if removes_tree else []:
+            try:
+                probes._docker(["image", "rm", image])
+            except subprocess.CalledProcessError:
+                notes.append(f"image kept: {image}")
+        if removes_tree:
+            _remove_worktree(repo.repo, item.worktree)
+        if "local-branch" in item.actions:
+            _git(["branch", "-D", "--", item.branch], repo.repo)
+        for remote, sha in item.remotes.items():
+            if f"remote-branch:{remote}" not in item.actions:
+                continue
+            probes.run(
+                [
+                    *SCAN_FLAGS,
+                    "push",
+                    f"--force-with-lease=refs/heads/{item.branch}:{sha}",
+                    "--",
+                    remote,
+                    f":refs/heads/{item.branch}",
+                ],
+                cwd=repo.repo,
+            )
+    except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
+        item.result = f"failed: {_describe(exc)}"
+        return
+    item.result = "; ".join(["done", *notes])
+
+
+def _gone(repo: Repo) -> str:
+    """
+    Check that a repository planned with scope `local` is still the one
+    planned and that its targets still resolve.
+
+    Args:
+        repo: the planned repository.
+
+    Returns:
+        Why its remaining items must be skipped, else "".
+    """
+    try:
+        if os.path.realpath(_common_dir(repo.repo)) != repo.common:
+            return f"repository {repo.repo} is no longer the planned one"
+        gone = [
+            ref
+            for ref in (repo.default, *repo.lines)
+            if _sha(repo.repo, f"{ref}^{{commit}}") is None
+        ]
+    except (GitBaseError, OSError, ValueError) as exc:
+        return f"repository {repo.repo} unreadable: {_describe(exc)}"
+    return f"target {', '.join(gone)} is gone" if gone else ""
+
+
+def _delete_order(repo: Repo, items: list[Item]) -> list[Item]:
+    """
+    Args:
+        repo: a repository planned with scope `local`.
+        items: its eligible chosen items, in plan order.
+
+    Returns:
+        The items with each branch before its local upstream, as the plan
+        read them; plan order on an upstream cycle, whose members the
+        re-check of _delete_local then keeps.
+    """
+    by_name = {item.branch: item for item in items}
+    graph: dict[str, set[str]] = {name: set() for name in by_name}
+    for child, parent in sorted(repo.upstreams):
+        if child != parent and child in by_name and parent in by_name:
+            graph[parent].add(child)
+    try:
+        return [by_name[name] for name in TopologicalSorter(graph).static_order()]
+    except CycleError:
+        return items
+
+
+def _delete_local(repo: Repo, item: Item) -> None:
+    """
+    Args:
+        repo: a repository planned with scope `local`.
+        item: an eligible item, deleted after every planned branch whose
+            local upstream it is; it ends done, or skipped when its holds,
+            then its `deleteMerged` and the upstreams of every branch still
+            present, re-read right before the delete, keep it.
+
+    Raises:
+        GitBaseError: when git cannot re-read the repository or the sha moved.
+        OSError: when a state file cannot be read.
+        ValueError: when a state file is not UTF-8.
+    """
+    fresh = _rebuild(repo, item)
+    if _fingerprint(fresh) != _fingerprint(item):
+        item.result = f"skipped: changed since plan ({fresh.skip or fresh.reason})"
+        return
+    kept = _config_keeps(
+        _opted_out(repo.repo), _local_upstreams(repo.repo), {item.branch}
+    ).get(item.branch)
+    if kept:
+        item.result = f"skipped: changed since plan ({kept})"
+        return
+    _git(
+        ["update-ref", "--no-deref", "-d", f"refs/heads/{item.branch}", item.local_sha],
+        repo.repo,
+    )
+    note = _drop_branch_config(repo.repo, item.branch)
+    item.result = "; ".join(["done", *([note] if note else [])])
+
+
+def _apply(repo: Repo, item: Item) -> None:
+    """
+    Execute one planned item; under scope `local` without raising.
+
+    Args:
+        repo: the planned repository.
+        item: an eligible item; under scope `local` it ends with a done,
+            failed or skipped result, skipped as _gone tells.
+    """
+    if repo.scope != "local":
+        execute(repo, item)
+        return
+    gone = _gone(repo)
+    if gone:
+        item.result = f"skipped: {gone}"
+        return
+    try:
+        _delete_local(repo, item)
+    except (RuntimeError, OSError, ValueError) as exc:
+        item.result = f"failed: {_describe(exc)}"

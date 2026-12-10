@@ -9,6 +9,8 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc
+from pkgmgr.actions.branch.sweep import classify, probes
+from pkgmgr.actions.branch.sweep import execute as gc_execute
 from pkgmgr.core.git import run
 from tests.support.git_sandbox import AUTHOR, isolated_root
 
@@ -72,16 +74,16 @@ class TestHeldBranchesReadOnce(unittest.TestCase):
         out = io.StringIO()
         with ExitStack() as stack:
             held = stack.enter_context(
-                patch.object(gc, "_held_branches", wraps=gc._held_branches)
+                patch.object(classify, "_held_branches", wraps=classify._held_branches)
             )
             if not cached:
                 stack.enter_context(
-                    patch.object(gc, "cache", side_effect=lambda func: func)
+                    patch.object(classify, "cache", side_effect=lambda func: func)
                 )
             stack.enter_context(
                 patch.object(gc, "host_pid_namespace", return_value=True)
             )
-            stack.enter_context(patch.object(gc, "_process_cwds", return_value={}))
+            stack.enter_context(patch.object(probes, "_process_cwds", return_value={}))
             stack.enter_context(redirect_stdout(out))
             stack.enter_context(redirect_stderr(io.StringIO()))
             code = gc.cleanup(
@@ -121,7 +123,7 @@ class TestHeldBranchesReadOnce(unittest.TestCase):
 
     def test_branch_held_after_the_plan_is_not_deleted(self) -> None:
         rebuilt: list[str] = []
-        rebuild = gc._rebuild
+        rebuild = gc_execute._rebuild
 
         def pin_before_first_recheck(*args: object) -> object:
             if not rebuilt:
@@ -130,7 +132,7 @@ class TestHeldBranchesReadOnce(unittest.TestCase):
                 )
             return rebuild(*args)
 
-        with patch.object(gc, "_rebuild", side_effect=pin_before_first_recheck):
+        with patch.object(gc_execute, "_rebuild", side_effect=pin_before_first_recheck):
             plan, reads = self._run(cached=True, apply=True)
 
         items = self._items(plan)

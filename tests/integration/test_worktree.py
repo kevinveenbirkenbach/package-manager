@@ -15,6 +15,8 @@ from unittest.mock import patch
 import yaml
 
 from pkgmgr.actions.branch import gc
+from pkgmgr.actions.branch.sweep import plan as gc_plan
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.actions.worktree import hooks, orphans, up
 from pkgmgr.cli.commands.worktree import handle_gc, handle_worktree
 from pkgmgr.cli.context import CLIContext
@@ -41,7 +43,7 @@ class WorktreeFixture(GcFixture):
         return path
 
     def _execute(self, plan: gc.Repo, item: gc.Item) -> None:
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
     def _pinned(self, hook: str, argv: list[str]) -> dict:
@@ -160,8 +162,8 @@ class TestCleanupScopes(WorktreeFixture, unittest.TestCase):
         with (
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc, "fetch_forge_facts", return_value=self.forge),
-            patch.object(gc, "_process_cwds", return_value={}),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
+            patch.object(probes, "_process_cwds", return_value={}),
             redirect_stdout(out),
             redirect_stderr(io.StringIO()),
         ):
@@ -539,8 +541,8 @@ class TestWorktreeOrphans(WorktreeFixture, unittest.TestCase):
         with (
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc, "fetch_forge_facts", return_value=self.forge),
-            patch.object(gc, "_process_cwds", return_value=cwds),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
+            patch.object(probes, "_process_cwds", return_value=cwds),
             redirect_stdout(out),
         ):
             code = orphans.worktree_orphans(
@@ -628,9 +630,9 @@ class TestLoadedConfigCli(WorktreeFixture, unittest.TestCase):
         with (
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc, "fetch_forge_facts", return_value=self.forge),
-            patch.object(gc, "_process_cwds", return_value={}),
-            patch.object(gc, "_docker", return_value=""),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
+            patch.object(probes, "_process_cwds", return_value={}),
+            patch.object(probes, "_docker", return_value=""),
             patch("pkgmgr.cli.commands.branch.refresh_tree"),
             patch("pkgmgr.cli.commands.worktree.refresh_tree"),
             redirect_stdout(out),
