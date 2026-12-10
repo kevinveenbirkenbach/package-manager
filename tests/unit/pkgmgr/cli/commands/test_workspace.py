@@ -299,10 +299,31 @@ class TestWorkspaceCommand(unittest.TestCase):
         self,
     ) -> None:
         self.settings = self.workspace
-        worker = threading.Thread(target=self.add, daemon=True)
+        results: list[tuple[int, str, str]] = []
+        worker = threading.Thread(
+            target=lambda: results.append(self.add()), daemon=True
+        )
         worker.start()
         worker.join(10)
         self.assertFalse(worker.is_alive())
+        self.assertEqual(results[0][0], 0, results[0][2])
+        data = json.loads(self.workspace.read_text(encoding="utf-8"))
+        self.assertIn({"path": "../Repositories/new"}, data["folders"])
+        self.assertEqual(data["permissions"]["additionalDirectories"], [str(self.new)])
+
+    def test_an_add_refuses_a_lock_file_that_is_a_symlink_and_leaves_its_target(
+        self,
+    ) -> None:
+        victim = self.home / "victim"
+        victim.write_text("keep", encoding="utf-8")
+        (self.workspace.resolve().parent / ".main.code-workspace.lock").symlink_to(
+            victim
+        )
+        before = self.snapshot()
+        with self.assertRaises(OSError):
+            self.add()
+        self.assertEqual(victim.read_text(encoding="utf-8"), "keep")
+        self.assertEqual(self.snapshot(), before)
 
     def test_a_wrongly_typed_value_is_a_usage_error_before_any_write(self) -> None:
         cases = {

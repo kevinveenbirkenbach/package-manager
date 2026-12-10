@@ -188,29 +188,26 @@ def locate(target: Path, root: Path) -> list[Path]:
     return hits
 
 
-def _with_folder(target: Path, workspace: Path) -> dict:
-    data = _load(workspace, editing=True)
-    _array(data, "folders", workspace, "folders").append(
-        {"path": os.path.relpath(target, workspace.parent)}
-    )
-    return data
-
-
-def _with_directory(target: Path, settings: Path) -> dict:
-    data = _load(settings, editing=True)
-    _additional_directories(data, settings).append(str(target))
-    return data
-
-
 def _changes(
     target: Path, workspace: Path, settings: Path | None, before: dict
 ) -> list[tuple[Path, dict, int]]:
-    changes: list[tuple[Path, dict, int]] = []
+    changes: dict[Path, tuple[Path, dict, int]] = {}
+
+    def document(path: Path, indent: int) -> dict:
+        key = path.resolve()
+        if key not in changes:
+            changes[key] = (path, _load(path, editing=True), indent)
+        return changes[key][1]
+
     if not before["workspace"]:
-        changes.append((workspace, _with_folder(target, workspace), WORKSPACE_INDENT))
+        _array(
+            document(workspace, WORKSPACE_INDENT), "folders", workspace, "folders"
+        ).append({"path": os.path.relpath(target, workspace.parent)})
     if settings is not None and not before["settings"]:
-        changes.append((settings, _with_directory(target, settings), SETTINGS_INDENT))
-    return changes
+        _additional_directories(document(settings, SETTINGS_INDENT), settings).append(
+            str(target)
+        )
+    return list(changes.values())
 
 
 def _report(
