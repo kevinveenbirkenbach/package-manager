@@ -235,12 +235,12 @@ def _delete_remotes(repo: Repo, item: Item) -> None:
 
 
 def execute(repo: Repo, item: Item) -> None:
-    blocked = _preflight(repo, item)
-    if blocked:
-        item.result = blocked
-        return
     notes: list[str] = []
     try:
+        blocked = _preflight(repo, item)
+        if blocked:
+            item.result = blocked
+            return
         skipped = _teardown(repo, item, notes) if "worktree" in item.actions else None
         if skipped:
             item.result = skipped

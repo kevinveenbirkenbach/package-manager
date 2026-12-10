@@ -207,6 +207,12 @@ class TestBranchTree(unittest.TestCase):
         with patch.object(gc, "_branch_names", return_value={"fork/main", "main"}):
             self.assertEqual(self._entry()["default"], "main")
 
+    def test_an_undecodable_scan_warns_instead_of_raising(self) -> None:
+        undecodable = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        with patch.object(gc, "plan_repo", side_effect=undecodable):
+            warnings = self._entry()["warnings"]
+        self.assertTrue(warnings[0].startswith("scan failed:"), warnings)
+
     def test_yaml_prints_the_same_data(self) -> None:
         self.assertEqual(
             stable(yaml.safe_load(self._tree("yaml"))),

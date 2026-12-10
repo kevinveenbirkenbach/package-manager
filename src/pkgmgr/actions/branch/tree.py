@@ -260,7 +260,7 @@ def _scan(
             if repo.default
             else set()
         )
-    except GitBaseError as exc:
+    except (GitBaseError, ValueError) as exc:
         entry["warnings"] = [f"scan failed: {str(exc).strip().splitlines()[0]}"]
         return entry
     items = [asdict(item) for item in repo.items]
