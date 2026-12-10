@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.7.0] - 2026-12-10
+
+Added:
+
+- Version: *pkgmgr version --json* prints its own version and features
+
+Changed:
+
+- Image: the container runs as the non-root *nix* user, no longer as root
+- Nix init: on Arch, the *nixbld* users of the nix package are reused
+
+Fixed:
+
+- Version: outside a repository it reports the running pkgmgr version
+- Version: Nix versions match the exact package name, from store paths only
+- Version: hyphenated and *0-unstable-DATE* Nix versions are kept whole
+- Version: a package installed only as named outputs reports its version
+- CLI: *did not match any repository* goes to stderr, keeping JSON clean
+- Image: a platform publish re-pushes an image whose default user changed
+- Image: a platform publish checks its own arch tag, not only the index
+- Image: a failing Nix store ownership probe aborts the build
+- Tests: the e2e run fails on a stale root image instead of passing
+
+Upgrade notes:
+
+- A container that must run as root needs *--user root*
+
 ## [2.6.2] - 2026-12-08
 
 Fixed:
