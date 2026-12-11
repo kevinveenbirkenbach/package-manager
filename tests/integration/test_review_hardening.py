@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.review import ReviewError, write_review
+from pkgmgr.actions.review import checks as checks_module
 from pkgmgr.actions.review import collect as collect_module
 from tests.integration.test_review import GIT_ENV, git, write
 
@@ -212,6 +213,28 @@ class TestReviewHardening(ReviewRepoCase):
         html = self._render(None, [])
 
         self.assertIn("(index has unmerged entries)", html)
+
+    def test_unstaged_binary_by_info_attributes_is_warned(self) -> None:
+        write(self._path(".git", "info", "attributes"), b"lib.py -diff\n")
+        write(self._path("lib.py"), b"print('edited')\n")
+
+        html = self._render(None, [])
+
+        self.assertIn("lib.py is shown as binary", html)
+
+    def test_failed_info_attributes_lookup_skips_unstaged(self) -> None:
+        lookup = checks_module.git_text
+
+        def failing(args: list[str], cwd: str, env: dict | None = None) -> str:
+            if "--git-path" in args:
+                raise ReviewError("git rev-parse timed out")
+            return lookup(args, cwd, env)
+
+        with patch.object(checks_module, "git_text", failing):
+            html = self._render(None, [])
+
+        self.assertIn('id="unstaged" data-files="0"', html)
+        self.assertIn("info/attributes names a filter or cannot be read", html)
 
     def test_signature_program_never_runs(self) -> None:
         header, message = git(self.repo, "cat-file", "commit", "HEAD").split("\n\n", 1)

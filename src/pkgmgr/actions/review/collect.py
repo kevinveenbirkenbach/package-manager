@@ -7,7 +7,7 @@ from pkgmgr.core.git.run import END_OF_OPTIONS
 from .checks import attribute_binary, hidden_entries, unsafe_configs
 from .diff import parse_patch
 from .files import read_note, untracked_views
-from .model import Commit, Review, ReviewError, Section
+from .model import Commit, FileView, Review, ReviewError, Section
 from .repo import base_ref, git_optional, git_text, top_level
 from .views import file_views
 
@@ -79,6 +79,19 @@ def _index_tree(top: str) -> str:
         return git_text(["write-tree"], top, env=_without_attributes(top)).strip()
     except ReviewError:
         return "(index has unmerged entries)"
+
+
+def _warnings(
+    top: str, skipped: str | None, tracked: list[FileView], unstaged: list[FileView]
+) -> tuple[str, ...]:
+    return tuple(
+        dict.fromkeys(
+            ([skipped] if skipped else [])
+            + hidden_entries(top)
+            + attribute_binary(tracked, top)
+            + attribute_binary(unstaged, top, _without_attributes(top))
+        )
+    )
 
 
 def collect_review(
@@ -158,11 +171,7 @@ def collect_review(
         base_short=None
         if base_sha is None
         else git_text(["rev-parse", "--short", END_OF_OPTIONS, base_sha], top).strip(),
-        warnings=tuple(
-            ([skipped] if skipped else [])
-            + hidden_entries(top)
-            + attribute_binary(tracked, top)
-        ),
+        warnings=_warnings(top, skipped, tracked, list(unstaged.files)),
         notes=note_items,
         sections=(staged, unstaged, untracked),
         commits=commits,

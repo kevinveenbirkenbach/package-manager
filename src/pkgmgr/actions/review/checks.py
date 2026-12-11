@@ -54,11 +54,13 @@ def _binary_drivers(top: str) -> set[str]:
     return {driver for driver, value in last.items() if value == "true"}
 
 
-def attribute_binary(files: list[FileView], top: str) -> list[str]:
+def attribute_binary(
+    files: list[FileView], top: str, env: dict[str, str] | None = None
+) -> list[str]:
     paths = list(dict.fromkeys(view.diff.path for view in files if view.diff.binary))
     if not paths:
         return []
-    fields = git_text(["check-attr", "-z", "diff", "--", *paths], top).split("\0")
+    fields = git_text(["check-attr", "-z", "diff", "--", *paths], top, env).split("\0")
     reasons = {
         **{driver: DRIVER.format(driver) for driver in _binary_drivers(top)},
         "unset": UNSET,
@@ -129,13 +131,13 @@ def _assigns_filter(line: str) -> bool:
 
 
 def _info_names_filter(path: str) -> bool:
-    attributes = git_text(list(INFO_ATTRIBUTES), path).strip()
     try:
+        attributes = git_text(list(INFO_ATTRIBUTES), path).strip()
         with open(attributes, encoding="utf-8", errors="replace") as handle:
             return any(_assigns_filter(line) for line in handle)
     except FileNotFoundError:
         return False
-    except OSError:
+    except (OSError, ReviewError):
         return True
 
 
