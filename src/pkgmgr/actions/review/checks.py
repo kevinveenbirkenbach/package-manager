@@ -17,7 +17,12 @@ ATTRIBUTE_BINARY = (
 UNSET = "a gitattributes entry unsets its diff attribute"
 DRIVER = "its gitattributes diff driver {0} sets diff.{0}.binary"
 RUNS = "a command git would run on this host"
-INFO_ATTRIBUTES = ("rev-parse", "--path-format=absolute", "--git-path", "info/attributes")
+INFO_ATTRIBUTES = (
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-path",
+    "info/attributes",
+)
 
 
 def hidden_entries(top: str) -> list[str]:
@@ -107,26 +112,38 @@ def _submodule_configs(top: str, prefix: str) -> list[str]:
             )
         if named:
             reasons.append(
-                f"the info/attributes of submodule {relative} names a filter, {RUNS}"
+                f"the info/attributes of submodule {relative} names a filter "
+                f"or cannot be read, {RUNS}"
             )
         reasons.extend(nested)
     return reasons
+
+
+def _assigns_filter(line: str) -> bool:
+    fields = line.split()
+    return (
+        bool(fields)
+        and not fields[0].startswith("#")
+        and any(field.partition("=")[0] == "filter" for field in fields[1:])
+    )
 
 
 def _info_names_filter(path: str) -> bool:
     attributes = git_text(list(INFO_ATTRIBUTES), path).strip()
     try:
         with open(attributes, encoding="utf-8", errors="replace") as handle:
-            return any(
-                "filter" in line for line in handle if not line.lstrip().startswith("#")
-            )
+            return any(_assigns_filter(line) for line in handle)
     except FileNotFoundError:
         return False
+    except OSError:
+        return True
 
 
 def unsafe_configs(top: str) -> list[str]:
     keys = local_config(top, FILTER_CONFIG)
     own = [f"the repository config defines {', '.join(keys)}, {RUNS}"] if keys else []
     if _info_names_filter(top):
-        own.append(f"the repository's info/attributes names a filter, {RUNS}")
+        own.append(
+            f"the repository's info/attributes names a filter or cannot be read, {RUNS}"
+        )
     return own + _submodule_configs(os.path.realpath(top), "")

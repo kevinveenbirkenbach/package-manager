@@ -7,7 +7,7 @@ from pkgmgr.core.git.run import END_OF_OPTIONS
 from .checks import attribute_binary, hidden_entries, unsafe_configs
 from .diff import parse_patch
 from .files import read_note, untracked_views
-from .model import Commit, Review, Section
+from .model import Commit, Review, ReviewError, Section
 from .repo import base_ref, git_optional, git_text, top_level
 from .views import file_views
 
@@ -59,18 +59,26 @@ def _commit(sha: str, anchor: str, top: str, limit: int) -> Commit:
     )
 
 
-def _unstaged_patch(top: str) -> str:
+def _without_attributes(top: str) -> dict[str, str]:
     empty_tree = git_text(["hash-object", "-t", "tree", os.devnull], top).strip()
-    return git_text(
-        ["diff", *DIFF_FLAGS],
-        top,
-        env={
-            "GIT_ATTR_SOURCE": empty_tree,
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": "core.attributesFile",
-            "GIT_CONFIG_VALUE_0": os.devnull,
-        },
-    )
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    return {
+        "GIT_ATTR_SOURCE": empty_tree,
+        "GIT_CONFIG_COUNT": str(count + 1),
+        f"GIT_CONFIG_KEY_{count}": "core.attributesFile",
+        f"GIT_CONFIG_VALUE_{count}": os.devnull,
+    }
+
+
+def _unstaged_patch(top: str) -> str:
+    return git_text(["diff", *DIFF_FLAGS], top, env=_without_attributes(top))
+
+
+def _index_tree(top: str) -> str:
+    try:
+        return git_text(["write-tree"], top, env=_without_attributes(top)).strip()
+    except ReviewError:
+        return "(index has unmerged entries)"
 
 
 def collect_review(
@@ -145,9 +153,7 @@ def collect_review(
             ["rev-parse", "--verify", "--quiet", "--short", END_OF_OPTIONS, "HEAD"],
             top,
         ),
-        index_tree="(not computed, see the warnings)"
-        if skipped
-        else git_optional(["write-tree"], top) or "(index has unmerged entries)",
+        index_tree="(not computed, see the warnings)" if skipped else _index_tree(top),
         base=base_name,
         base_short=None
         if base_sha is None

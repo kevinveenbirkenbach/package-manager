@@ -169,6 +169,50 @@ class TestReviewHardening(ReviewRepoCase):
         self.assertIn("the repository&#39;s info/attributes names a filter", html)
         self.assertIn("the info/attributes of submodule sub names a filter", html)
 
+    def test_info_attributes_without_a_filter_keeps_unstaged(self) -> None:
+        write(self._path(".git", "info", "attributes"), b"filter.py diff\n")
+
+        html = self._render(None, [])
+
+        self.assertIn('id="unstaged" data-files="1"', html)
+
+    def test_unreadable_info_attributes_skips_unstaged(self) -> None:
+        os.makedirs(self._path(".git", "info", "attributes"))
+
+        html = self._render(None, [])
+
+        self.assertIn('id="unstaged" data-files="0"', html)
+        self.assertIn("info/attributes names a filter or cannot be read", html)
+
+    def test_unstaged_keeps_the_callers_config(self) -> None:
+        write(self._path("app.py"), b"print('staged')\r\n")
+        caller = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.autocrlf",
+            "GIT_CONFIG_VALUE_0": "true",
+        }
+
+        with patch.dict(os.environ, caller):
+            html = self._render(None, [])
+
+        self.assertIn('id="unstaged" data-files="0"', html)
+
+    def test_unmerged_index_has_no_tree(self) -> None:
+        blob = self._object("blob", "conflict\n")
+        subprocess.run(
+            ["git", "update-index", "--index-info"],
+            cwd=self.repo,
+            env=GIT_ENV,
+            input="".join(f"100644 {blob} {stage}\tc.txt\n" for stage in (1, 2, 3)),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        html = self._render(None, [])
+
+        self.assertIn("(index has unmerged entries)", html)
+
     def test_signature_program_never_runs(self) -> None:
         header, message = git(self.repo, "cat-file", "commit", "HEAD").split("\n\n", 1)
         signed = self._object("commit", f"{header}\n{SIGNATURE}\n\n{message}\n")
