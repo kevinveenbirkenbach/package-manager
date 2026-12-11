@@ -227,7 +227,7 @@ class TestDiskReport(unittest.TestCase):
 
     def test_preserved_ignores_a_mode_change_git_ignores(self) -> None:
         git(self.repo, "config", "core.fileMode", "false")
-        os.chmod(os.path.join(self.clean, "a.txt"), 0o755)
+        os.chmod(os.path.join(self.clean, "a.txt"), 0o700)
 
         verdicts = {p["path"]: p for p in self._report()["preserved"]}
 
