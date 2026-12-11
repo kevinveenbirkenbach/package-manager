@@ -14,6 +14,24 @@ class TestResolveRepositoryPath(unittest.TestCase):
 
         self.assertEqual(resolve_repository_path(repo, ctx), "/explicit/repo")
 
+    def test_path_like_keys_other_than_directory_are_ignored(self) -> None:
+        from pkgmgr.cli.tools.paths import resolve_repository_path
+
+        ctx = SimpleNamespace(repositories_base_dir="/base", repositories_dir=None)
+        repo = {
+            "provider": "github.com",
+            "account": "acme",
+            "repository": "demo",
+            "path": "/custom",
+            "workspace": "/ws",
+            "workspace_dir": "/wsd",
+        }
+
+        with patch(
+            "pkgmgr.cli.tools.paths.get_repo_dir", return_value="/computed/repo"
+        ):
+            self.assertEqual(resolve_repository_path(repo, ctx), "/computed/repo")
+
     def test_fallback_uses_get_repo_dir_with_repositories_base_dir(self) -> None:
         from pkgmgr.cli.tools.paths import resolve_repository_path
 
