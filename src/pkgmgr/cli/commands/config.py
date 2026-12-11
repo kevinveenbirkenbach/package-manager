@@ -83,7 +83,9 @@ def _update_default_configs(user_config_path: str) -> None:
 
 def _edit_user_config(user_config_path: str) -> None:
     edit_path = os.path.expanduser(user_config_path)
-    os.makedirs(os.path.dirname(edit_path), exist_ok=True)
+    edit_dir = os.path.dirname(edit_path)
+    if edit_dir:
+        os.makedirs(edit_dir, exist_ok=True)
     returncode = subprocess.call(["nano", edit_path])
     if returncode != 0:
         sys.exit(returncode)

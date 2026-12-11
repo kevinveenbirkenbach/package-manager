@@ -46,6 +46,17 @@ class ConfigEditTests(unittest.TestCase):
 
         self.assertTrue(os.path.isdir(self.cfg_dir))
 
+    def test_edit_accepts_a_bare_filename(self):
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.makedirs(self.cfg_dir)
+        os.chdir(self.cfg_dir)
+        self.path = "config.yaml"
+
+        call = self._edit(0)
+
+        call.assert_called_once_with(["nano", "config.yaml"])
+
 
 if __name__ == "__main__":
     unittest.main()
