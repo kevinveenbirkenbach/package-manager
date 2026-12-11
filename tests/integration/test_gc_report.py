@@ -205,6 +205,34 @@ class TestDiskReport(unittest.TestCase):
 
         self.assertIn("a.txt: content in no ref", verdicts[self.lost]["reasons"])
 
+    def test_preserved_keeps_a_staged_blob_behind_an_index_flag(self) -> None:
+        write(os.path.join(self.clean, "a.txt"), "staged only")
+        git(self.clean, "add", "a.txt")
+        write(os.path.join(self.clean, "a.txt"), "base")
+        git(self.clean, "update-index", "--assume-unchanged", "a.txt")
+
+        verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertEqual(verdicts[self.clean]["reasons"], ["a.txt: content in no ref"])
+
+    def test_preserved_hashes_a_name_starting_with_a_quote(self) -> None:
+        write(os.path.join(self.clean, '"q.txt'), "quoted")
+        git(self.clean, "add", '"q.txt')
+        git(self.clean, "commit", "-q", "-m", "quoted")
+        write(os.path.join(self.clean, "a.txt"), "kept")
+
+        verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertTrue(verdicts[self.clean]["preserved"])
+
+    def test_preserved_ignores_a_mode_change_git_ignores(self) -> None:
+        git(self.repo, "config", "core.fileMode", "false")
+        os.chmod(os.path.join(self.clean, "a.txt"), 0o755)
+
+        verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertNotIn(self.clean, verdicts)
+
     def test_roots_core_dumps_docker_and_balance(self) -> None:
         report = self._report()
 
