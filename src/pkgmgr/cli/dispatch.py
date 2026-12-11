@@ -23,7 +23,7 @@ from pkgmgr.cli.commands import (
 )
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.proxy import maybe_handle_proxy
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.cli.tools.paths import resolve_repository_path
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
 
 
@@ -32,12 +32,10 @@ def _select_repo_for_current_directory(ctx: CLIContext) -> list[dict[str, Any]]:
     matches = []
 
     for repo in ctx.all_repositories:
-        repo_dir = repo.get("directory")
-        if not repo_dir:
-            try:
-                repo_dir = get_repo_dir(ctx.repositories_base_dir, repo)
-            except (AttributeError, KeyError, TypeError):
-                continue
+        try:
+            repo_dir = resolve_repository_path(repo, ctx)
+        except (AttributeError, KeyError, TypeError, RuntimeError):
+            continue
 
         repo_dir = os.path.abspath(os.path.expanduser(repo_dir))
         if cwd == repo_dir or cwd.startswith(repo_dir + os.sep):
