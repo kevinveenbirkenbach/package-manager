@@ -11,6 +11,41 @@ from pkgmgr.core.config.save import save_user_config
 Repository = dict[str, Any]
 
 
+def _configured(
+    repositories: list[Repository], host: str, port: str | None, owner: str, name: str
+) -> Repository | None:
+    """
+    Args:
+        repositories: the merged configuration's repository entries.
+        host: provider host of the identifier.
+        port: its port, or None.
+        owner: its account.
+        name: its repository name.
+
+    Returns:
+        The entry for host/owner/name, or None when there is none.
+
+    Raises:
+        SystemExit: when that entry has another port; both would share one
+            target directory.
+    """
+    for repo in repositories:
+        if (repo.get("provider"), repo.get("account"), repo.get("repository")) != (
+            host,
+            owner,
+            name,
+        ):
+            continue
+        if str(repo.get("port") or "") != str(port or ""):
+            raise SystemExit(
+                f"[ERROR] {host}/{owner}/{name} is already configured "
+                f"with port {repo.get('port')!r}, not {port!r}. Both "
+                "would share one target directory."
+            )
+        return repo
+    return None
+
+
 class ConfigRepoWriter:
     def __init__(
         self,
@@ -34,14 +69,9 @@ class ConfigRepoWriter:
         preview: bool,
     ) -> Repository:
         repositories = self.config_merged.setdefault("repositories", [])
-
-        for repo in repositories:
-            if (
-                repo.get("provider") == host
-                and repo.get("account") == owner
-                and repo.get("repository") == name
-            ):
-                return repo
+        existing = _configured(repositories, host, port, owner, name)
+        if existing is not None:
+            return existing
 
         existing_aliases: set[str] = {
             str(r.get("alias")) for r in repositories if r.get("alias")
