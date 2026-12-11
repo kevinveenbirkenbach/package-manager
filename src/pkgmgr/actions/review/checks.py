@@ -17,6 +17,7 @@ ATTRIBUTE_BINARY = (
 UNSET = "a gitattributes entry unsets its diff attribute"
 DRIVER = "its gitattributes diff driver {0} sets diff.{0}.binary"
 RUNS = "a command git would run on this host"
+INFO_ATTRIBUTES = ("rev-parse", "--path-format=absolute", "--git-path", "info/attributes")
 
 
 def hidden_entries(top: str) -> list[str]:
@@ -92,6 +93,7 @@ def _submodule_configs(top: str, prefix: str) -> list[str]:
             continue
         try:
             keys = local_config(full, FILTER_CONFIG)
+            named = _info_names_filter(full)
             nested = _submodule_configs(top, relative)
         except (GitBaseError, ReviewError):
             reasons.append(
@@ -103,11 +105,28 @@ def _submodule_configs(top: str, prefix: str) -> list[str]:
             reasons.append(
                 f"the config of submodule {relative} defines {', '.join(keys)}, {RUNS}"
             )
+        if named:
+            reasons.append(
+                f"the info/attributes of submodule {relative} names a filter, {RUNS}"
+            )
         reasons.extend(nested)
     return reasons
+
+
+def _info_names_filter(path: str) -> bool:
+    attributes = git_text(list(INFO_ATTRIBUTES), path).strip()
+    try:
+        with open(attributes, encoding="utf-8", errors="replace") as handle:
+            return any(
+                "filter" in line for line in handle if not line.lstrip().startswith("#")
+            )
+    except FileNotFoundError:
+        return False
 
 
 def unsafe_configs(top: str) -> list[str]:
     keys = local_config(top, FILTER_CONFIG)
     own = [f"the repository config defines {', '.join(keys)}, {RUNS}"] if keys else []
+    if _info_names_filter(top):
+        own.append(f"the repository's info/attributes names a filter, {RUNS}")
     return own + _submodule_configs(os.path.realpath(top), "")

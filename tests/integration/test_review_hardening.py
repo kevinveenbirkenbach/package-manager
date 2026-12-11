@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.review import ReviewError, write_review
+from pkgmgr.actions.review import collect as collect_module
 from tests.integration.test_review import GIT_ENV, git, write
 
 SECRET = b"SECRET-KEY-MATERIAL\n"
@@ -139,6 +140,34 @@ class TestReviewHardening(ReviewRepoCase):
         self.assertIn("the config of submodule sub defines filter.x.clean", html)
         self.assertIn("the config of submodule sub/inner defines filter.x.clean", html)
         self.assertIn("<dd>(not computed, see the warnings)</dd>", html)
+
+    def test_filter_added_after_the_config_check_never_runs(self) -> None:
+        sub = self._submodule(self.repo, "sub")
+        clean = self._trap(os.path.join(self.root, "clean"), "exec cat")
+        for path in (self.repo, sub):
+            write(os.path.join(path, ".gitattributes"), b"* filter=x\n")
+            git(path, "config", "filter.x.clean", clean)
+        write(os.path.join(sub, "f.txt"), b"two\n")
+        self._assert_fires("diff")
+
+        with patch.object(collect_module, "unsafe_configs", return_value=[]):
+            html = self._render(None, [])
+
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertIn('id="unstaged" data-files="2"', html)
+        self.assertIn("print(&#39;unstaged&#39;)", html)
+        self.assertIn(f"Subproject commit {git(sub, 'rev-parse', 'HEAD')}-dirty", html)
+
+    def test_info_attributes_naming_a_filter_skips_unstaged(self) -> None:
+        sub = self._submodule(self.repo, "sub")
+        for path in (self.repo, sub):
+            write(os.path.join(path, ".git", "info", "attributes"), b"* filter=x\n")
+
+        html = self._render(None, [])
+
+        self.assertIn('id="unstaged" data-files="0"', html)
+        self.assertIn("the repository&#39;s info/attributes names a filter", html)
+        self.assertIn("the info/attributes of submodule sub names a filter", html)
 
     def test_signature_program_never_runs(self) -> None:
         header, message = git(self.repo, "cat-file", "commit", "HEAD").split("\n\n", 1)

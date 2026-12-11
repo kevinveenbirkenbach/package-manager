@@ -22,7 +22,6 @@ MAX_REASONS = 5
 INDEX = ("ls-files", "--stage", "-v", "-z")
 STAGED = ("diff-index", "--cached", "-z", "--no-renames", "--ignore-submodules=all")
 UNTRACKED = ("ls-files", "-t", "--others", "--exclude-standard", "-z")
-INDEX_FILE = ("rev-parse", "--path-format=absolute", "--git-path", "index")
 SYMLINK_MODE = "120000"
 EXECUTABLE_MODE = "100755"
 REGULAR_MODE = "100644"
@@ -52,21 +51,6 @@ def _staged(tree: str, head: str | None, index: dict) -> set[str]:
     return set(fields[1::2])
 
 
-def _touched(tree: str, index: dict) -> list[str]:
-    written = os.lstat(_git(list(INDEX_FILE), tree)).st_mtime_ns
-    touched: list[str] = []
-    for path, (_, blob) in index.items():
-        if blob == UNMERGED:
-            continue
-        try:
-            changed = os.lstat(os.path.join(tree, path)).st_ctime_ns
-        except (FileNotFoundError, NotADirectoryError):
-            changed = written
-        if changed >= written:
-            touched.append(path)
-    return touched
-
-
 def _mode(full: str) -> str:
     st = os.lstat(full)
     if stat.S_ISLNK(st.st_mode):
@@ -74,10 +58,15 @@ def _mode(full: str) -> str:
     return EXECUTABLE_MODE if st.st_mode & stat.S_IXUSR else REGULAR_MODE
 
 
-def _edited(tree: str, index: dict, touched: list[str]) -> set[str]:
-    hashes = _hashes(tree, [path for path in touched if "\n" not in path])
+def _edited(tree: str, index: dict, staged: set[str]) -> set[str]:
+    paths = [
+        path
+        for path, (_, blob) in index.items()
+        if blob != UNMERGED and path not in staged
+    ]
+    hashes = _hashes(tree, [path for path in paths if "\n" not in path])
     edited: set[str] = set()
-    for path in touched:
+    for path in paths:
         mode, blob = index[path]
         found = hashes.get(path)
         if found != blob or _mode(os.path.join(tree, path)) != mode:
@@ -98,11 +87,10 @@ def _changes(tree: str, head: str | None) -> list[tuple[str, str | None]]:
     """
     index = _index(tree)
     staged = _staged(tree, head, index)
-    touched = [path for path in _touched(tree, index) if path not in staged]
     unmerged = {path for path, (_, blob) in index.items() if blob == UNMERGED}
     tracked = [
         (path, index[path][1] if path in index else None)
-        for path in sorted(staged | _edited(tree, index, touched) | unmerged)
+        for path in sorted(staged | _edited(tree, index, staged) | unmerged)
     ]
     untracked = _git(list(UNTRACKED), tree).split("\0")
     return tracked + [(record[2:], None) for record in untracked if record]
@@ -115,7 +103,7 @@ def _hashes(tree: str, paths: list[str]) -> dict[str, str]:
         full = os.path.join(tree, path)
         try:
             mode = os.lstat(full).st_mode
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             hashes[path] = DELETED
             continue
         if stat.S_ISREG(mode):

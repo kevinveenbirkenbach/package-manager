@@ -59,6 +59,20 @@ def _commit(sha: str, anchor: str, top: str, limit: int) -> Commit:
     )
 
 
+def _unstaged_patch(top: str) -> str:
+    empty_tree = git_text(["hash-object", "-t", "tree", os.devnull], top).strip()
+    return git_text(
+        ["diff", *DIFF_FLAGS],
+        top,
+        env={
+            "GIT_ATTR_SOURCE": empty_tree,
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.attributesFile",
+            "GIT_CONFIG_VALUE_0": os.devnull,
+        },
+    )
+
+
 def collect_review(
     cwd: str, max_file_lines: int, base: str | None, notes: list[str]
 ) -> Review:
@@ -100,10 +114,7 @@ def collect_review(
         files=()
         if skipped
         else file_views(
-            parse_patch(git_text(["diff", *DIFF_FLAGS], top)),
-            "unstaged",
-            top,
-            max_file_lines,
+            parse_patch(_unstaged_patch(top)), "unstaged", top, max_file_lines
         ),
         skipped=skipped,
     )
@@ -122,7 +133,6 @@ def collect_review(
         )
     tracked = [
         *staged.files,
-        *unstaged.files,
         *(view for commit in commits for view in commit.files),
     ]
     return Review(

@@ -6,6 +6,7 @@ import os
 import shlex
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
@@ -190,6 +191,18 @@ class TestDiskReport(unittest.TestCase):
             verdicts = {p["path"]: p for p in self._report()["preserved"]}
 
         self.assertFalse(os.path.exists(marker))
+        self.assertIn("a.txt: content in no ref", verdicts[self.lost]["reasons"])
+
+    def test_preserved_sees_an_edit_older_than_the_index(self) -> None:
+        write(os.path.join(self.lost, "a.txt"), "edit")
+        index = git(
+            self.lost, "rev-parse", "--path-format=absolute", "--git-path", "index"
+        )
+        later = time.time() + 60
+        os.utime(index.strip(), (later, later))
+
+        verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
         self.assertIn("a.txt: content in no ref", verdicts[self.lost]["reasons"])
 
     def test_roots_core_dumps_docker_and_balance(self) -> None:

@@ -10,12 +10,12 @@ from .model import ReviewError
 BRANCH_NAMESPACES = ("refs/heads/", "refs/remotes/")
 
 
-def git_text(args: list[str], cwd: str) -> str:
+def git_text(args: list[str], cwd: str, env: dict[str, str] | None = None) -> str:
     try:
         result = subprocess.run(
             ["git", *SCAN_FLAGS, "-c", "core.quotepath=false", *args],
             cwd=cwd,
-            env=_scan_env(),
+            env={**_scan_env(), **(env or {})},
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=SCAN_TIMEOUT,
