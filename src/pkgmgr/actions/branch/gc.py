@@ -314,7 +314,7 @@ def _run(
 
     Args:
         repo_roots: main worktree roots of the repositories to scan.
-        options: the plan_repo keyword options.
+        options: the PlanOptions fields by name.
         include: as cleanup takes it.
         exclude: as cleanup takes it.
         apply: as cleanup takes it.
