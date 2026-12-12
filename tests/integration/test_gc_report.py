@@ -3,14 +3,17 @@ from __future__ import annotations
 import io
 import json
 import os
+import shlex
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.actions.gc.report import disk_report, render_text
 from pkgmgr.actions.gc.report import docker_usage as docker_module
+from pkgmgr.actions.gc.report import preserved as preserved_module
 from pkgmgr.actions.gc.report import walk as walk_module
 from pkgmgr.cli.commands.worktree import handle_gc
 from pkgmgr.cli.parser import create_parser
@@ -177,6 +180,58 @@ class TestDiskReport(unittest.TestCase):
         )
         after = git(self.kept, "status", "--porcelain=v2", "--untracked-files=all")
         self.assertEqual(before, after)
+
+    def test_preserved_runs_no_filter_added_after_the_config_check(self) -> None:
+        marker = os.path.join(self.tmp, "filter-ran")
+        git(self.repo, "config", "filter.x.clean", f"touch {shlex.quote(marker)}; cat")
+        write(os.path.join(self.lost, ".gitattributes"), "* filter=x\n")
+        write(os.path.join(self.lost, "a.txt"), "edit")
+
+        with patch.object(preserved_module, "local_config", return_value=[]):
+            verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertFalse(os.path.exists(marker))
+        self.assertIn("a.txt: content in no ref", verdicts[self.lost]["reasons"])
+
+    def test_preserved_sees_an_edit_older_than_the_index(self) -> None:
+        write(os.path.join(self.lost, "a.txt"), "edit")
+        index = git(
+            self.lost, "rev-parse", "--path-format=absolute", "--git-path", "index"
+        )
+        later = time.time() + 60
+        os.utime(index.strip(), (later, later))
+
+        verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertIn("a.txt: content in no ref", verdicts[self.lost]["reasons"])
+
+    def test_preserved_keeps_a_staged_blob_behind_an_index_flag(self) -> None:
+        write(os.path.join(self.clean, "a.txt"), "staged only")
+        git(self.clean, "add", "a.txt")
+        write(os.path.join(self.clean, "a.txt"), "base")
+        git(self.clean, "update-index", "--assume-unchanged", "a.txt")
+
+        verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertEqual(verdicts[self.clean]["reasons"], ["a.txt: content in no ref"])
+
+    def test_preserved_hashes_a_name_starting_with_a_quote(self) -> None:
+        write(os.path.join(self.clean, '"q.txt'), "quoted")
+        git(self.clean, "add", '"q.txt')
+        git(self.clean, "commit", "-q", "-m", "quoted")
+        write(os.path.join(self.clean, "a.txt"), "kept")
+
+        verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertTrue(verdicts[self.clean]["preserved"])
+
+    def test_preserved_ignores_a_mode_change_git_ignores(self) -> None:
+        git(self.repo, "config", "core.fileMode", "false")
+        os.chmod(os.path.join(self.clean, "a.txt"), 0o700)
+
+        verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertNotIn(self.clean, verdicts)
 
     def test_roots_core_dumps_docker_and_balance(self) -> None:
         report = self._report()

@@ -4,7 +4,7 @@ import os
 import stat
 
 from pkgmgr.actions.branch.gc import _describe, _git, _has_submodules
-from pkgmgr.core.git.errors import GitBaseError
+from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.queries import FILTER_CONFIG, local_config
 from pkgmgr.core.git.run import run
 
@@ -19,6 +19,12 @@ UNHASHABLE = {
     SPECIAL: "not a regular file",
 }
 MAX_REASONS = 5
+INDEX = ("ls-files", "--stage", "-v", "-z")
+STAGED = ("diff-index", "--cached", "-z", "--no-renames", "--ignore-submodules=all")
+UNTRACKED = ("ls-files", "-t", "--others", "--exclude-standard", "-z")
+SYMLINK_MODE = "120000"
+EXECUTABLE_MODE = "100755"
+REGULAR_MODE = "100644"
 
 
 def _tips(repo: str) -> list[str]:
@@ -26,28 +32,99 @@ def _tips(repo: str) -> list[str]:
     return sorted(set(out.split()))
 
 
-def _status_entries(tree: str) -> list[tuple[str, str | None]]:
-    raw = _git(
-        [
-            "status",
-            "--porcelain=v2",
-            "-z",
-            "--untracked-files=all",
-            "--no-renames",
-        ],
-        tree,
-    )
-    entries: list[tuple[str, str | None]] = []
-    for record in raw.split("\0"):
-        kind = record[:1]
-        if kind == "1":
-            parts = record.split(" ", 8)
-            entries.append((parts[8], parts[7]))
-        elif kind == "u":
-            entries.append((record.split(" ", 10)[10], UNMERGED))
-        elif kind == "?":
-            entries.append((record[2:], None))
-    return entries
+def _index(tree: str) -> tuple[dict[str, tuple[str, str]], set[str]]:
+    entries: dict[str, tuple[str, str]] = {}
+    flagged: set[str] = set()
+    for record in filter(None, _git(list(INDEX), tree).split("\0")):
+        meta, _, path = record.partition("\t")
+        tag, mode, blob, stage = meta.split(" ")
+        entries[path] = (mode, blob if stage == "0" else UNMERGED)
+        if tag == "S" or tag.islower():
+            flagged.add(path)
+    return entries, flagged
+
+
+def _staged(tree: str, head: str | None, index: dict) -> set[str]:
+    if not head:
+        return set(index)
+    fields = _git([*STAGED, head, "--"], tree).split("\0")
+    return set(fields[1::2])
+
+
+def _mode(full: str) -> str:
+    st = os.lstat(full)
+    if stat.S_ISLNK(st.st_mode):
+        return SYMLINK_MODE
+    return EXECUTABLE_MODE if st.st_mode & stat.S_IXUSR else REGULAR_MODE
+
+
+def _enabled(tree: str, key: str) -> bool:
+    try:
+        return (
+            run(["config", "--type=bool", "--get", key], cwd=tree, scan=True) != "false"
+        )
+    except GitRunError as exc:
+        if exc.returncode == 1:
+            return True
+        raise
+
+
+def _differs(
+    full: str, entry: tuple[str, str], found: str | None, settings: tuple[bool, bool]
+) -> bool:
+    mode, blob = entry
+    filemode, symlinks = settings
+    if found != blob:
+        return True
+    if mode == SYMLINK_MODE and not symlinks:
+        return False
+    actual = _mode(full)
+    if not filemode:
+        return (actual == SYMLINK_MODE) != (mode == SYMLINK_MODE)
+    return actual != mode
+
+
+def _edited(tree: str, index: dict, skipped: set[str]) -> set[str]:
+    paths = [
+        path
+        for path, (_, blob) in index.items()
+        if blob != UNMERGED and path not in skipped
+    ]
+    hashes = _hashes(tree, [path for path in paths if "\n" not in path])
+    settings = (_enabled(tree, "core.filemode"), _enabled(tree, "core.symlinks"))
+    return {
+        path
+        for path in paths
+        if _differs(os.path.join(tree, path), index[path], hashes.get(path), settings)
+    }
+
+
+def _changes(tree: str, head: str | None) -> list[tuple[str, str | None]]:
+    """
+    Args:
+        tree: the worktree root.
+        head: its HEAD commit, None when unborn.
+
+    Returns:
+        (path, index blob, UNMERGED or None) per changed, staged, unmerged
+        and untracked entry, read without running a filter driver or hook
+        from the worktree's config.
+    """
+    index, flagged = _index(tree)
+    staged = _staged(tree, head, index)
+    unmerged = {path for path, (_, blob) in index.items() if blob == UNMERGED}
+    tracked = [
+        (path, index[path][1] if path in index else None)
+        for path in sorted(staged | _edited(tree, index, staged | flagged) | unmerged)
+    ]
+    untracked = _git(list(UNTRACKED), tree).split("\0")
+    return tracked + [(record[2:], None) for record in untracked if record]
+
+
+def _stdin_path(path: str) -> str:
+    if not path.startswith('"'):
+        return path
+    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _hashes(tree: str, paths: list[str]) -> dict[str, str]:
@@ -57,7 +134,7 @@ def _hashes(tree: str, paths: list[str]) -> dict[str, str]:
         full = os.path.join(tree, path)
         try:
             mode = os.lstat(full).st_mode
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             hashes[path] = DELETED
             continue
         if stat.S_ISREG(mode):
@@ -76,7 +153,7 @@ def _hashes(tree: str, paths: list[str]) -> dict[str, str]:
             ["hash-object", "--no-filters", "--stdin-paths"],
             cwd=tree,
             scan=True,
-            input_text="".join(f"{path}\n" for path in files),
+            input_text="".join(f"{_stdin_path(path)}\n" for path in files),
         )
         hashes.update(zip(files, out.split("\n")))
     return hashes
@@ -110,27 +187,19 @@ def _reachable(repo: str, head: str | None) -> bool:
     )
 
 
-def _unpreserved(
-    repo: str, record: dict, tips: list[str]
-) -> tuple[int | None, list[str]]:
-    tree = record["path"]
-    if _has_submodules(tree):
-        return None, ["submodules, whose config the scan cannot vet"]
-    unsafe = local_config(tree, FILTER_CONFIG)
-    if unsafe:
-        return None, [f"{', '.join(unsafe)} in the repository config"]
-    entries = _status_entries(tree)
-    reasons: list[str] = []
-    if entries and record["branch"] is None and not _reachable(repo, record["head"]):
-        reasons.append("detached HEAD reachable from no ref")
-    hashable: list[tuple[str, str | None]] = []
-    for path, index_blob in entries:
-        if "\n" in path:
-            reasons.append(f"{path!r}: path with a newline")
-        elif index_blob == UNMERGED:
-            reasons.append(f"{path}: unmerged")
-        else:
-            hashable.append((path, index_blob))
+def _wanted(
+    tree: str, hashable: list[tuple[str, str | None]], reasons: list[str]
+) -> list[tuple[str, set[str]]]:
+    """
+    Args:
+        tree: the worktree root.
+        hashable: (path, index blob or None) of each entry to look up.
+        reasons: collects why an entry cannot be hashed.
+
+    Returns:
+        (path, blobs) whose work tree or index content must be at that path
+        of some ref for the worktree's work to survive.
+    """
     hashes = _hashes(tree, [path for path, _ in hashable])
     wanted: list[tuple[str, set[str]]] = []
     for path, index_blob in hashable:
@@ -143,6 +212,31 @@ def _unpreserved(
             blobs.add(index_blob)
         if blobs:
             wanted.append((path, blobs))
+    return wanted
+
+
+def _unpreserved(
+    repo: str, record: dict, tips: list[str]
+) -> tuple[int | None, list[str]]:
+    tree = record["path"]
+    if _has_submodules(tree):
+        return None, ["submodules, whose config the scan cannot vet"]
+    unsafe = local_config(tree, FILTER_CONFIG)
+    if unsafe:
+        return None, [f"{', '.join(unsafe)} in the repository config"]
+    entries = _changes(tree, record["head"])
+    reasons: list[str] = []
+    if entries and record["branch"] is None and not _reachable(repo, record["head"]):
+        reasons.append("detached HEAD reachable from no ref")
+    hashable: list[tuple[str, str | None]] = []
+    for path, index_blob in entries:
+        if "\n" in path:
+            reasons.append(f"{path!r}: path with a newline")
+        elif index_blob == UNMERGED:
+            reasons.append(f"{path}: unmerged")
+        else:
+            hashable.append((path, index_blob))
+    wanted = _wanted(tree, hashable, reasons)
     reasons += [f"{path}: content in no ref" for path in _absent(repo, tips, wanted)]
     return len(entries), reasons
 
