@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shlex
+import stat
 import subprocess
 import tempfile
 import time
@@ -245,7 +246,8 @@ class TestDiskReport(unittest.TestCase):
 
     def test_preserved_ignores_a_mode_change_git_ignores(self) -> None:
         git(self.repo, "config", "core.fileMode", "false")
-        os.chmod(os.path.join(self.clean, "a.txt"), 0o700)
+        path = os.path.join(self.clean, "a.txt")
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
 
         verdicts = {p["path"]: p for p in self._report()["preserved"]}
 
