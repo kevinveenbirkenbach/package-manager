@@ -14,6 +14,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc, gc_forge, held, tree
+from pkgmgr.actions.branch.sweep import execute as gc_execute
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.cli.commands.branch import handle_branch, scan_repo_roots
 from pkgmgr.cli.parser import create_parser
 from pkgmgr.core.credentials.types import NoCredentialsError
@@ -154,13 +156,11 @@ class TestBranchCleanupLocal(unittest.TestCase):
         with (
             patch.dict(os.environ, env, clear=True),
             patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "_process_cwds", return_value={}),
-            patch.object(gc, "run", wraps=gc.run) as git_run,
+            patch.object(probes, "_process_cwds", return_value={}),
+            patch.object(probes, "run", wraps=probes.run) as git_run,
             patch.object(gc_forge, "TokenResolver") as resolver,
             patch.object(gc_forge, "HttpClient") as http,
-            patch.object(
-                tree, "_forge_access", return_value=(None, "test")
-            ) as secret,
+            patch.object(tree, "_forge_access", return_value=(None, "test")) as secret,
         ):
             resolver.return_value.get_token.side_effect = NoCredentialsError("none")
             yield SimpleNamespace(git=git_run, token=resolver, http=http, secret=secret)
@@ -337,7 +337,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
                 git(self.repo, "update-ref", "refs/heads/done", moved)
             return item
 
-        with patch.object(gc, "_rebuild", side_effect=race):
+        with patch.object(gc_execute, "_rebuild", side_effect=race):
             run = self._cleanup("local", apply=True)
 
         self.assertEqual(run.code, 1)
@@ -500,7 +500,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
                 )
             return item
 
-        with patch.object(gc, "_rebuild", side_effect=race):
+        with patch.object(gc_execute, "_rebuild", side_effect=race):
             self._cleanup("local", apply=True)
 
         self.assertEqual(git(self.repo, "rev-parse", "refs/heads/held-done"), planned)
@@ -760,14 +760,14 @@ class TestBranchCleanupLocal(unittest.TestCase):
         git(self.repo, "push", "origin", "staging")
         git(self.repo, "checkout", "main")
         git(self.repo, "branch", "-D", "staging")
-        rebuild = gc._rebuild
+        rebuild = gc_execute._rebuild
 
         def vanish(repo: gc.Repo, item: gc.Item) -> gc.Item:
             if item.branch == "line-only":
                 git(self.repo, "update-ref", "-d", "refs/remotes/origin/staging")
             return rebuild(repo, item)
 
-        with patch.object(gc, "_rebuild", side_effect=vanish):
+        with patch.object(gc_execute, "_rebuild", side_effect=vanish):
             run = self._cleanup("local", apply=True, merged_into=("origin/staging",))
 
         self.assertEqual(run.code, 1)
@@ -793,7 +793,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
                 git(self.repo, "update-ref", "refs/heads/done", moved)
             return item
 
-        with patch.object(gc, "_rebuild", side_effect=race):
+        with patch.object(gc_execute, "_rebuild", side_effect=race):
             run = self._cleanup("local", apply=True, roots=(self.repo, other))
 
         self.assertEqual(run.code, 1)
@@ -869,14 +869,14 @@ class TestBranchCleanupLocal(unittest.TestCase):
     def test_vanished_repository_skips_its_rest_and_still_prints(self) -> None:
         other = os.path.join(self.root, "other")
         self._clone_with(other, "a-first", "local-done")
-        rebuild = gc._rebuild
+        rebuild = gc_execute._rebuild
 
         def vanish(repo: gc.Repo, item: gc.Item) -> gc.Item:
             if item.branch == "a-first":
                 os.rename(other, f"{other}-moved")
             return rebuild(repo, item)
 
-        with patch.object(gc, "_rebuild", side_effect=vanish):
+        with patch.object(gc_execute, "_rebuild", side_effect=vanish):
             run = self._cleanup("local", apply=True, roots=(other, self.repo))
 
         self.assertEqual(run.code, 1)
@@ -895,14 +895,14 @@ class TestBranchCleanupLocal(unittest.TestCase):
     def test_repository_replaced_mid_run_is_never_touched(self) -> None:
         nested = os.path.join(self.repo, "nested")
         self._clone_with(nested, "a-first", "local-done")
-        rebuild = gc._rebuild
+        rebuild = gc_execute._rebuild
 
         def replace(repo: gc.Repo, item: gc.Item) -> gc.Item:
             if item.branch == "a-first":
                 shutil.rmtree(os.path.join(nested, ".git"))
             return rebuild(repo, item)
 
-        with patch.object(gc, "_rebuild", side_effect=replace):
+        with patch.object(gc_execute, "_rebuild", side_effect=replace):
             run = self._cleanup("local", apply=True, roots=(nested,))
 
         self.assertEqual(
@@ -1696,7 +1696,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
         self.assertFalse(os.path.exists(marker))
 
     def test_config_keep_made_after_the_plan_skips_the_delete(self) -> None:
-        real = gc._rebuild
+        real = gc_execute._rebuild
 
         def late_keep(repo: gc.Repo, item: gc.Item) -> gc.Item:
             fresh = real(repo, item)
@@ -1708,7 +1708,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
                 git(self.repo, "config", "branch.local-done.deleteMerged", "false")
             return fresh
 
-        with patch.object(gc, "_rebuild", side_effect=late_keep):
+        with patch.object(gc_execute, "_rebuild", side_effect=late_keep):
             run = self._cleanup("local", apply=True)
 
         self.assertEqual(run.code, 0)
@@ -1745,7 +1745,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
         Returns:
             As _cleanup returns it.
         """
-        real = gc._rebuild
+        real = gc_execute._rebuild
         changes = [change]
 
         def late(repo: gc.Repo, item: gc.Item) -> gc.Item:
@@ -1753,7 +1753,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
                 changes.pop()()
             return real(repo, item)
 
-        with patch.object(gc, "_rebuild", side_effect=late):
+        with patch.object(gc_execute, "_rebuild", side_effect=late):
             return self._cleanup("local", apply=True, include=("a-base", "z-kid"))
 
     def assertFamilyKept(self, run: SimpleNamespace) -> None:
@@ -1865,7 +1865,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
         with (
             self._guarded() as guard,
             patch.object(gc, "list_compose_containers", return_value=stack) as ps,
-            patch.object(gc, "_docker", side_effect=AssertionError) as docker,
+            patch.object(probes, "_docker", side_effect=AssertionError) as docker,
             redirect_stdout(out),
             redirect_stderr(err),
             self.assertRaises(SystemExit) as stop,
