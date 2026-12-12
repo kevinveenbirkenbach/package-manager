@@ -234,24 +234,39 @@ def _delete_remotes(repo: Repo, item: Item) -> None:
         )
 
 
-def execute(repo: Repo, item: Item) -> None:
+def _execute(repo: Repo, item: Item) -> str:
+    """
+    Args:
+        repo: the planned repository.
+        item: an eligible item of it.
+
+    Returns:
+        The item's blocked or skipped result, else done with its notes.
+
+    Raises:
+        subprocess.CalledProcessError: when the hook, docker or git fails.
+        RuntimeError: when the worktree or branch cannot be removed.
+        OSError: when the worktree cannot be read or removed.
+        ValueError: when git output cannot be read.
+    """
     notes: list[str] = []
+    blocked = _preflight(repo, item)
+    if blocked:
+        return blocked
+    skipped = _teardown(repo, item, notes) if "worktree" in item.actions else None
+    if skipped:
+        return skipped
+    if "local-branch" in item.actions:
+        notes.extend(filter(None, [_delete_branch(repo.repo, item)]))
+    _delete_remotes(repo, item)
+    return "; ".join(["done", *notes])
+
+
+def execute(repo: Repo, item: Item) -> None:
     try:
-        blocked = _preflight(repo, item)
-        if blocked:
-            item.result = blocked
-            return
-        skipped = _teardown(repo, item, notes) if "worktree" in item.actions else None
-        if skipped:
-            item.result = skipped
-            return
-        if "local-branch" in item.actions:
-            notes.extend(filter(None, [_delete_branch(repo.repo, item)]))
-        _delete_remotes(repo, item)
+        item.result = _execute(repo, item)
     except (subprocess.CalledProcessError, RuntimeError, OSError, ValueError) as exc:
         item.result = f"failed: {_describe(exc)}"
-        return
-    item.result = "; ".join(["done", *notes])
 
 
 def _gone(repo: Repo) -> str:

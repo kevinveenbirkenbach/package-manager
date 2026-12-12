@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import cache
 
 from pkgmgr.actions.worktree.hooks import FINI_HOOK
@@ -28,6 +29,17 @@ from .worktrees import (
     _registrations,
     _worktrees,
 )
+
+NO_TRACKING = (None, None, None, False)
+
+
+@dataclass(frozen=True)
+class Candidate:
+    repo: Repo
+    item: Item
+    tree: Worktree | None
+    checkout: bool
+    snapshot: Snapshot
 
 
 def _lock_skip(reason: str | None, host_ns: bool) -> str | None:
@@ -118,6 +130,34 @@ def _forge_skip(repo: Repo, item: Item, tree: Worktree | None) -> str | None:
     return None if local and item.merged_by == "ancestor" else FORGE_UNAVAILABLE
 
 
+def _shared_skip(repo: Repo, item: Item, tree: Worktree) -> str | None:
+    shared = sorted(
+        {
+            c.project
+            for c in repo.containers
+            if c.project in item.compose_projects
+            and not _inside(c.working_dir, tree.path)
+        }
+    )
+    if not shared:
+        return None
+    return (
+        f"compose project {', '.join(shared)} also has containers outside the worktree"
+    )
+
+
+def _tree_skip(repo: Repo, item: Item, tree: Worktree, checkout: bool) -> str | None:
+    if tree.main:
+        return "checked out in main worktree"
+    if repo.scope == "local":
+        return f"checked out in worktree {tree.path}"
+    if not checkout:
+        return "worktree checkout missing"
+    if repo.containers is None:
+        return "docker unavailable"
+    return _shared_skip(repo, item, tree) or _lock_skip(tree.locked, repo.host_ns)
+
+
 def _skip(
     repo: Repo,
     item: Item,
@@ -131,44 +171,22 @@ def _skip(
     forge = _forge_skip(repo, item, tree)
     if tree is None:
         return forge
-    if tree.main:
-        return "checked out in main worktree"
-    if repo.scope == "local":
-        return f"checked out in worktree {tree.path}"
-    if not checkout:
-        return "worktree checkout missing"
-    if repo.containers is None:
-        return "docker unavailable"
-    shared = sorted(
-        {
-            c.project
-            for c in repo.containers
-            if c.project in item.compose_projects
-            and not _inside(c.working_dir, tree.path)
-        }
-    )
-    if shared:
-        return (
-            f"compose project {', '.join(shared)} also has containers "
-            "outside the worktree"
-        )
-    lock = _lock_skip(tree.locked, repo.host_ns)
-    if lock:
-        return lock
-    return _busy(cwds, tree.path) or forge
+    return _tree_skip(repo, item, tree, checkout) or _busy(cwds, tree.path) or forge
 
 
-def _build(
-    repo: Repo,
+def _tracking(
+    tracking: dict[str, tuple[str | None, int | None, int | None, bool]],
     branch: str | None,
-    tree: Worktree | None,
-    snapshot: Snapshot,
-) -> Item:
-    local, remote, cwds, tracking = snapshot[:4]
-    upstream, ahead, behind, gone = tracking.get(
-        branch or "", (None, None, None, False)
-    )
-    item = Item(
+) -> tuple[str | None, int | None, int | None, bool]:
+    if branch in tracking:
+        return tracking[branch]
+    return NO_TRACKING
+
+
+def _new_item(branch: str | None, tree: Worktree | None, snapshot: Snapshot) -> Item:
+    local, remote, _, tracking = snapshot[:4]
+    upstream, ahead, behind, gone = _tracking(tracking, branch)
+    return Item(
         branch=branch,
         worktree=tree.path if tree else None,
         head=tree.head if tree else None,
@@ -181,76 +199,87 @@ def _build(
         local_sha=local.get(branch) if branch else None,
         remotes=dict(remote.get(branch, {})) if branch else {},
     )
-    checkout = tree is not None and not tree.prunable and os.path.isdir(tree.path)
-    dirty, unread, changed = _read_worktree(item, checkout)
-    item.dirty = max(dirty, 0)
-    if branch in repo.protected:
-        item.state, item.reason = "protected", "default or protected branch"
-        return item
 
-    if tree and repo.containers:
-        mine = [c for c in repo.containers if _inside(c.working_dir, tree.path)]
-        item.compose_projects = sorted({c.project for c in mine})
-        item.images = sorted({c.image for c in mine})
 
-    shas = [item.local_sha, *item.remotes.values(), tree.head if tree else None]
-    verdicts = {sha: _merged_by(repo, sha) for sha in dict.fromkeys(shas) if sha}
-    unmerged = [sha for sha, verdict in verdicts.items() if verdict is None]
-    item.merged = bool(verdicts) and not unmerged
+def _compose(c: Candidate) -> None:
+    if c.tree and c.repo.containers:
+        mine = [x for x in c.repo.containers if _inside(x.working_dir, c.tree.path)]
+        c.item.compose_projects = sorted({x.project for x in mine})
+        c.item.images = sorted({x.image for x in mine})
 
-    head = tree.head if checkout else item.local_sha
-    if unmerged and head:
-        tips = {sha for shas in remote.values() for sha in shas.values()}
-        item.unpushed = (
-            0
-            if head in tips
-            else int(
-                _git(["rev-list", "--count", head, "--not", "--remotes"], repo.repo)
-            )
+
+def _verdicts(c: Candidate) -> dict[str, str | None]:
+    shas = [c.item.local_sha, *c.item.remotes.values(), c.tree.head if c.tree else None]
+    return {sha: _merged_by(c.repo, sha) for sha in dict.fromkeys(shas) if sha}
+
+
+def _count_unpushed(c: Candidate, unmerged: list[str]) -> None:
+    head = c.tree.head if c.checkout else c.item.local_sha
+    if not (unmerged and head):
+        return
+    tips = {sha for shas in c.snapshot[1].values() for sha in shas.values()}
+    c.item.unpushed = (
+        0
+        if head in tips
+        else int(_git(["rev-list", "--count", head, "--not", "--remotes"], c.repo.repo))
+    )
+
+
+def _settle_unmerged(repo: Repo, item: Item, sha: str) -> None:
+    own = int(
+        _git(
+            ["rev-list", "--count", END_OF_OPTIONS, f"{repo.default}..{sha}"],
+            repo.repo,
         )
+    )
+    item.state = "unmerged"
+    item.reason = (
+        f"unmerged: {own} commits not in {repo.default}" if own else "no own commits"
+    )
 
+
+def _settle_merged(repo: Repo, item: Item, verdicts: dict[str, str | None]) -> None:
+    item.state = "merged-clean"
+    item.merged_by = next(
+        (verdict for verdict in verdicts.values() if verdict != "ancestor"),
+        "ancestor",
+    )
+    item.merged_into = (
+        item.merged_by.removeprefix("line:")
+        if item.merged_by.startswith("line:")
+        else repo.default
+    )
+    item.reason = f"merged by {item.merged_by}"
+
+
+def _settle(
+    c: Candidate,
+    dirty: int,
+    unread: str | None,
+    unmerged: list[str],
+    verdicts: dict[str, str | None],
+) -> None:
     if unread:
-        item.state, item.reason = "dirty", unread
+        c.item.state, c.item.reason = "dirty", unread
     elif dirty > 0:
-        item.state, item.reason = "dirty", f"dirty: {dirty} paths"
+        c.item.state, c.item.reason = "dirty", f"dirty: {dirty} paths"
     elif unmerged:
-        own = int(
-            _git(
-                [
-                    "rev-list",
-                    "--count",
-                    END_OF_OPTIONS,
-                    f"{repo.default}..{unmerged[0]}",
-                ],
-                repo.repo,
-            )
-        )
-        item.state = "unmerged"
-        item.reason = (
-            f"unmerged: {own} commits not in {repo.default}"
-            if own
-            else "no own commits"
-        )
+        _settle_unmerged(c.repo, c.item, unmerged[0])
     else:
-        item.state = "merged-clean"
-        item.merged_by = next(
-            (verdict for verdict in verdicts.values() if verdict != "ancestor"),
-            "ancestor",
-        )
-        item.merged_into = (
-            item.merged_by.removeprefix("line:")
-            if item.merged_by.startswith("line:")
-            else repo.default
-        )
-        item.reason = f"merged by {item.merged_by}"
+        _settle_merged(c.repo, c.item, verdicts)
 
-    if repo.sizes and checkout and not tree.main:
-        item.size_bytes = _du_bytes(tree.path)
+
+def _measure(c: Candidate, verdicts: dict[str, str | None], changed: list[str]) -> None:
+    repo, tree = c.repo, c.tree
+    if repo.sizes and c.checkout and not tree.main:
+        c.item.size_bytes = _du_bytes(tree.path)
     if verdicts and (repo.activity or repo.min_age is not None):
-        item.last_activity = _last_activity(
-            repo, list(verdicts), tree if checkout else None, changed
+        c.item.last_activity = _last_activity(
+            repo, list(verdicts), tree if c.checkout else None, changed
         )
-    item.skip = _skip(repo, item, tree, checkout, cwds)
+
+
+def _age_skip(repo: Repo, item: Item) -> None:
     if (
         item.skip in (None, FORGE_UNAVAILABLE)
         and repo.min_age is not None
@@ -258,59 +287,114 @@ def _build(
         and (time.time() - item.last_activity) / 3600 < repo.min_age
     ):
         item.skip = f"younger than {repo.min_age:g} h"
-    item.actions = _actions(repo, item, tree, checkout, dirty, snapshot)
+
+
+def _build(
+    repo: Repo,
+    branch: str | None,
+    tree: Worktree | None,
+    snapshot: Snapshot,
+) -> Item:
+    item = _new_item(branch, tree, snapshot)
+    checkout = tree is not None and not tree.prunable and os.path.isdir(tree.path)
+    dirty, unread, changed = _read_worktree(item, checkout)
+    item.dirty = max(dirty, 0)
+    if branch in repo.protected:
+        item.state, item.reason = "protected", "default or protected branch"
+        return item
+
+    c = Candidate(repo, item, tree, checkout, snapshot)
+    _compose(c)
+    verdicts = _verdicts(c)
+    unmerged = [sha for sha, verdict in verdicts.items() if verdict is None]
+    item.merged = bool(verdicts) and not unmerged
+    _count_unpushed(c, unmerged)
+    _settle(c, dirty, unread, unmerged, verdicts)
+    _measure(c, verdicts, changed)
+    item.skip = _skip(repo, item, tree, checkout, snapshot[2])
+    _age_skip(repo, item)
+    item.actions = _actions(c, dirty)
     if repo.unsafe:
         item.actions = [a for a in item.actions if not a.startswith("remote-branch:")]
     return item
 
 
-def _actions(
-    repo: Repo,
-    item: Item,
-    tree: Worktree | None,
-    checkout: bool,
-    dirty: int,
-    snapshot: Snapshot,
-) -> list[str]:
-    if repo.scope == "local":
-        return _local_actions(repo, item, tree, snapshot[5])
-    registrations = snapshot[4]
-    tree_part: list[str] = []
-    if tree:
-        if (
-            checkout
-            and not tree.main
-            and _linked_meta(registrations, tree.path) is None
-        ):
-            item.skip = NOT_LINKED
-            return []
-        if checkout and FINI_HOOK in repo.hooks:
-            tree_part.append(f"hook:{FINI_HOOK}")
-        for project in item.compose_projects:
-            tree_part += [f"compose-down:{project}", f"images:{project}"]
-        tree_part.append("worktree")
-    branch_part = ["local-branch"] if item.local_sha else []
-    branch_part += [f"remote-branch:{name}" for name in item.remotes]
-
-    if repo.scope == "purge":
-        return tree_part + branch_part
-    tree_ok = (
-        tree is not None
-        and not tree.main
-        and dirty == 0
-        and (item.merged or item.unpushed == 0)
+def _unlinked(c: Candidate) -> bool:
+    return (
+        c.tree is not None
+        and c.checkout
+        and not c.tree.main
+        and _linked_meta(c.snapshot[4], c.tree.path) is None
     )
-    branch_ok = item.state == "merged-clean"
-    if repo.scope == "worktree":
-        return tree_part if tree_ok else []
-    if repo.scope == "branch":
-        if branch_ok and tree is not None and item.skip is None:
-            item.skip = f"checked out in worktree {tree.path}"
-        return branch_part if branch_ok and tree is None else []
+
+
+def _tree_part(c: Candidate) -> list[str]:
+    if c.tree is None:
+        return []
+    part = [f"hook:{FINI_HOOK}"] if c.checkout and FINI_HOOK in c.repo.hooks else []
+    for project in c.item.compose_projects:
+        part += [f"compose-down:{project}", f"images:{project}"]
+    return [*part, "worktree"]
+
+
+def _tree_ok(c: Candidate, dirty: int) -> bool:
+    return (
+        c.tree is not None
+        and not c.tree.main
+        and dirty == 0
+        and (c.item.merged or c.item.unpushed == 0)
+    )
+
+
+def _purge_scope(
+    c: Candidate, tree_part: list[str], branch_part: list[str], tree_ok: bool
+) -> list[str]:
+    return tree_part + branch_part
+
+
+def _worktree_scope(
+    c: Candidate, tree_part: list[str], branch_part: list[str], tree_ok: bool
+) -> list[str]:
+    return tree_part if tree_ok else []
+
+
+def _branch_scope(
+    c: Candidate, tree_part: list[str], branch_part: list[str], tree_ok: bool
+) -> list[str]:
+    branch_ok = c.item.state == "merged-clean"
+    if branch_ok and c.tree is not None and c.item.skip is None:
+        c.item.skip = f"checked out in worktree {c.tree.path}"
+    return branch_part if branch_ok and c.tree is None else []
+
+
+def _all_scope(
+    c: Candidate, tree_part: list[str], branch_part: list[str], tree_ok: bool
+) -> list[str]:
     actions = tree_part if tree_ok else []
-    if branch_ok and (tree is None or tree_ok):
+    if c.item.state == "merged-clean" and (c.tree is None or tree_ok):
         actions += branch_part
     return actions
+
+
+SCOPE_ACTIONS = {
+    "purge": _purge_scope,
+    "worktree": _worktree_scope,
+    "branch": _branch_scope,
+    "all": _all_scope,
+}
+
+
+def _actions(c: Candidate, dirty: int) -> list[str]:
+    if c.repo.scope == "local":
+        return _local_actions(c.repo, c.item, c.tree, c.snapshot[5])
+    if _unlinked(c):
+        c.item.skip = NOT_LINKED
+        return []
+    tree_part = _tree_part(c)
+    branch_part = ["local-branch"] if c.item.local_sha else []
+    branch_part += [f"remote-branch:{name}" for name in c.item.remotes]
+    tree_ok = _tree_ok(c, dirty)
+    return SCOPE_ACTIONS[c.repo.scope](c, tree_part, branch_part, tree_ok)
 
 
 def _local_actions(

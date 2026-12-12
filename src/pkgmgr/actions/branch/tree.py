@@ -7,7 +7,7 @@ import re
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -220,6 +220,27 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
     return {"pull": found.pull, "push": found.push, "source": found.source}
 
 
+def _scan_options(source: Callable[[dict[str, str]], ForgeFacts]) -> gc.PlanOptions:
+    """
+    Args:
+        source: remote name -> URL to forge facts.
+
+    Returns:
+        The plan options of a tree scan: scope `all` with activity, no fetch,
+        no merged-into lines, sizes, age limit or hooks.
+    """
+    return gc.PlanOptions(
+        merged_into=[],
+        sizes=False,
+        min_age=None,
+        scope="all",
+        activity=True,
+        hooks={},
+        fetch=False,
+        forge_source=source,
+    )
+
+
 def _scan(
     root: str,
     known: bool,
@@ -241,19 +262,7 @@ def _scan(
 
     entry["missing"] = False
     try:
-        repo = gc.plan_repo(
-            root,
-            containers,
-            host_ns,
-            merged_into=[],
-            sizes=False,
-            min_age=None,
-            scope="all",
-            activity=True,
-            hooks={},
-            fetch=False,
-            forge_source=source,
-        )
+        repo = gc.plan_repo(root, containers, host_ns, _scan_options(source))
         registrations = gc._registrations(root)
         default_names = (
             gc._branch_names(root, repo.default, repo.remotes)

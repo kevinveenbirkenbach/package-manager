@@ -230,8 +230,12 @@ class TestTreeDefault(unittest.TestCase):
         self._commit(repo, "init")
         return repo
 
+    def _plan_repo(self, repo: str, scope: str) -> gc.Repo:
+        options = gc.PlanOptions(**{**self.options, "scope": scope})
+        return gc.plan_repo(repo, [], True, options)
+
     def _default(self, repo: str) -> str:
-        return gc.plan_repo(repo, [], True, **self.options).default
+        return self._plan_repo(repo, "all").default
 
     def _clone_without_main(self, upstream: str) -> str:
         clone = os.path.join(self.root, "clone")
@@ -248,7 +252,7 @@ class TestTreeDefault(unittest.TestCase):
         git(repo, "checkout", "main")
         self._commit(repo, "other")
         git(repo, "cherry-pick", "topic")
-        plan = gc.plan_repo(repo, [], True, **self.options)
+        plan = self._plan_repo(repo, "all")
         return next(item for item in plan.items if item.branch == "topic")
 
     def test_remote_head_names_a_develop_default(self) -> None:
@@ -305,7 +309,7 @@ class TestTreeDefault(unittest.TestCase):
         git(clone, "branch", "-D", "develop")
         git(clone, "branch", "origin/develop")
 
-        plan = gc.plan_repo(clone, [], True, **{**self.options, "scope": "purge"})
+        plan = self._plan_repo(clone, "purge")
 
         self.assertEqual(plan.default, "remotes/origin/develop")
         self.assertIn("develop", plan.protected)
@@ -333,7 +337,7 @@ class TestTreeDefault(unittest.TestCase):
         git(clone, "checkout", "feature")
         git(clone, "merge", "--no-ff", "--no-edit", "side")
 
-        plan = gc.plan_repo(clone, [], True, **self.options)
+        plan = self._plan_repo(clone, "all")
         side = next(item for item in plan.items if item.branch == "side")
 
         self.assertEqual(plan.default, "origin/main")
@@ -354,7 +358,7 @@ class TestTreeDefault(unittest.TestCase):
         git(repo, "checkout", "--detach")
 
         with self.assertRaises(GitBaseBranchNotFoundError):
-            gc.plan_repo(repo, [], True, **self.options)
+            self._plan_repo(repo, "all")
         refused = gc._plan(repo, [], True, self.options)
         self.assertEqual((refused.refused, refused.items), (NO_TREE_DEFAULT, []))
 
@@ -399,7 +403,7 @@ class TestTreeDefault(unittest.TestCase):
         git(clone, "remote", "set-head", "origin", "-d")
         git(clone, "update-ref", "refs/remotes/origin/HEAD", "origin/feature")
 
-        plan = gc.plan_repo(clone, [], True, **self.options)
+        plan = self._plan_repo(clone, "all")
         side = next(item for item in plan.items if item.branch == "side")
 
         self.assertEqual(plan.default, "main")
@@ -418,7 +422,7 @@ class TestTreeDefault(unittest.TestCase):
             "refs/remotes/origin/trunk",
         )
 
-        plan = gc.plan_repo(clone, [], True, **{**self.options, "scope": "purge"})
+        plan = self._plan_repo(clone, "purge")
         trunk = next(item for item in plan.items if item.branch == "trunk")
 
         self.assertEqual(plan.default, "origin/trunk")

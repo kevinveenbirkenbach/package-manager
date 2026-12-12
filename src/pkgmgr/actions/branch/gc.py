@@ -23,6 +23,7 @@ from .sweep.model import (
     REFUSAL,
     Container,
     Item,
+    PlanOptions,
     Registrations,
     Repo,
 )
@@ -58,6 +59,7 @@ __all__ = [
     "REFUSAL",
     "Container",
     "Item",
+    "PlanOptions",
     "Registrations",
     "Repo",
     "_branch_names",

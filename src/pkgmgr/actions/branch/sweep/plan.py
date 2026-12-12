@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
 
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.queries import UNSAFE_CONFIG, list_remotes, local_config
@@ -27,6 +26,8 @@ from .model import (
     SHARED_STORES,
     WALKED_STORES,
     Container,
+    PlanOptions,
+    PlanTarget,
     Repo,
 )
 from .probes import _describe, _git
@@ -122,98 +123,66 @@ def _shared_refs(repo_root: str) -> str:
     )
 
 
-def _refused(
-    repo_root: str,
-    containers: list[Container] | None,
-    host_ns: bool,
-    reason: str,
-    warnings: list[str],
-    *,
-    scope: str,
-    sizes: bool,
-    min_age: float | None,
-    activity: bool,
-    **_options: object,
-) -> Repo:
+def _echoed(target: PlanTarget) -> dict[str, object]:
+    """
+    Args:
+        target: the repository being planned and its options.
+
+    Returns:
+        The Repo fields that echo the plan input unchanged.
+    """
+    options = target.options
+    return {
+        "containers": target.containers,
+        "host_ns": target.host_ns,
+        "sizes": options.sizes,
+        "min_age": options.min_age,
+        "scope": options.scope,
+        "activity": options.activity,
+    }
+
+
+def _refused(target: PlanTarget, reason: str, warnings: list[str]) -> Repo:
     """
     Build a refused repository: no items, nothing deleted.
 
     Args:
-        repo_root: main worktree root of the repository.
-        containers: as plan_repo takes them.
-        host_ns: as plan_repo takes it.
+        target: the repository being planned and its options.
         reason: why the repository is refused; also appended to warnings.
         warnings: warnings gathered so far.
-        scope: the planned scope.
-        sizes: as plan_repo takes it.
-        min_age: as plan_repo takes it.
-        activity: as plan_repo takes it.
-        _options: the other plan_repo options, unused.
 
     Returns:
         The refused repository.
     """
     return Repo(
-        repo=repo_root,
+        repo=target.root,
         default="",
         remotes=[],
         protected=set(),
         first_parent=set(),
         urls={},
         forge=ForgeFacts(),
-        containers=containers,
-        host_ns=host_ns,
         lines={},
-        sizes=sizes,
-        min_age=min_age,
-        scope=scope,
-        activity=activity,
         hooks={},
         warnings=[*warnings, reason],
         refused=reason,
+        **_echoed(target),
     )
 
 
-def plan_repo(
-    repo_root: str,
-    containers: list[Container] | None,
-    host_ns: bool,
-    *,
-    merged_into: list[str],
-    sizes: bool,
-    min_age: float | None,
-    scope: str,
-    activity: bool,
-    hooks: dict[str, dict[str, list[str]]],
-    fetch: bool = True,
-    forge_source: Callable[[dict[str, str]], ForgeFacts] | None = None,
-) -> Repo:
+def _fetch(repo_root: str, fetch: bool, warnings: list[str]) -> list[str]:
     """
-    Scan one repository and classify every branch and worktree.
-
     Args:
         repo_root: main worktree root of the repository.
-        containers: compose containers on the host; None when docker is unavailable.
-        host_ns: whether this process runs in the host PID namespace.
-        merged_into: integration lines (refs) that also count as merged; each is protected.
-        sizes: measure each worktree's disk usage into size_bytes.
-        min_age: skip items whose newest commit, worktree index or changed file is younger (hours).
-        scope: one of SCOPES; decides which actions an item gets.
-        activity: record last_activity on every item, not only under min_age.
-        hooks: realpath of a managed repository's root -> hook name -> argv,
-            as the CLI binds `worktree_hooks`; only repo_root's entry is used,
-            and only while repo_root's git directory is its own.
-        fetch: fetch every remote first; the tree scan reads the known refs only.
-        forge_source: remote name -> URL to forge facts; fetch_forge_facts by default.
+        fetch: fetch every remote first, without auto-maintenance, whose
+            worktree-prune deletes the metadata of sandboxed worktrees whose
+            gitdir stub is missing.
+        warnings: collects the skipped or failed fetch.
 
     Returns:
-        The repository with its classified items.
+        The unsafe config keys the repository sets; any of them skips the
+        fetch.
     """
-    if scope not in SCOPES:
-        raise ValueError(f"unknown scope {scope!r}")
-    if scope == "local":
-        _own_git_dir(repo_root)
-    warnings: list[str] = []
     unsafe = local_config(repo_root, UNSAFE_CONFIG)
     if unsafe:
         warnings.append(
@@ -222,8 +191,6 @@ def plan_repo(
         )
     if fetch and not unsafe:
         try:
-            # Auto-maintenance runs worktree-prune, which deletes the metadata of
-            # sandboxed worktrees whose gitdir stub is missing.
             probes.run(
                 [
                     *SCAN_FLAGS,
@@ -238,47 +205,67 @@ def plan_repo(
             )
         except GitRunError as exc:
             warnings.append(f"fetch failed: {_describe(exc)}")
-    if containers is None:
-        warnings.append("docker unavailable: worktree items are skipped")
+    return unsafe
 
-    remotes = sorted(
-        list_remotes(cwd=repo_root, scan=True), key=lambda r: (r != "origin", r)
-    )
-    heads = _remote_heads(repo_root, remotes)
-    if scope == "local":
-        default = _remote_default(repo_root, remotes)
-        reason = _shared_refs(repo_root) or (NO_REMOTE_DEFAULT if not default else "")
-        if reason:
-            return _refused(
-                repo_root,
-                containers,
-                host_ns,
-                reason,
-                warnings,
-                scope=scope,
-                sizes=sizes,
-                min_age=min_age,
-                activity=activity,
-            )
-    else:
-        default = _tree_default(repo_root, remotes, heads, warnings)
 
-    urls = {r: _git(["remote", "get-url", "--", r], repo_root) for r in remotes}
-    forge = (forge_source or fetch_forge_facts)(urls)
+def _default(
+    target: PlanTarget,
+    remotes: list[str],
+    heads: dict[str, str],
+    warnings: list[str],
+) -> tuple[str | None, str]:
+    """
+    Args:
+        target: the repository being planned and its options.
+        remotes: the configured remote names, origin first.
+        heads: the remote heads as _remote_heads reads them.
+        warnings: collects the tree default's warnings.
+
+    Returns:
+        The default ref and, under scope `local`, why the repository is
+        refused, else "".
+    """
+    root = target.root
+    if target.options.scope != "local":
+        return _tree_default(root, remotes, heads, warnings), ""
+    default = _remote_default(root, remotes)
+    return default, _shared_refs(root) or (NO_REMOTE_DEFAULT if not default else "")
+
+
+def _repo(
+    target: PlanTarget,
+    default: str,
+    remotes: list[str],
+    heads: dict[str, str],
+    warnings: list[str],
+) -> Repo:
+    """
+    Args:
+        target: the repository being planned and its options.
+        default: its default ref.
+        remotes: the configured remote names, origin first.
+        heads: the remote heads as _remote_heads reads them.
+        warnings: collects the forge, line and hook warnings.
+
+    Returns:
+        The repository, without items yet.
+    """
+    root, options = target.root, target.options
+    urls = {r: _git(["remote", "get-url", "--", r], root) for r in remotes}
+    forge = (options.forge_source or fetch_forge_facts)(urls)
     if forge.unavailable:
         warnings.append(f"forge unavailable: {forge.unavailable}")
-    lines, line_names = _lines(repo_root, merged_into, remotes, warnings)
-    if scope == "local":
+    lines, line_names = _lines(root, options.merged_into, remotes, warnings)
+    if options.scope == "local":
         line_names |= {
-            name for ref in lines for name in _branch_names(repo_root, ref, remotes)
+            name for ref in lines for name in _branch_names(root, ref, remotes)
         }
-
-    repo = Repo(
-        repo=repo_root,
+    return Repo(
+        repo=root,
         default=default,
         remotes=remotes,
         protected={
-            *_branch_names(repo_root, default, remotes),
+            *_branch_names(root, default, remotes),
             *ALWAYS_PROTECTED,
             *_head_names(heads),
             *forge.protected,
@@ -286,24 +273,56 @@ def plan_repo(
         },
         first_parent=set(
             _git(
-                ["rev-list", "--first-parent", END_OF_OPTIONS, default], repo_root
+                ["rev-list", "--first-parent", END_OF_OPTIONS, default], root
             ).splitlines()
         ),
         urls=urls,
         forge=forge,
-        containers=containers,
-        host_ns=host_ns,
         lines=lines,
-        sizes=sizes,
-        min_age=min_age,
-        scope=scope,
-        activity=activity,
-        hooks=_pins(hooks, repo_root, warnings),
+        hooks=_pins(options.hooks, root, warnings),
         warnings=warnings,
-        unsafe=unsafe,
+        **_echoed(target),
     )
+
+
+def plan_repo(
+    repo_root: str,
+    containers: list[Container] | None,
+    host_ns: bool,
+    options: PlanOptions,
+) -> Repo:
+    """
+    Scan one repository and classify every branch and worktree.
+
+    Args:
+        repo_root: main worktree root of the repository.
+        containers: compose containers on the host; None when docker is unavailable.
+        host_ns: whether this process runs in the host PID namespace.
+        options: the plan options, as PlanOptions describes them.
+
+    Returns:
+        The repository with its classified items.
+    """
+    if options.scope not in SCOPES:
+        raise ValueError(f"unknown scope {options.scope!r}")
+    if options.scope == "local":
+        _own_git_dir(repo_root)
+    target = PlanTarget(repo_root, containers, host_ns, options)
+    warnings: list[str] = []
+    unsafe = _fetch(repo_root, options.fetch, warnings)
+    if containers is None:
+        warnings.append("docker unavailable: worktree items are skipped")
+    remotes = sorted(
+        list_remotes(cwd=repo_root, scan=True), key=lambda r: (r != "origin", r)
+    )
+    heads = _remote_heads(repo_root, remotes)
+    default, reason = _default(target, remotes, heads, warnings)
+    if reason:
+        return _refused(target, reason, warnings)
+    repo = _repo(target, default, remotes, heads, warnings)
+    repo.unsafe = unsafe
     repo.items = _items(repo)
-    if scope == "local":
+    if options.scope == "local":
         repo.opted_out = _opted_out(repo_root)
         repo.upstreams = _local_upstreams(repo_root)
     return repo
@@ -335,23 +354,24 @@ def _plan(
         root: main worktree root of the repository.
         containers: as plan_repo takes them.
         host_ns: as plan_repo takes it.
-        options: the plan_repo keyword options.
+        options: the PlanOptions fields by name.
 
     Returns:
         The planned repository, under scope `local` with its realpath git
         common dir, or the refused one.
     """
-    if options["scope"] != "local":
+    target = PlanTarget(root, containers, host_ns, PlanOptions(**options))
+    if target.options.scope != "local":
         try:
-            return plan_repo(root, containers, host_ns, **options)
+            return plan_repo(root, containers, host_ns, target.options)
         except NoTreeDefaultError as e:
-            return _refused(root, containers, host_ns, str(e), e.warnings, **options)
+            return _refused(target, str(e), e.warnings)
     try:
-        repo = plan_repo(root, containers, host_ns, **options)
+        repo = plan_repo(root, containers, host_ns, target.options)
         repo.common = os.path.realpath(_common_dir(root))
         return repo
     except UnicodeDecodeError:
         reason = NOT_UTF8
     except (GitBaseError, OSError, ValueError) as exc:
         reason = f"refused: {_describe(exc)}"
-    return _refused(root, containers, host_ns, reason, [], **options)
+    return _refused(target, reason, [])

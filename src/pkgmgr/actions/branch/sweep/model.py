@@ -63,6 +63,53 @@ class Container:
     image: str
 
 
+@dataclass(frozen=True)
+class PlanOptions:
+    """
+    Args:
+        merged_into: integration lines (refs) that also count as merged; each
+            is protected.
+        sizes: measure each worktree's disk usage into size_bytes.
+        min_age: skip items whose newest commit, worktree index or changed
+            file is younger (hours).
+        scope: one of SCOPES; decides which actions an item gets.
+        activity: record last_activity on every item, not only under min_age.
+        hooks: realpath of a managed repository's root -> hook name -> argv,
+            as the CLI binds `worktree_hooks`; only the planned root's entry
+            is used, and only while its git directory is its own.
+        fetch: fetch every remote first; the tree scan reads the known refs
+            only.
+        forge_source: remote name -> URL to forge facts; fetch_forge_facts
+            when None.
+    """
+
+    merged_into: list[str]
+    sizes: bool
+    min_age: float | None
+    scope: str
+    activity: bool
+    hooks: dict[str, dict[str, list[str]]]
+    fetch: bool = True
+    forge_source: Callable[[dict[str, str]], ForgeFacts] | None = None
+
+
+@dataclass(frozen=True)
+class PlanTarget:
+    """
+    Args:
+        root: main worktree root of the planned repository.
+        containers: compose containers on the host; None when docker is
+            unavailable.
+        host_ns: whether this process runs in the host PID namespace.
+        options: the plan options.
+    """
+
+    root: str
+    containers: list[Container] | None
+    host_ns: bool
+    options: PlanOptions
+
+
 @dataclass
 class Item:
     branch: str | None

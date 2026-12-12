@@ -5,7 +5,8 @@ import json
 import os
 import subprocess
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from collections.abc import Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -93,13 +94,25 @@ class GcFixture:
                 self.repo,
                 containers or [],
                 host_ns,
-                merged_into=merged_into or [],
-                sizes=sizes,
-                min_age=min_age,
-                scope=scope,
-                activity=activity,
-                hooks=hooks or {},
+                gc.PlanOptions(
+                    merged_into=merged_into or [],
+                    sizes=sizes,
+                    min_age=min_age,
+                    scope=scope,
+                    activity=activity,
+                    hooks=hooks or {},
+                ),
             )
+
+    @contextmanager
+    def _host(self, cwds: dict[int, str]) -> Iterator[None]:
+        with (
+            patch.object(gc, "host_pid_namespace", return_value=True),
+            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
+            patch.object(probes, "_process_cwds", return_value=cwds),
+        ):
+            yield
 
     def _integration_line(self) -> str:
         git(self.repo, "checkout", "-b", "line", "main")
@@ -351,13 +364,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
 
     def test_cleanup_json_and_refusal(self) -> None:
         out = io.StringIO()
-        with (
-            patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
-            patch.object(probes, "_process_cwds", return_value={}),
-            redirect_stdout(out),
-        ):
+        with self._host({}), redirect_stdout(out):
             code = gc.cleanup(
                 [self.repo],
                 scope="all",
@@ -458,10 +465,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         git(self.repo, "branch", "-D", "remote-only")
         git(self.repo, "config", "credential.helper", "store")
         with (
-            patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
-            patch.object(probes, "_process_cwds", return_value={}),
+            self._host({}),
             patch.object(probes, "_docker", return_value="") as docker,
             patch("builtins.input", return_value="y") as prompt,
             redirect_stdout(io.StringIO()),
