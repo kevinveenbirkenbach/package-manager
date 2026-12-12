@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 
 from pkgmgr.actions.branch.gc import GITLINK
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
@@ -133,7 +134,11 @@ def _assigns_filter(line: str) -> bool:
 def _info_names_filter(path: str) -> bool:
     try:
         attributes = git_text(list(INFO_ATTRIBUTES), path).strip()
-        with open(attributes, encoding="utf-8", errors="replace") as handle:
+        fd = os.open(attributes, os.O_RDONLY | os.O_NONBLOCK)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            return True
+        with open(fd, encoding="utf-8", errors="replace") as handle:
             return any(_assigns_filter(line) for line in handle)
     except FileNotFoundError:
         return False

@@ -215,6 +215,24 @@ class TestDiskReport(unittest.TestCase):
 
         self.assertEqual(verdicts[self.clean]["reasons"], ["a.txt: content in no ref"])
 
+    def test_preserved_refuses_a_path_staged_between_the_index_reads(self) -> None:
+        real_git = preserved_module._git
+
+        def stage_mid_scan(args: list[str], cwd: str) -> str:
+            if args[0] == "diff-index" and cwd == self.clean:
+                write(os.path.join(self.clean, "a.txt"), "staged only")
+                git(self.clean, "add", "a.txt")
+                write(os.path.join(self.clean, "a.txt"), "base")
+            return real_git(args, cwd)
+
+        with patch.object(preserved_module, "_git", side_effect=stage_mid_scan):
+            verdicts = {p["path"]: p for p in self._report()["preserved"]}
+
+        self.assertFalse(verdicts[self.clean]["preserved"])
+        self.assertIn(
+            "a.txt: index changed during the scan", verdicts[self.clean]["reasons"]
+        )
+
     def test_preserved_hashes_a_name_starting_with_a_quote(self) -> None:
         write(os.path.join(self.clean, '"q.txt'), "quoted")
         git(self.clean, "add", '"q.txt')

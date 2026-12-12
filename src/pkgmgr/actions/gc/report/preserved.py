@@ -11,12 +11,17 @@ from pkgmgr.core.git.run import run
 REF_NAMESPACES = ("refs/heads", "refs/remotes", "refs/tags")
 PEELED = "%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)"
 UNMERGED = "unmerged"
+CHANGED = "changed"
 DELETED = "deleted"
 DIRECTORY = "directory"
 SPECIAL = "special"
 UNHASHABLE = {
     DIRECTORY: "untracked directory or gitlink",
     SPECIAL: "not a regular file",
+}
+UNREADABLE_INDEX = {
+    UNMERGED: "unmerged",
+    CHANGED: "index changed during the scan",
 }
 MAX_REASONS = 5
 INDEX = ("ls-files", "--stage", "-v", "-z")
@@ -44,11 +49,26 @@ def _index(tree: str) -> tuple[dict[str, tuple[str, str]], set[str]]:
     return entries, flagged
 
 
-def _staged(tree: str, head: str | None, index: dict) -> set[str]:
+def _staged(tree: str, head: str | None, index: dict) -> dict[str, str]:
     if not head:
-        return set(index)
+        return {path: blob for path, (_, blob) in index.items()}
     fields = _git([*STAGED, head, "--"], tree).split("\0")
-    return set(fields[1::2])
+    return {path: meta.split(" ")[3] for meta, path in zip(fields[::2], fields[1::2])}
+
+
+def _drifted(index: dict, staged: dict[str, str]) -> set[str]:
+    return {
+        path
+        for path, blob in staged.items()
+        if (index[path][1] if path in index else "0" * len(blob))
+        not in (blob, UNMERGED)
+    }
+
+
+def _blob(index: dict, drifted: set[str], path: str) -> str | None:
+    if path in drifted:
+        return CHANGED
+    return index[path][1] if path in index else None
 
 
 def _mode(full: str) -> str:
@@ -106,16 +126,21 @@ def _changes(tree: str, head: str | None) -> list[tuple[str, str | None]]:
         head: its HEAD commit, None when unborn.
 
     Returns:
-        (path, index blob, UNMERGED or None) per changed, staged, unmerged
-        and untracked entry, read without running a filter driver or hook
-        from the worktree's config.
+        (path, index blob, UNMERGED, CHANGED or None) per changed, staged,
+        unmerged and untracked entry, read without running a filter driver
+        or hook from the worktree's config; CHANGED marks a staged path
+        whose blob in the staged diff is not the one the index listing
+        showed, because the index changed between the two reads.
     """
     index, flagged = _index(tree)
     staged = _staged(tree, head, index)
+    drifted = _drifted(index, staged)
     unmerged = {path for path, (_, blob) in index.items() if blob == UNMERGED}
     tracked = [
-        (path, index[path][1] if path in index else None)
-        for path in sorted(staged | _edited(tree, index, staged | flagged) | unmerged)
+        (path, _blob(index, drifted, path))
+        for path in sorted(
+            staged.keys() | _edited(tree, index, staged.keys() | flagged) | unmerged
+        )
     ]
     untracked = _git(list(UNTRACKED), tree).split("\0")
     return tracked + [(record[2:], None) for record in untracked if record]
@@ -232,8 +257,8 @@ def _unpreserved(
     for path, index_blob in entries:
         if "\n" in path:
             reasons.append(f"{path!r}: path with a newline")
-        elif index_blob == UNMERGED:
-            reasons.append(f"{path}: unmerged")
+        elif index_blob in UNREADABLE_INDEX:
+            reasons.append(f"{path}: {UNREADABLE_INDEX[index_blob]}")
         else:
             hashable.append((path, index_blob))
     wanted = _wanted(tree, hashable, reasons)

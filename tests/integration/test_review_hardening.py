@@ -185,6 +185,16 @@ class TestReviewHardening(ReviewRepoCase):
         self.assertIn('id="unstaged" data-files="0"', html)
         self.assertIn("info/attributes names a filter or cannot be read", html)
 
+    def test_info_attributes_fifo_is_refused_without_blocking(self) -> None:
+        os.makedirs(self._path(".git", "info"), exist_ok=True)
+        os.mkfifo(self._path(".git", "info", "attributes"))
+
+        found = checks_module.unsafe_configs(self.repo)
+
+        self.assertTrue(
+            any("info/attributes names a filter or cannot be read" in f for f in found)
+        )
+
     def test_unstaged_keeps_the_callers_config(self) -> None:
         write(self._path("app.py"), b"print('staged')\r\n")
         caller = {
