@@ -141,24 +141,14 @@ def worktree_orphans(
     repos, host_ns, chosen = prepared
     now = time.time()
     limit = stale_days * DAY
-
-    report = []
-    for repo in repos:
-        rows = []
-        for item in repo.items:
-            if not chosen(item):
-                continue
-            cls = classify(item, now, limit)
-            rows.append({**asdict(item), "class": cls, "proposal": proposal(item, cls)})
-        rows.sort(
-            key=lambda r: (
-                ORDER.index(r["class"]),
-                -(r["size_bytes"] or 0) if sizes else 0,
-                r["last_activity"] or 0,
-            )
-        )
-        report.append({"repo": repo.repo, "warnings": repo.warnings, "rows": rows})
-
+    report = [
+        {
+            "repo": repo.repo,
+            "warnings": repo.warnings,
+            "rows": _rows(repo.items, chosen, now, limit, sizes),
+        }
+        for repo in repos
+    ]
     if as_json:
         print(
             json.dumps(
@@ -170,24 +160,49 @@ def worktree_orphans(
                 indent=2,
             )
         )
-        return 0
-    for entry in report:
-        print(f"== {entry['repo']} (stale after {stale_days} days)")
-        for warning in entry["warnings"]:
-            print(f"WARN     {warning}")
-        for cls in ORDER:
-            count = sum(r["class"] == cls for r in entry["rows"])
-            print(f"- {cls}: {count} ({PROPOSALS[cls]})")
-        shown = [
-            row
-            for cls in ORDER[:-1]
-            for row in [r for r in entry["rows"] if r["class"] == cls][:top]
-        ]
-        if shown:
-            print()
-            print("\n".join(_table(shown, now, sizes)))
-    if not host_ns:
-        print(
-            "WARN     busy and lock checks unavailable: not in the host PID namespace"
+    else:
+        for entry in report:
+            _print_entry(entry, stale_days, top, now, sizes)
+        if not host_ns:
+            print(
+                "WARN     busy and lock checks unavailable: not in the host PID namespace"
+            )
+    return 2 if any(repo.refused for repo in repos) else 0
+
+
+def _rows(
+    items: list[Item], chosen, now: float, limit: float, sizes: bool
+) -> list[dict]:
+    rows = []
+    for item in items:
+        if not chosen(item):
+            continue
+        cls = classify(item, now, limit)
+        rows.append({**asdict(item), "class": cls, "proposal": proposal(item, cls)})
+    rows.sort(
+        key=lambda r: (
+            ORDER.index(r["class"]),
+            -(r["size_bytes"] or 0) if sizes else 0,
+            r["last_activity"] or 0,
         )
-    return 0
+    )
+    return rows
+
+
+def _print_entry(
+    entry: dict, stale_days: int, top: int, now: float, sizes: bool
+) -> None:
+    print(f"== {entry['repo']} (stale after {stale_days} days)")
+    for warning in entry["warnings"]:
+        print(f"WARN     {warning}")
+    for cls in ORDER:
+        count = sum(r["class"] == cls for r in entry["rows"])
+        print(f"- {cls}: {count} ({PROPOSALS[cls]})")
+    shown = [
+        row
+        for cls in ORDER[:-1]
+        for row in [r for r in entry["rows"] if r["class"] == cls][:top]
+    ]
+    if shown:
+        print()
+        print("\n".join(_table(shown, now, sizes)))

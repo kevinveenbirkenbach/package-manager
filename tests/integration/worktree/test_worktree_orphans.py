@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -12,11 +13,11 @@ from tests.support.git_sandbox import git
 
 
 class TestWorktreeOrphans(WorktreeFixture, unittest.TestCase):
-    def _report(self, cwds: dict[int, str]) -> dict[str, dict]:
+    def _run(self, roots: list[str], cwds: dict[int, str]) -> tuple[int, dict]:
         out = io.StringIO()
         with self._host(cwds), redirect_stdout(out):
             code = orphans.worktree_orphans(
-                [self.repo],
+                roots,
                 stale_days=0,
                 top=5,
                 as_json=True,
@@ -25,9 +26,26 @@ class TestWorktreeOrphans(WorktreeFixture, unittest.TestCase):
                 merged_into=[],
                 sizes=False,
             )
+        return code, json.loads(out.getvalue())
+
+    def _report(self, cwds: dict[int, str]) -> dict[str, dict]:
+        code, printed = self._run([self.repo], cwds)
         self.assertEqual(code, 0)
-        rows = json.loads(out.getvalue())["repos"][0]["rows"]
+        rows = printed["repos"][0]["rows"]
         return {row["branch"]: row for row in rows if row["branch"]}
+
+    def test_refused_repository_exits_2_and_keeps_the_others(self) -> None:
+        bare = os.path.join(self.root, "develop-only")
+        os.makedirs(bare)
+        git(bare, "init", "--quiet", "-b", "develop")
+        git(bare, "commit", "--quiet", "--allow-empty", "-m", "work")
+        git(bare, "checkout", "--quiet", "--detach")
+
+        code, printed = self._run([self.repo, bare], {})
+
+        branches = {row["branch"] for row in printed["repos"][0]["rows"]}
+        self.assertEqual(code, 2)
+        self.assertIn("merged", branches)
 
     def test_classes_and_proposals(self) -> None:
         git(self.repo, "checkout", "-b", "lonely", "main")
