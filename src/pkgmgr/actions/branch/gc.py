@@ -650,6 +650,56 @@ def _read_worktree(item: Item, checkout: bool) -> tuple[int, str | None, list[st
     return len(paths), None, paths
 
 
+class MergeCheckError(GitRunError):
+    pass
+
+
+def _unpushed(repo: Repo, head: str, remote: dict[str, dict[str, str]]) -> int:
+    tips = {sha for shas in remote.values() for sha in shas.values()}
+    if head in tips:
+        return 0
+    return int(_git(["rev-list", "--count", head, "--not", "--remotes"], repo.repo))
+
+
+def _own_commits(repo: Repo, sha: str) -> int:
+    return int(
+        _git(
+            ["rev-list", "--count", END_OF_OPTIONS, f"{repo.default}..{sha}"], repo.repo
+        )
+    )
+
+
+def _merge_facts(
+    repo: Repo,
+    item: Item,
+    head: str | None,
+    remote: dict[str, dict[str, str]],
+    count_own: bool,
+) -> tuple[dict[str, str | None], list[str], int]:
+    """
+    Args:
+        repo: the scanned repository.
+        item: the item being built; merged and unpushed are set on it.
+        head: the checked-out head, else the local branch tip.
+        remote: remote-tracking tips per branch and remote.
+        count_own: count the first unmerged tip's commits outside the default.
+
+    Returns:
+        The verdict per tip, the unmerged tips and the own commit count.
+
+    Raises:
+        GitRunError: a merge or count query failed or timed out.
+    """
+    shas = dict.fromkeys([item.local_sha, *item.remotes.values(), item.head])
+    verdicts = {sha: _merged_by(repo, sha) for sha in shas if sha}
+    unmerged = [sha for sha, verdict in verdicts.items() if verdict is None]
+    item.merged = bool(verdicts) and not unmerged
+    if unmerged and head:
+        item.unpushed = _unpushed(repo, head, remote)
+    own = _own_commits(repo, unmerged[0]) if unmerged and count_own else 0
+    return verdicts, unmerged, own
+
+
 def _build(
     repo: Repo,
     branch: str | None,
@@ -685,38 +735,19 @@ def _build(
         item.compose_projects = sorted({c.project for c in mine})
         item.images = sorted({c.image for c in mine})
 
-    shas = [item.local_sha, *item.remotes.values(), tree.head if tree else None]
-    verdicts = {sha: _merged_by(repo, sha) for sha in dict.fromkeys(shas) if sha}
-    unmerged = [sha for sha, verdict in verdicts.items() if verdict is None]
-    item.merged = bool(verdicts) and not unmerged
-
     head = tree.head if checkout else item.local_sha
-    if unmerged and head:
-        tips = {sha for shas in remote.values() for sha in shas.values()}
-        item.unpushed = (
-            0
-            if head in tips
-            else int(
-                _git(["rev-list", "--count", head, "--not", "--remotes"], repo.repo)
-            )
+    try:
+        verdicts, unmerged, own = _merge_facts(
+            repo, item, head, remote, count_own=not unread and dirty <= 0
         )
+    except GitRunError as exc:
+        raise MergeCheckError(_describe(exc)) from exc
 
     if unread:
         item.state, item.reason = "dirty", unread
     elif dirty > 0:
         item.state, item.reason = "dirty", f"dirty: {dirty} paths"
     elif unmerged:
-        own = int(
-            _git(
-                [
-                    "rev-list",
-                    "--count",
-                    END_OF_OPTIONS,
-                    f"{repo.default}..{unmerged[0]}",
-                ],
-                repo.repo,
-            )
-        )
         item.state = "unmerged"
         item.reason = (
             f"unmerged: {own} commits not in {repo.default}"
@@ -843,6 +874,24 @@ def _snapshot(repo: Repo) -> tuple[list[Worktree], Snapshot]:
     )
 
 
+def _scanned(
+    repo: Repo, branch: str | None, tree: Worktree | None, snapshot: Snapshot
+) -> Item:
+    try:
+        return _build(repo, branch, tree, snapshot)
+    except MergeCheckError as exc:
+        reason = f"merge check failed: {exc}"
+        return Item(
+            branch=branch,
+            worktree=tree.path if tree else None,
+            head=tree.head if tree else None,
+            detached=tree is not None and branch is None,
+            state="unmerged",
+            reason=reason,
+            skip=reason,
+        )
+
+
 def _items(repo: Repo) -> list[Item]:
     trees, snapshot = _snapshot(repo)
     local, remote, *_ = snapshot
@@ -852,12 +901,12 @@ def _items(repo: Repo) -> list[Item]:
         "local": set(local) | set(by_branch),
     }.get(repo.scope, set(local) | set(remote) | set(by_branch))
     items = [
-        _build(repo, name, by_branch.get(name), snapshot) for name in sorted(names)
+        _scanned(repo, name, by_branch.get(name), snapshot) for name in sorted(names)
     ]
     if repo.scope == "local":
         return items
     items += [
-        _build(repo, None, tree, snapshot)
+        _scanned(repo, None, tree, snapshot)
         for tree in trees
         if tree.branch is None and not tree.main
     ]

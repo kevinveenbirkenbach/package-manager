@@ -13,6 +13,7 @@ from pkgmgr.actions.branch import gc
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.parser import create_parser
+from pkgmgr.core.git.errors import GitRunError
 from tests.support.git_sandbox import git, isolated_root, origin_and_repo
 
 
@@ -117,6 +118,24 @@ class GcFixture:
 
 
 class TestBranchGc(GcFixture, unittest.TestCase):
+    def test_failed_merge_check_keeps_the_branch_and_scans_on(self) -> None:
+        real_git = gc._git
+
+        def timing_out(args: list[str], cwd: str) -> str:
+            if args[0] == "cherry" and self.squashed_sha in args:
+                raise GitRunError("git cherry timed out after 60 s")
+            return real_git(args, cwd)
+
+        with patch.object(gc, "_git", side_effect=timing_out):
+            items = self._items(self._plan(host_ns=True, cwds={}))
+
+        squashed = items["squashed"]
+        self.assertEqual(squashed.state, "unmerged")
+        self.assertFalse(squashed.merged)
+        self.assertTrue(squashed.skip.startswith("merge check failed: "))
+        self.assertFalse(squashed.eligible)
+        self.assertEqual(items["merged"].state, "merged-clean")
+
     def test_execute_removes_worktree_and_branches(self) -> None:
         plan = self._plan(host_ns=True, cwds={})
         item = self._items(plan)["merged"]
