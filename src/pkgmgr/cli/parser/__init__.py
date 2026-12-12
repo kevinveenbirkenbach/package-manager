@@ -15,7 +15,7 @@ from .install_update import add_install_update_subparsers
 from .list_cmd import add_list_subparser
 from .make_cmd import add_make_subparsers
 from .mirror_cmd import add_mirror_subparsers
-from .navigation_cmd import add_navigation_subparsers
+from .navigation_cmd import add_navigation_subparsers, add_workspace_subparsers
 from .publish_cmd import add_publish_subparser
 from .release_cmd import add_release_subparser
 from .review_cmd import add_review_subparser
@@ -59,6 +59,7 @@ def create_parser(description_text: str) -> argparse.ArgumentParser:
     add_install_update_subparsers(subparsers)
     add_config_subparsers(subparsers)
     add_navigation_subparsers(subparsers)
+    add_workspace_subparsers(subparsers)
 
     add_branch_subparsers(subparsers)
     add_review_subparser(subparsers)

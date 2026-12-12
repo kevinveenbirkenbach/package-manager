@@ -154,6 +154,35 @@ or `null` without a worktree or a flow; flow warnings join the repository's
 
 ---
 
+### Workspaces
+
+`TARGET` is an absolute directory or a repository identifier; without it, the
+repository of the current directory.
+
+| Command | Does |
+| --- | --- |
+| `pkgmgr workspace open [IDENTIFIER ...]` | Creates (if missing) `<directories.workspaces>/<identifiers>.code-workspace` (default `~/Workspaces`) with the repositories as folders and opens it with VS Code; `pkgmgr code` is an alias |
+| `pkgmgr workspace add [TARGET] --workspace FILE [--agent claude] [--settings FILE] [--dry-run]` | Adds the directory to the workspace file's folders, relative to the file as its other folders are, and with `--agent claude` to `permissions.additionalDirectories` of `~/.claude/settings.json` (or `--settings`); prints `workspace:`/`settings: added\|present FILE` |
+| `pkgmgr workspace check [TARGET] [--workspace FILE] [--agent claude] [--settings FILE]` | Prints `workspace:` and with `--agent` `settings:` (`yes`, `no`, `-` when skipped) and `writable:`; exits 1 when the directory is not writable |
+| `pkgmgr workspace locate [--folder TARGET] [--root DIR]` | Prints every `.code-workspace` file under `--root` (default `directories.workspaces`) whose folders include the directory, skipping the editor's `History` copies |
+
+Folder entries are joined to the workspace file's directory lexically, as the
+editor does, before symlinks are resolved, so `../Repositories/x` keeps its
+meaning when `~/Workspaces` is a symlink. Both files are read as JSON with
+comments and trailing commas, as the editor writes them. `add` is idempotent,
+rewrites a changed file with a fixed indent (workspace 4 spaces, settings 2),
+keeps its trailing newline and mode, writes atomically, and refuses before any
+write a relative or missing directory or a file with comments (rewriting would
+drop them). A `folders`, `permissions` or `additionalDirectories` value of the
+wrong type is a usage error.
+With `--agent claude`, `check` ends a not writable result with `restart:
+needed` when the settings file lists the directory (a running Claude session
+reloads it at once, so only a restart helps) or `restart: not enough, add it
+first`, since the workspace file alone grants nothing until a restart. Exit
+codes: 0 done, 1 `check` found the directory not writable, 2 usage error.
+
+---
+
 ## Architecture & Setup Map 🗺️
 
 The following diagram gives a full overview of:
