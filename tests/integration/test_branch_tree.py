@@ -196,6 +196,46 @@ class TestBranchTree(unittest.TestCase):
             (False, "Secret Service locked"),
         )
 
+    def _add_upstream(self) -> str:
+        upstream = os.path.join(self.root, "upstream.git")
+        git(self.root, "init", "--bare", "-b", "main", upstream)
+        git(self.repo, "remote", "add", "upstream", upstream)
+        git(self.repo, "push", "upstream", "main")
+        git(self.repo, "fetch", "upstream")
+        git(self.repo, "remote", "set-head", "upstream", "main")
+        return upstream
+
+    def _plain(self) -> str:
+        plain = os.path.join(self.root, "repos", "plain")
+        git(self.root, "init", "-b", "main", plain)
+        self._commit("plain", cwd=plain)
+        return plain
+
+    def test_json_names_every_remote_so_a_fork_finds_its_upstream(self) -> None:
+        upstream = self._add_upstream()
+        plain = self._plain()
+        repos = {
+            repo["path"]: repo
+            for repo in json.loads(self._tree(repos=[self.repo, plain]))["repos"]
+        }
+        self.assertEqual(
+            repos[self.repo]["remotes"], {"origin": self.origin, "upstream": upstream}
+        )
+        self.assertEqual(repos[plain]["remotes"], {})
+
+    def test_upstream_merged_tells_which_tips_the_upstream_default_holds(self) -> None:
+        self._add_upstream()
+        branches = self._by_branch(self._entry())
+        self.assertIs(branches["merged"]["upstream_merged"], True)
+        self.assertIs(branches["main"]["upstream_merged"], True)
+        self.assertIs(branches["ahead"]["upstream_merged"], False)
+        self.assertIs(branches["behind"]["upstream_merged"], False)
+
+    def test_upstream_merged_is_null_without_an_upstream_remote(self) -> None:
+        items = self._entry()["items"]
+        self.assertTrue(items)
+        self.assertEqual({item["upstream_merged"] for item in items}, {None})
+
     def test_yaml_prints_the_same_data(self) -> None:
         self.assertEqual(
             stable(yaml.safe_load(self._tree("yaml"))),

@@ -189,6 +189,7 @@ def _missing(root: str, known: bool, scanned_at: str) -> dict:
     return {
         "path": root,
         "remote": None,
+        "remotes": {},
         "default": None,
         "missing": True,
         "known": known,
@@ -218,6 +219,22 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
         for warning in found.warnings + flow.mismatch(found, item["branch"])
     ]
     return {"pull": found.pull, "push": found.push, "source": found.source}
+
+
+def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
+    """
+    Args:
+        root: main worktree root of the repository.
+        remotes: the configured remote names.
+        items: serialized items; upstream_merged is set on each, true when
+            its tip is an ancestor of the upstream default.
+    """
+    ref = gc.remote_default_ref(root, "upstream") if "upstream" in remotes else None
+    for item in items:
+        sha = item["local_sha"]
+        item["upstream_merged"] = (
+            gc._is_ancestor(sha, ref, root) if ref and sha else None
+        )
 
 
 def _scan(
@@ -263,8 +280,10 @@ def _scan(
     for item in items:
         git_dir = _git_dir(root, registrations, item["worktree"])
         item["flow"] = _flow(git_dir, item, repo.warnings)
+    _upstream_merged(root, repo.remotes, items)
     entry.update(
         remote=repo.urls[repo.remotes[0]] if repo.remotes else None,
+        remotes=dict(repo.urls),
         default=repo.default.removeprefix(f"{owner}/") if owner else repo.default,
         forge=sources[0],
         warnings=repo.warnings,
