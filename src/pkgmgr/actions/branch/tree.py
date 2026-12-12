@@ -221,20 +221,26 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
     return {"pull": found.pull, "push": found.push, "source": found.source}
 
 
+def _ancestry(sha: str, ref: str, root: str) -> bool | None:
+    try:
+        return gc._is_ancestor(sha, ref, root)
+    except GitBaseError:
+        return None
+
+
 def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
     """
     Args:
         root: main worktree root of the repository.
         remotes: the configured remote names.
         items: serialized items; upstream_merged is set on each, true when
-            its tip is an ancestor of the upstream default.
+            its tip is an ancestor of the upstream default, null when the
+            check cannot run or fails.
     """
     ref = gc.remote_default_ref(root, "upstream") if "upstream" in remotes else None
     for item in items:
         sha = item["local_sha"]
-        item["upstream_merged"] = (
-            gc._is_ancestor(sha, ref, root) if ref and sha else None
-        )
+        item["upstream_merged"] = _ancestry(sha, ref, root) if ref and sha else None
 
 
 def _scan(

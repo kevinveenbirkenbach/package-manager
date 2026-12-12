@@ -19,6 +19,7 @@ from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.parser import create_parser
+from pkgmgr.core.git.errors import GitRunError
 from pkgmgr.core.git.run import run
 
 GIT_ENV = {
@@ -230,6 +231,20 @@ class TestBranchTree(unittest.TestCase):
         self.assertIs(branches["main"]["upstream_merged"], True)
         self.assertIs(branches["ahead"]["upstream_merged"], False)
         self.assertIs(branches["behind"]["upstream_merged"], False)
+
+    def test_failed_ancestry_check_gives_null_and_scans_on(self) -> None:
+        self._add_upstream()
+        real = gc._is_ancestor
+
+        def upstream_times_out(sha: str, ref: str, repo_root: str) -> bool:
+            if "upstream" in ref:
+                raise GitRunError("git merge-base timed out")
+            return real(sha, ref, repo_root)
+
+        with patch.object(gc, "_is_ancestor", side_effect=upstream_times_out):
+            items = self._entry()["items"]
+        self.assertTrue(items)
+        self.assertEqual({item["upstream_merged"] for item in items}, {None})
 
     def test_upstream_merged_is_null_without_an_upstream_remote(self) -> None:
         items = self._entry()["items"]
