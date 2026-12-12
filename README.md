@@ -239,6 +239,12 @@ Hier ist der **RUN-Abschnitt ohne Gedankenstriche**, klar nach **Nix, Docker und
 PKGMGR can be executed in different environments.
 All modes expose the same CLI and commands.
 
+`pkgmgr --version` prints the running pkgmgr's own version without reading
+the configuration; `pkgmgr --version --json` prints
+`{"version": ..., "features": [...]}` for scripts, which check a feature
+rather than a version number. `pkgmgr version` reports a repository's
+versions; see [ADR 0001](docs/adr/0001-version-semantics.md).
+
 ---
 
 ### Run via Nix (no installation)

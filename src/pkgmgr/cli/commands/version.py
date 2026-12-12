@@ -38,11 +38,23 @@ FILE_READERS = (
 )
 
 
-def _own_version() -> str:
+def print_own_version(as_json: bool) -> None:
+    """
+    Args:
+        as_json: print ``{"version": ..., "features": [...]}`` instead of the
+            bare version.
+
+    Raises:
+        SystemExit: the running pkgmgr finds no version of its own.
+    """
     try:
-        return own_version(pkgmgr.__file__)
+        version = own_version(pkgmgr.__file__)
     except LookupError as exc:
         raise SystemExit(str(exc)) from exc
+    if as_json:
+        print(json.dumps({"version": version, "features": list(FEATURES)}))
+    else:
+        print(version)
 
 
 def _python_candidates(repo: Repository, identifier: str) -> list[str]:
@@ -156,7 +168,7 @@ def handle_version(
       - installed Nix profile
     """
     if args.json:
-        print(json.dumps({"version": _own_version(), "features": list(FEATURES)}))
+        print_own_version(as_json=True)
         return
     if selected:
         print("pkgmgr version info")
@@ -164,4 +176,4 @@ def handle_version(
         for repo in selected:
             _report_repository(repo, ctx)
         return
-    print(_own_version())
+    print_own_version(as_json=False)

@@ -5,6 +5,24 @@ import argparse
 from .common import add_identifier_arguments
 
 
+def add_version_flags(parser: argparse.ArgumentParser) -> None:
+    """
+    Args:
+        parser: the top-level pkgmgr parser that gets --version and --json.
+    """
+    parser.add_argument(
+        "--version",
+        action="store_true",
+        help="Print the running pkgmgr's own version and exit; reads no config.",
+    )
+    parser.add_argument(
+        "--json",
+        dest="version_json",
+        action="store_true",
+        help='With --version: print {"version": ..., "features": [...]}.',
+    )
+
+
 def add_version_subparser(
     subparsers: argparse._SubParsersAction,
 ) -> None:

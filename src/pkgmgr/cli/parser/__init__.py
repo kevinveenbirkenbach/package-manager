@@ -19,7 +19,7 @@ from .navigation_cmd import add_navigation_subparsers
 from .publish_cmd import add_publish_subparser
 from .release_cmd import add_release_subparser
 from .review_cmd import add_review_subparser
-from .version_cmd import add_version_subparser
+from .version_cmd import add_version_flags, add_version_subparser
 from .worktree_cmd import add_worktree_subparsers
 
 
@@ -28,6 +28,7 @@ def create_parser(description_text: str) -> argparse.ArgumentParser:
         description=description_text,
         formatter_class=argparse.RawTextHelpFormatter,
     )
+    add_version_flags(parser)
 
     subparsers = parser.add_subparsers(
         dest="command",
