@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.8.5] - 2026-12-13
+
+Fixed:
+
+- Create: an occupied target is refused; existing files are never replaced
+- Create: every identifier is attempted; one refusal does not stop the rest
+- Create: a port identifier without a config entry is refused before writing
+- Create: a target removed during the check counts as absent
+- Create: a template output that appears late refuses only that identifier
+
 ## [2.8.4] - 2026-12-13
 
 Fixed:

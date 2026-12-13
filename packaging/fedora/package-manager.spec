@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.8.4
+Version:        2.8.5
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,15 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.5-1
+- Fixed:
+
+- - Create: an occupied target is refused; existing files are never replaced
+- - Create: every identifier is attempted; one refusal does not stop the rest
+- - Create: a port identifier without a config entry is refused before writing
+- - Create: a target removed during the check counts as absent
+- - Create: a template output that appears late refuses only that identifier
+
 * Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.4-1
 - Fixed:
 
