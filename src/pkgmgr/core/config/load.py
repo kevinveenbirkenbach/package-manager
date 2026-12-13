@@ -35,6 +35,7 @@ Layering rules:
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -131,6 +132,34 @@ def _load_yaml_file(path: Path) -> dict[str, Any]:
     return data
 
 
+def _existing_mode(path: Path, config_dir: Path) -> int | None:
+    """
+    Args:
+      path: config_dir or one of its ancestors.
+      config_dir: The user config directory, named in the error.
+
+    Returns:
+      The mode of what path resolves to, or None when nothing exists there.
+
+    Raises:
+      FileNotFoundError: If path is a symlink whose target is missing.
+      OSError: Any other stat error, such as PermissionError, unchanged.
+    """
+    try:
+        mode = path.lstat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    if not stat.S_ISLNK(mode):
+        return mode
+    try:
+        return path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        raise FileNotFoundError(
+            f"Config directory {config_dir} is unavailable: {path} is a "
+            f"symlink to a missing target ({os.readlink(path)})."
+        ) from None
+
+
 def _reject_unusable_config_dir(config_dir: Path) -> None:
     """
     Args:
@@ -141,20 +170,18 @@ def _reject_unusable_config_dir(config_dir: Path) -> None:
         whose target is missing.
       NotADirectoryError: If config_dir or its nearest existing ancestor is
         not a directory.
+      PermissionError: If config_dir or an ancestor cannot be inspected.
     """
     for path in (config_dir, *config_dir.parents):
-        if path.is_symlink() and not path.exists():
-            raise FileNotFoundError(
-                f"Config directory {config_dir} is unavailable: {path} is a "
-                f"symlink to a missing target ({os.readlink(path)})."
+        mode = _existing_mode(path, config_dir)
+        if mode is None:
+            continue
+        if not stat.S_ISDIR(mode):
+            raise NotADirectoryError(
+                f"Config directory {config_dir} is unavailable: {path} "
+                "is not a directory."
             )
-        if path.exists():
-            if not path.is_dir():
-                raise NotADirectoryError(
-                    f"Config directory {config_dir} is unavailable: {path} "
-                    "is not a directory."
-                )
-            return
+        return
 
 
 def _load_layer_dir(

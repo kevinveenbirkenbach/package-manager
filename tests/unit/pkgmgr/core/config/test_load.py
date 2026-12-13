@@ -304,6 +304,18 @@ class ReadOnlyHomeTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 load_config(str(link / "pkgmgr" / "config.yaml"))
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
+    def test_config_under_an_inaccessible_ancestor_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            locked = Path(td) / "locked"
+            (locked / "pkgmgr").mkdir(parents=True)
+            locked.chmod(0o000)
+            try:
+                with self.assertRaises(PermissionError):
+                    load_config(str(locked / "pkgmgr" / "config.yaml"))
+            finally:
+                locked.chmod(0o700)
+
     def test_config_dir_that_is_a_file_is_an_error(self):
         with tempfile.TemporaryDirectory() as td:
             occupied = Path(td) / "pkgmgr"
