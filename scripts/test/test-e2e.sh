@@ -10,7 +10,7 @@ if [[ "${runtime_user}" != "nix" ]]; then
   echo "[e2e] image pkgmgr-${PKGMGR_DISTRO} runs as '${runtime_user}', expected 'nix': rebuild it" >&2
   exit 1
 fi
-docker run --rm "pkgmgr-${PKGMGR_DISTRO}" pkgmgr --help >/dev/null
+docker run --rm -e NIX_CONFIG="${NIX_CONFIG}" "pkgmgr-${PKGMGR_DISTRO}" pkgmgr --help >/dev/null
 
 docker run --rm \
   --user root \
