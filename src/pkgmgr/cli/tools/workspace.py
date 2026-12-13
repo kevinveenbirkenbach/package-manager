@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -16,6 +17,7 @@ AGENT_SETTINGS = {"claude": "~/.claude/settings.json"}
 _STRING = r'("(?:\\.|[^"\\])*")'
 _COMMENT = re.compile(_STRING + r"|//[^\n]*|/\*.*?\*/", re.DOTALL)
 _TRAILING_COMMA = re.compile(_STRING + r"|,(?=\s*[\]}])")
+_NO_XATTRS = (errno.ENOTSUP, errno.EOPNOTSUPP)
 
 
 class WorkspaceError(Exception):
@@ -87,6 +89,26 @@ def _additional_directories(data: dict, settings: Path) -> list[str]:
     return extra
 
 
+def _keep_metadata(real: Path, staged: str) -> None:
+    original, copy = real.stat(), os.stat(staged)
+    if (original.st_uid, original.st_gid) != (copy.st_uid, copy.st_gid):
+        try:
+            os.chown(staged, original.st_uid, original.st_gid)
+        except PermissionError as error:
+            raise WorkspaceError(
+                f"cannot keep the owner and group of {real}; edit it by hand"
+            ) from error
+    try:
+        for name in os.listxattr(real):
+            os.setxattr(staged, name, os.getxattr(real, name))
+    except OSError as error:
+        if error.errno not in _NO_XATTRS:
+            raise WorkspaceError(
+                f"cannot keep the extended attributes of {real}: {error}"
+            ) from error
+    os.chmod(staged, original.st_mode & 0o777)
+
+
 def _save(path: Path, data: dict, indent: int) -> None:
     real = path.resolve()
     ending = "\n" if real.read_text(encoding="utf-8").endswith("\n") else ""
@@ -94,7 +116,7 @@ def _save(path: Path, data: dict, indent: int) -> None:
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             out.write(json.dumps(data, indent=indent, ensure_ascii=False) + ending)
-        os.chmod(staged, real.stat().st_mode & 0o777)
+        _keep_metadata(real, staged)
         os.replace(staged, real)
     except BaseException:
         Path(staged).unlink(missing_ok=True)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -191,6 +192,17 @@ class TestWorkspaceCommand(WorkspaceFixture):
         self.assertIn('\n  "permissions"', settings_text)
         self.assertIn('\n    "folders"', workspace_text)
         self.assertEqual(self.settings.stat().st_mode & 0o777, 0o600)
+
+    def test_add_keeps_the_extended_attributes_of_the_settings_file(self) -> None:
+        try:
+            os.setxattr(self.settings, "user.pkgmgr-test", b"kept")
+        except OSError as error:
+            if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+            self.skipTest(f"no extended attributes on {self.settings.parent}")
+        code, _, err = self.add()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(os.getxattr(self.settings, "user.pkgmgr-test"), b"kept")
 
     def test_add_without_agent_leaves_the_settings_file_alone(self) -> None:
         settings = self.settings.read_bytes()
