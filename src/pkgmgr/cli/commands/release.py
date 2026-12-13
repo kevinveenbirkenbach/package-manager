@@ -122,14 +122,35 @@ def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> Non
         os.chdir(cwd_before)
 
 
+def _unmatched(args) -> str:
+    """
+    Args:
+      args: parsed CLI arguments.
+
+    Returns:
+      The selection that picked no repository: the identifiers, the explicit
+      filters, or the current directory.
+    """
+    identifiers = getattr(args, "identifiers", [])
+    if identifiers:
+        return ", ".join(identifiers)
+    if has_explicit_selection(args):
+        return "the selection"
+    return f"the current directory {os.getcwd()}"
+
+
 def handle_release(
     args,
     ctx: CLIContext,
     selected: list[Repository],
 ) -> None:
     if not selected:
-        print("[pkgmgr] No repositories selected for release.")
-        return
+        print(
+            f"[pkgmgr] release: {_unmatched(args)} matches no configured "
+            "repository; nothing was released.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     if getattr(args, "list", False):
         print("[pkgmgr] Repositories that would be affected by this release:")
