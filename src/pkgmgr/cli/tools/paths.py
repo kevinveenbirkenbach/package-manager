@@ -10,17 +10,20 @@ Repository = dict[str, Any]
 
 def resolve_repository_path(repository: Repository, ctx: CLIContext) -> str:
     """
-    Resolve the filesystem path for a repository.
+    Args:
+        repository: the repository entry.
+        ctx: CLI context holding the repositories base directory.
 
-    Priority:
-      1. Use explicit keys if present (directory / path / workspace / workspace_dir).
-      2. Fallback to get_repo_dir(...) using the repositories base directory
-         from the CLI context.
+    Returns:
+        The entry's directory, else get_repo_dir(...) under the base
+        directory.
+
+    Raises:
+        RuntimeError: when the context holds no base directory.
     """
-    for key in ("directory", "path", "workspace", "workspace_dir"):
-        value = repository.get(key)
-        if value:
-            return value
+    directory = repository.get("directory")
+    if directory:
+        return directory
 
     base_dir = getattr(ctx, "repositories_base_dir", None) or getattr(
         ctx, "repositories_dir", None
