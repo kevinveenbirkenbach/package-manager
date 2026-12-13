@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.8.5
+Version:        2.9.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,17 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.9.0-1
+- Added:
+
+- - Workspace: *pkgmgr workspace open|add|check|locate* for VS Code workspaces
+- - Workspace: concurrent adds wait on a per-file lock; new files are exclusive
+
+- Fixed:
+
+- - Lock: a symlink, FIFO or other non-regular lock file is refused
+- - Lock: the lock file is never truncated or written
+
 * Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.5-1
 - Fixed:
 

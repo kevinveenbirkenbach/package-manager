@@ -1,3 +1,17 @@
+package-manager (2.9.0-1) unstable; urgency=medium
+
+  Added:
+
+  - Workspace: *pkgmgr workspace open|add|check|locate* for VS Code workspaces
+  - Workspace: concurrent adds wait on a per-file lock; new files are exclusive
+
+  Fixed:
+
+  - Lock: a symlink, FIFO or other non-regular lock file is refused
+  - Lock: the lock file is never truncated or written
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Sun, 13 Dec 2026 23:41:51 +0000
+
 package-manager (2.8.5-1) unstable; urgency=medium
 
   Fixed:

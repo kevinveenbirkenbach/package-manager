@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.9.0] - 2026-12-13
+
+Added:
+
+- Workspace: *pkgmgr workspace open|add|check|locate* for VS Code workspaces
+- Workspace: concurrent adds wait on a per-file lock; new files are exclusive
+
+Fixed:
+
+- Lock: a symlink, FIFO or other non-regular lock file is refused
+- Lock: the lock file is never truncated or written
+
 ## [2.8.5] - 2026-12-13
 
 Fixed:
