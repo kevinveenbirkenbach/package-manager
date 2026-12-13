@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.8.4] - 2026-12-13
+
+Fixed:
+
+- Config: *config add* takes *--provider*, *--account*, *--repository* flags
+- Config: *config add* without a terminal and without flags exits 2
+- Config: missing required flags exit 2 and name them; nothing is written
+- Config: an existing entry for the same repository exits 1, untouched
+- Config: flag values are trimmed like answers; explicit empty extras stay
+
 ## [2.8.3] - 2026-12-13
 
 Fixed:

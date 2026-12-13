@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.8.3
+Version:        2.8.4
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,15 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.4-1
+- Fixed:
+
+- - Config: *config add* takes *--provider*, *--account*, *--repository* flags
+- - Config: *config add* without a terminal and without flags exits 2
+- - Config: missing required flags exit 2 and name them; nothing is written
+- - Config: an existing entry for the same repository exits 1, untouched
+- - Config: flag values are trimmed like answers; explicit empty extras stay
+
 * Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.3-1
 - Fixed:
 
