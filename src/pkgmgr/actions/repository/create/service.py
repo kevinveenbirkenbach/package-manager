@@ -5,12 +5,41 @@ from typing import Any
 
 from pkgmgr.core.git.queries import get_config_value
 
-from .config_writer import ConfigRepoWriter
+from .config_writer import ConfigRepoWriter, _configured
 from .git_bootstrap import GitBootstrapper
 from .mirrors import MirrorBootstrapper
+from .model import RepoParts
 from .parser import parse_identifier
 from .planner import CreateRepoPlanner
 from .templates import TemplateRenderer
+
+
+def _port_configured(
+    parts: RepoParts, repositories: list[dict[str, Any]], identifier: str
+) -> RepoParts:
+    """
+    Args:
+        parts: the parsed identifier.
+        repositories: the merged configuration's repository entries.
+        identifier: the identifier as given, for the refusal message.
+
+    Returns:
+        The parts, when they carry no port or a config entry exists for them.
+
+    Raises:
+        SystemExit: when the identifier has a port and no config entry; the
+            checkout path leaves the port out.
+    """
+    if parts.port and (
+        _configured(repositories, parts.host, parts.port, parts.owner, parts.name)
+        is None
+    ):
+        raise SystemExit(
+            f"[ERROR] {identifier} has a port but no config entry. The checkout "
+            "path leaves the port out, so it would share the directory of the "
+            "same repository on the default port. Add its config entry first."
+        )
+    return parts
 
 
 def _unoccupied(planner: CreateRepoPlanner) -> CreateRepoPlanner:
@@ -91,7 +120,11 @@ class CreateRepoService:
         preview: bool,
         remote: bool,
     ) -> None:
-        parts = parse_identifier(identifier)
+        parts = _port_configured(
+            parse_identifier(identifier),
+            self.config_merged.get("repositories", []),
+            identifier,
+        )
 
         base_dir = self.config_merged.get("directories", {}).get(
             "repositories", "~/Repositories"

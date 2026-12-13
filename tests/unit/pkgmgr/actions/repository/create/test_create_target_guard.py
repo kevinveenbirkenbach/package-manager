@@ -98,6 +98,16 @@ class TestCreateTargetGuard(unittest.TestCase):
 
         self.assertEqual(readme.read_text(encoding="utf-8"), "uncommitted work\n")
 
+    def test_a_port_identifier_without_a_config_entry_is_refused_before_any_write(
+        self,
+    ) -> None:
+        with self.assertRaises(SystemExit) as ctx:
+            self._run("github.com:2222/acme/repo")
+
+        self.assertIn("github.com:2222/acme/repo", str(ctx.exception.code))
+        self.assertFalse(self.user_cfg.exists())
+        self.assertFalse(self.repos_base.exists())
+
     def test_port_differing_from_configured_entry_is_refused(self) -> None:
         configured = {"provider": "github.com", "account": "acme", "repository": "repo"}
 
