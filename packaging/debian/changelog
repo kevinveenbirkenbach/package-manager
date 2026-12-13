@@ -1,3 +1,11 @@
+package-manager (2.8.2-1) unstable; urgency=medium
+
+  Fixed:
+
+  - Release: a selection matching no repository exits 1 and says so on stderr
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Sun, 13 Dec 2026 13:06:32 +0000
+
 package-manager (2.8.1-1) unstable; urgency=medium
 
   Fixed:

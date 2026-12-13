@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.8.2] - 2026-12-13
+
+Fixed:
+
+- Release: a selection matching no repository exits 1 and says so on stderr
+
 ## [2.8.1] - 2026-12-13
 
 Fixed:
