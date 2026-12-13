@@ -90,11 +90,11 @@ def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
             this call created is removed first, a pre-existing one never is.
     """
     try:
-        handle = open(path, "x", encoding="utf-8")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     except FileExistsError:
         return False
     try:
-        with handle:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=4)
     except BaseException:
         os.unlink(path)
