@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.8.0
+Version:        2.8.1
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,17 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.1-1
+- Fixed:
+
+- - CLI: code, explore, terminal and workspace use one checkout rule
+- - CLI: a repository's checkout is *directory*, else the generated path
+
+- Upgrade notes:
+
+- - *path*, *workspace* and *workspace_dir* keys no longer set a checkout
+- - A repository configured with only such a key needs *directory*
+
 * Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.0-1
 - Added:
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.8.1] - 2026-12-13
+
+Fixed:
+
+- CLI: code, explore, terminal and workspace use one checkout rule
+- CLI: a repository's checkout is *directory*, else the generated path
+
+Upgrade notes:
+
+- *path*, *workspace* and *workspace_dir* keys no longer set a checkout
+- A repository configured with only such a key needs *directory*
+
 ## [2.8.0] - 2026-12-13
 
 Added:

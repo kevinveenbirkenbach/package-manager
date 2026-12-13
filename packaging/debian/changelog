@@ -1,3 +1,17 @@
+package-manager (2.8.1-1) unstable; urgency=medium
+
+  Fixed:
+
+  - CLI: code, explore, terminal and workspace use one checkout rule
+  - CLI: a repository's checkout is *directory*, else the generated path
+
+  Upgrade notes:
+
+  - *path*, *workspace* and *workspace_dir* keys no longer set a checkout
+  - A repository configured with only such a key needs *directory*
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Sun, 13 Dec 2026 11:48:54 +0000
+
 package-manager (2.8.0-1) unstable; urgency=medium
 
   Added:
