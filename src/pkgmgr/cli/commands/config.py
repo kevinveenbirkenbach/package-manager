@@ -15,24 +15,31 @@ from pkgmgr.actions.config.add import interactive_add
 from pkgmgr.actions.config.init import config_init
 from pkgmgr.actions.config.show import show_config
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.core.config.load import reject_unusable_config_dir
 from pkgmgr.core.config.save import save_user_config
 from pkgmgr.core.repository.resolve import resolve_repos
 
 
 def _load_user_config(user_config_path: str) -> dict[str, Any]:
     """
-    Load the user config from ~/.config/pkgmgr/config.yaml
-    (or whatever ctx.user_config_path is), creating the directory if needed.
+    Args:
+      user_config_path: Path of the user config file, ~ is expanded.
+
+    Returns:
+      The parsed user config, or {"repositories": []} when the file is absent.
+
+    Raises:
+      FileNotFoundError: If the config dir or an ancestor is a dangling symlink.
+      NotADirectoryError: If the config dir is not a directory.
+      PermissionError: If the config dir or file cannot be accessed.
     """
     user_config_path_expanded = os.path.expanduser(user_config_path)
-    cfg_dir = os.path.dirname(user_config_path_expanded)
-    if cfg_dir and not os.path.isdir(cfg_dir):
-        os.makedirs(cfg_dir, exist_ok=True)
-
-    if os.path.exists(user_config_path_expanded):
+    reject_unusable_config_dir(Path(user_config_path_expanded).parent)
+    try:
         with open(user_config_path_expanded, encoding="utf-8") as f:
             return yaml.safe_load(f) or {"repositories": []}
-    return {"repositories": []}
+    except FileNotFoundError:
+        return {"repositories": []}
 
 
 def _find_defaults_source_dir() -> str | None:
@@ -85,6 +92,16 @@ def _update_default_configs(user_config_path: str) -> None:
         print(f"[INFO] Updated default config file: {dst}")
 
 
+def _edit_user_config(user_config_path: str) -> None:
+    edit_path = os.path.expanduser(user_config_path)
+    edit_dir = os.path.dirname(edit_path)
+    if edit_dir:
+        os.makedirs(edit_dir, exist_ok=True)
+    returncode = subprocess.call(["nano", edit_path])
+    if returncode != 0:
+        sys.exit(returncode)
+
+
 def handle_config(args, ctx: CLIContext) -> None:
     """
     Handle 'pkgmgr config' subcommands.
@@ -108,9 +125,7 @@ def handle_config(args, ctx: CLIContext) -> None:
         return
 
     if args.subcommand == "edit":
-        returncode = subprocess.call(["nano", os.path.expanduser(user_config_path)])
-        if returncode != 0:
-            sys.exit(returncode)
+        _edit_user_config(user_config_path)
         return
 
     if args.subcommand == "init":
