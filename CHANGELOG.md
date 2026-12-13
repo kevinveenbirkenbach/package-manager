@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.8.3] - 2026-12-13
+
+Fixed:
+
+- Config: loading never creates *~/.config/pkgmgr*; read-only homes work
+- Config: a dangling or non-directory config dir or ancestor is an error
+- Config: access errors on the config dir surface instead of defaults
+- Config: delete, ignore and init never save an empty config over yours
+- Config: *config edit* opens a bare file name
+
 ## [2.8.2] - 2026-12-13
 
 Fixed:

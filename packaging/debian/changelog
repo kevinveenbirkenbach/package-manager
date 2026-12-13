@@ -1,3 +1,15 @@
+package-manager (2.8.3-1) unstable; urgency=medium
+
+  Fixed:
+
+  - Config: loading never creates *~/.config/pkgmgr*; read-only homes work
+  - Config: a dangling or non-directory config dir or ancestor is an error
+  - Config: access errors on the config dir surface instead of defaults
+  - Config: delete, ignore and init never save an empty config over yours
+  - Config: *config edit* opens a bare file name
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Sun, 13 Dec 2026 15:59:19 +0000
+
 package-manager (2.8.2-1) unstable; urgency=medium
 
   Fixed:

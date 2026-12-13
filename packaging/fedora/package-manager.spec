@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.8.2
+Version:        2.8.3
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,15 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.3-1
+- Fixed:
+
+- - Config: loading never creates *~/.config/pkgmgr*; read-only homes work
+- - Config: a dangling or non-directory config dir or ancestor is an error
+- - Config: access errors on the config dir surface instead of defaults
+- - Config: delete, ignore and init never save an empty config over yours
+- - Config: *config edit* opens a bare file name
+
 * Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.2-1
 - Fixed:
 
