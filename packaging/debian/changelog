@@ -1,3 +1,20 @@
+package-manager (2.7.1-1) unstable; urgency=medium
+
+  Fixed:
+
+  - GC report: worktree changes are read without running a clone's filters
+  - GC report: a staged blob behind an assume-unchanged flag counts as work
+  - GC report: core.fileMode and core.symlinks are honoured like git does
+  - GC report: a path staged during the scan is never reported preserved
+  - GC report: names starting with a quote are hashed correctly
+  - Review: unstaged changes are diffed without gitattributes or filters
+  - Review: an unreadable or non-regular info/attributes skips Unstaged
+  - Review: unstaged files shown as binary by an attribute get the warning
+  - Review: the caller's git config overrides survive the attribute guard
+  - CI: Nix HTTP/2 is disabled to stop the Arch substitution hang
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Sat, 12 Dec 2026 16:12:54 +0000
+
 package-manager (2.7.0-1) unstable; urgency=medium
 
   Added:
