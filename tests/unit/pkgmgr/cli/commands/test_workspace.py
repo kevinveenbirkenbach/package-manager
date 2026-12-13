@@ -122,6 +122,24 @@ class TestWorkspaceCommand(WorkspaceFixture):
         code, out, _ = self.run_cli("workspace", "locate", "--folder", str(self.old))
         self.assertEqual((code, out.split()), (0, [str(self.workspace)]))
 
+    def test_locate_skips_a_workspace_whose_type_check_is_denied(self) -> None:
+        denied = self.cloud / "denied.code-workspace"
+        denied.write_text(
+            json.dumps({"folders": [{"path": str(self.old)}]}), encoding="utf-8"
+        )
+        is_file = Path.is_file
+
+        def probe(path: Path) -> bool:
+            if path.name == denied.name:
+                raise PermissionError(13, "Permission denied")
+            return is_file(path)
+
+        with patch.object(Path, "is_file", probe):
+            code, out, _ = self.run_cli(
+                "workspace", "locate", "--folder", str(self.old)
+            )
+        self.assertEqual((code, out.split()), (0, [str(self.workspace)]))
+
     def test_negative_control_a_folder_outside_the_workspace_is_not_located(
         self,
     ) -> None:

@@ -75,6 +75,33 @@ def _build_workspace_data(
     }
 
 
+def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
+    """
+    Args:
+        path: the workspace file to create.
+        data: the JSON content to write.
+
+    Returns:
+        True when this call created the file, False when it already existed
+        and was left untouched.
+
+    Raises:
+        OSError: writing or closing the new file failed; the incomplete file
+            this call created is removed first, a pre-existing one never is.
+    """
+    try:
+        handle = open(path, "x", encoding="utf-8")
+    except FileExistsError:
+        return False
+    try:
+        with handle:
+            json.dump(data, handle, indent=4)
+    except BaseException:
+        os.unlink(path)
+        raise
+    return True
+
+
 def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
     """
     Create (if missing) and open a VS Code workspace for the selected repositories.
@@ -102,11 +129,9 @@ def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
 
     workspace_data = _build_workspace_data(selected, ctx)
 
-    try:
-        with open(workspace_file, "x", encoding="utf-8") as f:
-            json.dump(workspace_data, f, indent=4)
+    if _create_workspace_file(workspace_file, workspace_data):
         print(f"Created workspace file: {workspace_file}")
-    except FileExistsError:
+    else:
         print(f"Using existing workspace file: {workspace_file}")
 
     run_command(["code", workspace_file])

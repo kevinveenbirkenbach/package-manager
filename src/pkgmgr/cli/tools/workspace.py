@@ -43,9 +43,9 @@ def _keep_string(match: re.Match) -> str:
 
 
 def _load(path: Path, editing: bool = False) -> dict:
-    if not path.is_file():
-        raise WorkspaceError(f"cannot read {path}: no regular file")
     try:
+        if not path.is_file():
+            raise WorkspaceError(f"cannot read {path}: no regular file")
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
         raise WorkspaceError(f"cannot read {path}: {error}") from error

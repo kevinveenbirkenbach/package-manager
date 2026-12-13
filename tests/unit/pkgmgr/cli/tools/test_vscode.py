@@ -159,6 +159,47 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
             self.assertEqual(data, original)
             run_cmd.assert_called_once_with(["code", workspace_file])
 
+    def test_a_failed_write_removes_the_incomplete_workspace_file(self) -> None:
+        from pkgmgr.cli.tools.vscode import open_vscode_workspace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspaces_dir = os.path.join(tmp, "Workspaces")
+            ctx = SimpleNamespace(
+                config_merged={"directories": {"workspaces": workspaces_dir}},
+                all_repositories=[],
+            )
+            selected: list[Repository] = [
+                {
+                    "provider": "github.com",
+                    "account": "kevin",
+                    "repository": "dotlinker",
+                }
+            ]
+
+            with (
+                patch(
+                    "pkgmgr.cli.tools.vscode.shutil.which", return_value="/usr/bin/code"
+                ),
+                patch(
+                    "pkgmgr.cli.tools.vscode.get_repo_identifier",
+                    return_value="dotlinker",
+                ),
+                patch(
+                    "pkgmgr.cli.tools.vscode.resolve_repository_path",
+                    return_value="/new/path",
+                ),
+                patch(
+                    "pkgmgr.cli.tools.vscode.json.dump",
+                    side_effect=OSError("No space left on device"),
+                ),
+                patch("pkgmgr.cli.tools.vscode.run_command") as run_cmd,
+                self.assertRaises(OSError),
+            ):
+                open_vscode_workspace(ctx, selected)
+
+            self.assertEqual(os.listdir(workspaces_dir), [])
+            run_cmd.assert_not_called()
+
     def test_a_shell_metacharacter_identifier_reaches_code_as_one_argument(
         self,
     ) -> None:
