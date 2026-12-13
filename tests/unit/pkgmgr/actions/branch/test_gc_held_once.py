@@ -74,7 +74,7 @@ class TestHeldBranchesReadOnce(unittest.TestCase):
         out = io.StringIO()
         with ExitStack() as stack:
             held = stack.enter_context(
-                patch.object(classify, "_held_branches", wraps=classify._held_branches)
+                patch.object(classify, "_holds", wraps=classify._holds)
             )
             if not cached:
                 stack.enter_context(

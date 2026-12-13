@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 
 from pkgmgr.actions.worktree.hooks import FINI_HOOK
-from pkgmgr.core.git.errors import GitRunError
+from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.run import END_OF_OPTIONS
 
-from ..held import _common_dir, _held_branches
+from ..held import _holds, foreign_hold
 from . import probes
 from .model import (
     FORGE_UNAVAILABLE,
@@ -21,12 +20,13 @@ from .model import (
     Snapshot,
     Worktree,
 )
-from .probes import _busy, _du_bytes, _git, _inside
+from .probes import _busy, _describe, _du_bytes, _git, _inside
 from .worktrees import (
     _linked_meta,
     _read_worktree,
     _refs,
     _registrations,
+    _stale,
     _worktrees,
 )
 
@@ -386,7 +386,7 @@ SCOPE_ACTIONS = {
 
 def _actions(c: Candidate, dirty: int) -> list[str]:
     if c.repo.scope == "local":
-        return _local_actions(c.repo, c.item, c.tree, c.snapshot[5])
+        return _local_actions(c)
     if _unlinked(c):
         c.item.skip = NOT_LINKED
         return []
@@ -394,22 +394,58 @@ def _actions(c: Candidate, dirty: int) -> list[str]:
     branch_part = ["local-branch"] if c.item.local_sha else []
     branch_part += [f"remote-branch:{name}" for name in c.item.remotes]
     tree_ok = _tree_ok(c, dirty)
-    return SCOPE_ACTIONS[c.repo.scope](c, tree_part, branch_part, tree_ok)
+    return _unheld(c, SCOPE_ACTIONS[c.repo.scope](c, tree_part, branch_part, tree_ok))
 
 
-def _local_actions(
-    repo: Repo,
-    item: Item,
-    tree: Worktree | None,
-    held: Callable[[], dict[str, str]],
-) -> list[str]:
-    if item.state != "merged-clean" or not item.local_sha or tree is not None:
+def _unheld(c: Candidate, actions: list[str]) -> list[str]:
+    """
+    Args:
+        c: the classified candidate.
+        actions: its planned actions.
+
+    Returns:
+        The actions, or none when they delete the local branch that
+        foreign_hold finds held beyond the item's own linked worktree; that
+        reason becomes the item's skip unless it has one.
+    """
+    if "local-branch" not in actions:
+        return actions
+    meta = _linked_meta(c.snapshot[4], c.tree.path) if c.tree else None
+    hold = foreign_hold(_branch_holds(c), meta)
+    if hold is None:
+        return actions
+    c.item.skip = c.item.skip or hold
+    return []
+
+
+def _branch_holds(c: Candidate) -> list[str]:
+    """
+    Args:
+        c: the classified candidate.
+
+    Returns:
+        What holds its branch, as _holds reads it; outside scope `local`,
+        when git or a state file cannot be read, why, as the only hold.
+
+    Raises:
+        GitBaseError, OSError, ValueError: under scope `local`, which refuses
+            the repository then.
+    """
+    try:
+        return c.snapshot[5]().get(c.item.branch) or []
+    except (GitBaseError, OSError, ValueError) as exc:
+        if c.repo.scope == "local":
+            raise
+        return [f"holds unreadable: {_describe(exc)}"]
+
+
+def _local_actions(c: Candidate) -> list[str]:
+    item = c.item
+    if item.state != "merged-clean" or not item.local_sha or c.tree is not None:
         return []
-    hold = held().get(item.branch)
-    if hold:
-        item.skip = item.skip or hold
+    if not _unheld(c, ["local-branch"]):
         return []
-    return _ancestor_action(repo, item)
+    return _ancestor_action(c.repo, item)
 
 
 def _ancestor_action(repo: Repo, item: Item) -> list[str]:
@@ -431,7 +467,7 @@ def _snapshot(repo: Repo) -> tuple[list[Worktree], Snapshot]:
         cwds,
         tracking,
         _registrations(repo.repo),
-        cache(lambda: _held_branches(repo.repo)),
+        cache(lambda: _holds(repo.repo)),
     )
 
 
@@ -454,21 +490,3 @@ def _items(repo: Repo) -> list[Item]:
         if tree.branch is None and not tree.main
     ]
     return items + _stale(repo.repo)
-
-
-def _stale(repo_root: str) -> list[Item]:
-    base = os.path.join(_common_dir(repo_root), "worktrees")
-    items: list[Item] = []
-    for entry in sorted(os.listdir(base)) if os.path.isdir(base) else []:
-        meta = os.path.join(base, entry)
-        gitdir = os.path.join(meta, "gitdir")
-        if not os.path.isfile(gitdir) or os.path.getsize(gitdir) == 0:
-            reason = "metadata without gitdir, not pruned"
-        else:
-            with open(gitdir, encoding="utf-8") as fh:
-                target = fh.read().strip()
-            if os.path.exists(target):
-                continue
-            reason = f"checkout {os.path.dirname(target)} missing, not pruned"
-        items.append(Item(branch=None, worktree=meta, state="stale", reason=reason))
-    return items

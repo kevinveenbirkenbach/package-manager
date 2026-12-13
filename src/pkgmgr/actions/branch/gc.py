@@ -122,13 +122,12 @@ def _refused_names(root: str) -> set[str] | None:
             root,
         ).splitlines()
         remotes = probes._git(["remote"], root).split()
-        trees = probes._git(["worktree", "list", "--porcelain"], root).splitlines()
+        paths = {tree.path for tree in _worktrees(root)}
     except (GitBaseError, OSError, UnicodeError):
         return None
     prefixes = ["refs/heads/", *(f"refs/remotes/{r}/" for r in remotes)]
     names = {ref.removeprefix(p) for ref in refs for p in prefixes if ref.startswith(p)}
-    paths = {line.removeprefix("worktree ") for line in trees}
-    return names | {p for p in paths if os.path.isabs(p)}
+    return names | paths
 
 
 def _unknown_names(repos: list[Repo], include: list[str]) -> list[str]:

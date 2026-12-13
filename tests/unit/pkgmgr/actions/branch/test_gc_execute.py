@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import io
+import json
 import os
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc
@@ -87,6 +90,47 @@ class TestExecuteAfterThePlan(GcFixture, unittest.TestCase):
             gc.execute(plan, item)
         self.assertEqual(item.result, "failed: bad config line 3")
         self.assertTrue(os.path.isdir(self.merged_wt))
+
+
+class TestHoldsInThePlan(GcFixture, unittest.TestCase):
+    def _apply_merged(self) -> dict:
+        out = io.StringIO()
+        with self._host({}), redirect_stdout(out), redirect_stderr(io.StringIO()):
+            gc.cleanup(
+                [self.repo],
+                scope="all",
+                apply=True,
+                as_json=True,
+                include=["merged"],
+                exclude=[],
+                merged_into=[],
+                sizes=False,
+                min_age=None,
+                hooks={},
+            )
+        items = json.loads(out.getvalue())["repos"][0]["items"]
+        return next(item for item in items if item["branch"] == "merged")
+
+    def test_a_branch_a_symbolic_ref_holds_is_skipped_before_teardown(self) -> None:
+        git(self.repo, "symbolic-ref", "refs/heads/alias", "refs/heads/merged")
+
+        item = self._apply_merged()
+
+        self.assertEqual(item["skip"], "target of symbolic ref refs/heads/alias")
+        self.assertEqual(item["actions"], [])
+        self.assertIsNone(item["result"])
+        self.assertTrue(os.path.isdir(self.merged_wt))
+        git(self.repo, "rev-parse", "--verify", "refs/heads/merged")
+
+    def test_a_branch_only_its_own_worktree_checks_out_is_removed(self) -> None:
+        item = self._apply_merged()
+
+        self.assertIsNone(item["skip"])
+        self.assertIn("worktree", item["actions"])
+        self.assertIn("local-branch", item["actions"])
+        self.assertEqual(item["result"], "done")
+        self.assertFalse(os.path.exists(self.merged_wt))
+        self.assertEqual(git(self.repo, "branch", "--list", "merged"), "")
 
 
 if __name__ == "__main__":
