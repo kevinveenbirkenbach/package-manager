@@ -7,7 +7,7 @@ from pkgmgr.core.git.run import END_OF_OPTIONS
 from .checks import attribute_binary, hidden_entries, unsafe_configs
 from .diff import parse_patch
 from .files import read_note, untracked_views
-from .model import Commit, Review, Section
+from .model import Commit, FileView, Review, ReviewError, Section
 from .repo import base_ref, git_optional, git_text, top_level
 from .views import file_views
 
@@ -59,6 +59,41 @@ def _commit(sha: str, anchor: str, top: str, limit: int) -> Commit:
     )
 
 
+def _without_attributes(top: str) -> dict[str, str]:
+    empty_tree = git_text(["hash-object", "-t", "tree", os.devnull], top).strip()
+    count = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    return {
+        "GIT_ATTR_SOURCE": empty_tree,
+        "GIT_CONFIG_COUNT": str(count + 1),
+        f"GIT_CONFIG_KEY_{count}": "core.attributesFile",
+        f"GIT_CONFIG_VALUE_{count}": os.devnull,
+    }
+
+
+def _unstaged_patch(top: str) -> str:
+    return git_text(["diff", *DIFF_FLAGS], top, env=_without_attributes(top))
+
+
+def _index_tree(top: str) -> str:
+    try:
+        return git_text(["write-tree"], top, env=_without_attributes(top)).strip()
+    except ReviewError:
+        return "(index has unmerged entries)"
+
+
+def _warnings(
+    top: str, skipped: str | None, tracked: list[FileView], unstaged: list[FileView]
+) -> tuple[str, ...]:
+    return tuple(
+        dict.fromkeys(
+            ([skipped] if skipped else [])
+            + hidden_entries(top)
+            + attribute_binary(tracked, top)
+            + attribute_binary(unstaged, top, _without_attributes(top))
+        )
+    )
+
+
 def collect_review(
     cwd: str, max_file_lines: int, base: str | None, notes: list[str]
 ) -> Review:
@@ -100,10 +135,7 @@ def collect_review(
         files=()
         if skipped
         else file_views(
-            parse_patch(git_text(["diff", *DIFF_FLAGS], top)),
-            "unstaged",
-            top,
-            max_file_lines,
+            parse_patch(_unstaged_patch(top)), "unstaged", top, max_file_lines
         ),
         skipped=skipped,
     )
@@ -122,7 +154,6 @@ def collect_review(
         )
     tracked = [
         *staged.files,
-        *unstaged.files,
         *(view for commit in commits for view in commit.files),
     ]
     return Review(
@@ -135,18 +166,12 @@ def collect_review(
             ["rev-parse", "--verify", "--quiet", "--short", END_OF_OPTIONS, "HEAD"],
             top,
         ),
-        index_tree="(not computed, see the warnings)"
-        if skipped
-        else git_optional(["write-tree"], top) or "(index has unmerged entries)",
+        index_tree="(not computed, see the warnings)" if skipped else _index_tree(top),
         base=base_name,
         base_short=None
         if base_sha is None
         else git_text(["rev-parse", "--short", END_OF_OPTIONS, base_sha], top).strip(),
-        warnings=tuple(
-            ([skipped] if skipped else [])
-            + hidden_entries(top)
-            + attribute_binary(tracked, top)
-        ),
+        warnings=_warnings(top, skipped, tracked, list(unstaged.files)),
         notes=note_items,
         sections=(staged, unstaged, untracked),
         commits=commits,
