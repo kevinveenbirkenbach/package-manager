@@ -99,7 +99,10 @@ def _keep_metadata(real: Path, staged: str) -> None:
                 f"cannot keep the owner and group of {real}; edit it by hand"
             ) from error
     try:
-        for name in os.listxattr(real):
+        kept = os.listxattr(real)
+        for name in set(os.listxattr(staged)) - set(kept):
+            os.removexattr(staged, name)
+        for name in kept:
             os.setxattr(staged, name, os.getxattr(real, name))
     except OSError as error:
         if error.errno not in _NO_XATTRS:

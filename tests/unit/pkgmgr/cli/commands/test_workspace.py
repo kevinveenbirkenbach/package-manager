@@ -204,6 +204,29 @@ class TestWorkspaceCommand(WorkspaceFixture):
         self.assertEqual(code, 0, err)
         self.assertEqual(os.getxattr(self.settings, "user.pkgmgr-test"), b"kept")
 
+    def test_add_drops_extended_attributes_the_settings_file_lacks(self) -> None:
+        mkstemp = tempfile.mkstemp
+
+        def inheriting_mkstemp(*args, **kwargs):
+            handle, path = mkstemp(*args, **kwargs)
+            os.setxattr(path, "user.pkgmgr-inherited", b"leak")
+            return handle, path
+
+        try:
+            os.setxattr(self.settings, "user.pkgmgr-probe", b"")
+            os.removexattr(self.settings, "user.pkgmgr-probe")
+        except OSError as error:
+            if error.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+            self.skipTest(f"no extended attributes on {self.settings.parent}")
+        with patch(
+            "pkgmgr.cli.tools.workspace.tempfile.mkstemp",
+            side_effect=inheriting_mkstemp,
+        ):
+            code, _, err = self.add()
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("user.pkgmgr-inherited", os.listxattr(self.settings))
+
     def test_add_without_agent_leaves_the_settings_file_alone(self) -> None:
         settings = self.settings.read_bytes()
         code, out, _ = self.run_cli(
