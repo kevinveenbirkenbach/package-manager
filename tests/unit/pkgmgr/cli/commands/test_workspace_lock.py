@@ -5,6 +5,7 @@ import os
 import threading
 import unittest
 
+from pkgmgr.cli.tools.vscode import _create_workspace_file
 from pkgmgr.core.lock import locked
 from tests.unit.pkgmgr.cli.commands.test_workspace import WorkspaceFixture
 
@@ -44,6 +45,19 @@ class TestWorkspaceLock(WorkspaceFixture):
                 {"path": "../Repositories/new"},
             ],
         )
+
+    def test_creating_a_workspace_file_waits_for_the_add_lock(self) -> None:
+        path = self.home / "fresh.code-workspace"
+        with locked(str(path.resolve())):
+            worker = threading.Thread(
+                target=_create_workspace_file, args=(str(path), {"folders": []})
+            )
+            worker.start()
+            worker.join(0.5)
+            self.assertTrue(worker.is_alive())
+            self.assertFalse(path.exists())
+        worker.join(10)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"folders": []})
 
     def test_an_add_whose_settings_file_is_its_workspace_file_does_not_wait_on_itself(
         self,

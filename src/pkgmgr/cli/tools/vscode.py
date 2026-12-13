@@ -8,6 +8,7 @@ from typing import Any
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.tools.paths import resolve_repository_path
 from pkgmgr.core.command.run import run_command
+from pkgmgr.core.lock import locked
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
 Repository = dict[str, Any]
@@ -90,17 +91,18 @@ def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
             this call created is removed first, a pre-existing one never is.
     """
     created = False
-    try:
-        with open(path, "x", encoding="utf-8") as handle:
-            created = True
-            json.dump(data, handle, indent=4)
-    except BaseException as error:
-        if created:
-            os.unlink(path)
+    with locked(os.path.realpath(path)):
+        try:
+            with open(path, "x", encoding="utf-8") as handle:
+                created = True
+                json.dump(data, handle, indent=4)
+        except BaseException as error:
+            if created:
+                os.unlink(path)
+                raise
+            if isinstance(error, FileExistsError):
+                return False
             raise
-        if isinstance(error, FileExistsError):
-            return False
-        raise
     return True
 
 
