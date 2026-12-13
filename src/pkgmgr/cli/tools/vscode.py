@@ -8,6 +8,7 @@ from typing import Any
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.tools.paths import resolve_repository_path
 from pkgmgr.core.command.run import run_command
+from pkgmgr.core.lock import locked
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
 Repository = dict[str, Any]
@@ -43,11 +44,19 @@ def _ensure_identifiers_are_filename_safe(identifiers: list[str]) -> None:
             + "\n\n"
             "Hint:\n"
             "  The repository has no short identifier yet.\n"
-            "  Add an explicit identifier in your configuration before using `pkgmgr tools code`.\n"
+            "  Add an explicit identifier in your configuration before using `pkgmgr workspace open`.\n"
         )
 
 
-def _resolve_workspaces_dir(ctx: CLIContext) -> str:
+def resolve_workspaces_dir(ctx: CLIContext) -> str:
+    """
+    Args:
+        ctx: the CLI context.
+
+    Returns:
+        ``directories.workspaces`` of the config, user-expanded, default
+        ``~/Workspaces``.
+    """
     directories_cfg = ctx.config_merged.get("directories") or {}
     return os.path.expanduser(directories_cfg.get("workspaces", "~/Workspaces"))
 
@@ -65,6 +74,36 @@ def _build_workspace_data(
         "folders": folders,
         "settings": {},
     }
+
+
+def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
+    """
+    Args:
+        path: the workspace file to create.
+        data: the JSON content to write.
+
+    Returns:
+        True when this call created the file, False when it already existed
+        and was left untouched.
+
+    Raises:
+        OSError: writing or closing the new file failed; the incomplete file
+            this call created is removed first, a pre-existing one never is.
+    """
+    created = False
+    with locked(os.path.realpath(path)):
+        try:
+            with open(path, "x", encoding="utf-8") as handle:
+                created = True
+                json.dump(data, handle, indent=4)
+        except BaseException as error:
+            if created:
+                os.unlink(path)
+                raise
+            if isinstance(error, FileExistsError):
+                return False
+            raise
+    return True
 
 
 def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
@@ -86,7 +125,7 @@ def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
     identifiers = [get_repo_identifier(repo, ctx.all_repositories) for repo in selected]
     _ensure_identifiers_are_filename_safe(identifiers)
 
-    workspaces_dir = _resolve_workspaces_dir(ctx)
+    workspaces_dir = resolve_workspaces_dir(ctx)
     os.makedirs(workspaces_dir, exist_ok=True)
 
     workspace_name = _build_workspace_filename(identifiers)
@@ -94,11 +133,9 @@ def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
 
     workspace_data = _build_workspace_data(selected, ctx)
 
-    if not os.path.exists(workspace_file):
-        with open(workspace_file, "w", encoding="utf-8") as f:
-            json.dump(workspace_data, f, indent=4)
+    if _create_workspace_file(workspace_file, workspace_data):
         print(f"Created workspace file: {workspace_file}")
     else:
         print(f"Using existing workspace file: {workspace_file}")
 
-    run_command(f'code "{workspace_file}"')
+    run_command(["code", workspace_file])
