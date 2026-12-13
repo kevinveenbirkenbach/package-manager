@@ -116,11 +116,14 @@ class WorkspaceFixture(unittest.TestCase):
 
 
 class TestWorkspaceCommand(WorkspaceFixture):
+    def assert_locates_only_the_workspace(self) -> None:
+        code, out, _ = self.run_cli("workspace", "locate", "--folder", str(self.old))
+        self.assertEqual((code, out.split()), (0, [str(self.workspace)]))
+
     def test_locate_reads_relative_folders_through_the_linked_workspaces_dir_and_skips_history(
         self,
     ) -> None:
-        code, out, _ = self.run_cli("workspace", "locate", "--folder", str(self.old))
-        self.assertEqual((code, out.split()), (0, [str(self.workspace)]))
+        self.assert_locates_only_the_workspace()
 
     def test_locate_skips_a_workspace_whose_type_check_is_denied(self) -> None:
         denied = self.cloud / "denied.code-workspace"
@@ -135,10 +138,7 @@ class TestWorkspaceCommand(WorkspaceFixture):
             return is_file(path)
 
         with patch.object(Path, "is_file", probe):
-            code, out, _ = self.run_cli(
-                "workspace", "locate", "--folder", str(self.old)
-            )
-        self.assertEqual((code, out.split()), (0, [str(self.workspace)]))
+            self.assert_locates_only_the_workspace()
 
     def test_negative_control_a_folder_outside_the_workspace_is_not_located(
         self,
