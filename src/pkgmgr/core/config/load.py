@@ -131,19 +131,30 @@ def _load_yaml_file(path: Path) -> dict[str, Any]:
     return data
 
 
-def _reject_dangling_link(config_dir: Path) -> None:
+def _reject_unusable_config_dir(config_dir: Path) -> None:
     """
     Args:
       config_dir: The user config directory.
 
     Raises:
-      FileNotFoundError: If config_dir is a symlink whose target is missing.
+      FileNotFoundError: If config_dir or one of its ancestors is a symlink
+        whose target is missing.
+      NotADirectoryError: If config_dir or its nearest existing ancestor is
+        not a directory.
     """
-    if config_dir.is_symlink() and not config_dir.exists():
-        raise FileNotFoundError(
-            f"Config directory {config_dir} is a symlink to a missing target "
-            f"({os.readlink(config_dir)})."
-        )
+    for path in (config_dir, *config_dir.parents):
+        if path.is_symlink() and not path.exists():
+            raise FileNotFoundError(
+                f"Config directory {config_dir} is unavailable: {path} is a "
+                f"symlink to a missing target ({os.readlink(path)})."
+            )
+        if path.exists():
+            if not path.is_dir():
+                raise NotADirectoryError(
+                    f"Config directory {config_dir} is unavailable: {path} "
+                    "is not a directory."
+                )
+            return
 
 
 def _load_layer_dir(
@@ -239,8 +250,9 @@ def load_config(user_config_path: str) -> dict[str, Any]:
 
     Steps:
       1. Determine ~/.config/pkgmgr/ (or dir of user_config_path).
-         A symlink to a missing target raises FileNotFoundError; a directory
-         that is simply absent yields the package defaults.
+         A symlink to a missing target there or in an ancestor raises
+         FileNotFoundError, a non-directory raises NotADirectoryError; a
+         directory that is simply absent yields the package defaults.
       2. Load all *.yml/*.yaml in that dir (except the user config file) as defaults.
       3. If nothing found, fall back to package defaults. Package keys other
          than directories and repositories always lie under the layers.
@@ -256,7 +268,7 @@ def load_config(user_config_path: str) -> dict[str, Any]:
     if not str(config_dir):
         config_dir = Path(os.path.expanduser("~/.config/pkgmgr"))
 
-    _reject_dangling_link(config_dir)
+    _reject_unusable_config_dir(config_dir)
 
     user_cfg_name = user_cfg_path.name
 

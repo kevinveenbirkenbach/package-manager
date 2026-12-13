@@ -297,6 +297,20 @@ class ReadOnlyHomeTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 load_config(str(link / "config.yaml"))
 
+    def test_dangling_ancestor_symlink_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            link = Path(td) / "config"
+            link.symlink_to(Path(td) / "unmounted")
+            with self.assertRaises(FileNotFoundError):
+                load_config(str(link / "pkgmgr" / "config.yaml"))
+
+    def test_config_dir_that_is_a_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            occupied = Path(td) / "pkgmgr"
+            occupied.write_text("", encoding="utf-8")
+            with self.assertRaises(NotADirectoryError):
+                load_config(str(occupied / "config.yaml"))
+
 
 class PackageDefaultKeysTests(unittest.TestCase):
     def _load(self, files: dict[str, dict]) -> dict:
