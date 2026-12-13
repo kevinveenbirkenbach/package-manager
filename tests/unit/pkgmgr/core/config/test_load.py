@@ -290,6 +290,13 @@ class ReadOnlyHomeTests(unittest.TestCase):
             self.assertEqual(merged, expected)
             self.assertEqual(list(parent.iterdir()), [])
 
+    def test_dangling_config_dir_symlink_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            link = Path(td) / "pkgmgr"
+            link.symlink_to(Path(td) / "unmounted")
+            with self.assertRaises(FileNotFoundError):
+                load_config(str(link / "config.yaml"))
+
 
 class PackageDefaultKeysTests(unittest.TestCase):
     def _load(self, files: dict[str, dict]) -> dict:

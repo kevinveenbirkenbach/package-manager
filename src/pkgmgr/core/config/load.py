@@ -131,6 +131,21 @@ def _load_yaml_file(path: Path) -> dict[str, Any]:
     return data
 
 
+def _reject_dangling_link(config_dir: Path) -> None:
+    """
+    Args:
+      config_dir: The user config directory.
+
+    Raises:
+      FileNotFoundError: If config_dir is a symlink whose target is missing.
+    """
+    if config_dir.is_symlink() and not config_dir.exists():
+        raise FileNotFoundError(
+            f"Config directory {config_dir} is a symlink to a missing target "
+            f"({os.readlink(config_dir)})."
+        )
+
+
 def _load_layer_dir(
     config_dir: Path,
     skip_filename: str | None = None,
@@ -224,6 +239,8 @@ def load_config(user_config_path: str) -> dict[str, Any]:
 
     Steps:
       1. Determine ~/.config/pkgmgr/ (or dir of user_config_path).
+         A symlink to a missing target raises FileNotFoundError; a directory
+         that is simply absent yields the package defaults.
       2. Load all *.yml/*.yaml in that dir (except the user config file) as defaults.
       3. If nothing found, fall back to package defaults. Package keys other
          than directories and repositories always lie under the layers.
@@ -238,6 +255,8 @@ def load_config(user_config_path: str) -> dict[str, Any]:
     config_dir = user_cfg_path.parent
     if not str(config_dir):
         config_dir = Path(os.path.expanduser("~/.config/pkgmgr"))
+
+    _reject_dangling_link(config_dir)
 
     user_cfg_name = user_cfg_path.name
 
