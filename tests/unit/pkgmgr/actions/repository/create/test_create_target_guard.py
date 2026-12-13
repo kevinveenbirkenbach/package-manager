@@ -125,6 +125,22 @@ class TestCreateTargetGuard(unittest.TestCase):
 
         self.assertEqual(readme.read_text(encoding="utf-8"), "uncommitted work\n")
 
+    def test_a_template_output_appearing_after_the_check_is_an_identifier_refusal(
+        self,
+    ) -> None:
+        readme = self._seed_existing_checkout()
+
+        with (
+            patch.object(
+                service_mod, "_unoccupied", side_effect=lambda planner: planner
+            ),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            self._run("github.com/acme/repo")
+
+        self.assertIn("README.md", str(ctx.exception.code))
+        self.assertEqual(readme.read_text(encoding="utf-8"), "uncommitted work\n")
+
 
 if __name__ == "__main__":
     unittest.main()

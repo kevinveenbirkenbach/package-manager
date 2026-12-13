@@ -51,6 +51,35 @@ class CreateRepoService:
         self.git = GitBootstrapper()
         self.mirrors = MirrorBootstrapper()
 
+    def _render(
+        self, planner: CreateRepoPlanner, identifier: str, preview: bool
+    ) -> None:
+        """
+        Args:
+            planner: Plan of the repository being created.
+            identifier: The identifier as given, for the refusal message.
+            preview: Print instead of writing.
+
+        Raises:
+            SystemExit: When a template output appeared after the target
+                check; the existing file is left untouched.
+        """
+        try:
+            self.templates.render(
+                repo_dir=planner.repo_dir,
+                context=planner.template_context(
+                    author_name=get_config_value("user.name") or "Unknown Author",
+                    author_email=get_config_value("user.email")
+                    or "unknown@example.invalid",
+                ),
+                preview=preview,
+            )
+        except FileExistsError as error:
+            raise SystemExit(
+                f"[ERROR] {identifier} was not completed: {error}. The template "
+                "output appeared after the target check and was left untouched."
+            ) from error
+
     def run(
         self,
         *,
@@ -86,18 +115,7 @@ class CreateRepoService:
         else:
             os.makedirs(planner.repo_dir, exist_ok=True)
 
-        author_name = get_config_value("user.name") or "Unknown Author"
-        author_email = get_config_value("user.email") or "unknown@example.invalid"
-
-        self.templates.render(
-            repo_dir=planner.repo_dir,
-            context=planner.template_context(
-                author_name=author_name,
-                author_email=author_email,
-            ),
-            preview=preview,
-        )
-
+        self._render(planner, identifier, preview)
         self.git.init_repo(planner.repo_dir, preview=preview)
 
         self.mirrors.write_defaults(
