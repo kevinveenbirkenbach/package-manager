@@ -91,6 +91,48 @@ class ConfigAddTests(unittest.TestCase):
         with open(self.path, "rb") as f:
             self.assertEqual(f.read(), before)
 
+    def test_empty_required_flags_exit_2_even_in_a_terminal(self):
+        tty = io.StringIO()
+        tty.isatty = lambda: True
+        with (
+            patch("sys.stdin", tty),
+            redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            config_add(
+                _parse(["--provider", "", "--account", "", "--repository", ""]),
+                {},
+                self.path,
+            )
+
+        self.assertEqual(raised.exception.code, 2)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_numeric_repository_in_the_file_counts_as_duplicate(self):
+        with open(self.path, "w") as f:
+            f.write(
+                "repositories:\n"
+                "- provider: github.com\n  account: alice\n  repository: 2048\n"
+            )
+        with open(self.path, "rb") as f:
+            before = f.read()
+
+        with self.assertRaises(SystemExit) as raised:
+            self._add(
+                [
+                    "--provider",
+                    "github.com",
+                    "--account",
+                    "alice",
+                    "--repository",
+                    "2048",
+                ]
+            )
+
+        self.assertEqual(raised.exception.code, 1)
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), before)
+
     def test_command_flag_keeps_the_config_command_dispatch(self):
         args = _parse([*FULL_FLAGS, "--command", "tool-cli"])
 

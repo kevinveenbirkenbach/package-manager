@@ -7,6 +7,7 @@ from typing import Any, NoReturn
 
 import yaml
 
+from pkgmgr.core.config.load import _repo_key
 from pkgmgr.core.config.save import save_user_config
 
 REQUIRED_FIELDS = ("provider", "account", "repository")
@@ -52,15 +53,18 @@ def _fail(code: int, message: str) -> NoReturn:
     sys.exit(code)
 
 
-def _identity(entry: dict[str, Any]) -> tuple[Any, ...]:
+def _flags_given(args: Namespace) -> bool:
     """
     Args:
-        entry: Repository entry.
+        args: Parsed ``config add`` arguments.
 
     Returns:
-        The provider, account and repository of the entry.
+        True when any entry flag was passed, even with an empty value.
     """
-    return tuple(entry.get(key) for key in REQUIRED_FIELDS)
+    fields = REQUIRED_FIELDS + OPTIONAL_FIELDS
+    return args.entry_ignore or any(
+        getattr(args, f"entry_{key}") is not None for key in fields
+    )
 
 
 def _flag_entry(args: Namespace) -> dict[str, Any]:
@@ -95,8 +99,8 @@ def _add_flag_entry(entry: dict[str, Any], user_config_path: str) -> None:
     if missing:
         _fail(2, f"config add: missing {', '.join(missing)}")
     user_config = _load_user_config(user_config_path)
-    if any(_identity(e) == _identity(entry) for e in user_config["repositories"]):
-        _fail(1, f"config add: {'/'.join(_identity(entry))} already exists")
+    if any(_repo_key(e) == _repo_key(entry) for e in user_config["repositories"]):
+        _fail(1, f"config add: {'/'.join(_repo_key(entry))} already exists")
     _append_entry(user_config, entry, user_config_path)
 
 
@@ -111,9 +115,8 @@ def config_add(args: Namespace, config, user_config_path: str) -> None:
         SystemExit: Status 2 without flags outside a terminal, or as raised
             by the flag path.
     """
-    entry = _flag_entry(args)
-    if entry:
-        _add_flag_entry(entry, user_config_path)
+    if _flags_given(args):
+        _add_flag_entry(_flag_entry(args), user_config_path)
         return
     if not sys.stdin.isatty():
         _fail(
