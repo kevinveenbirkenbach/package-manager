@@ -90,7 +90,7 @@ def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
             this call created is removed first, a pre-existing one never is.
     """
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
     except FileExistsError:
         return False
     try:
