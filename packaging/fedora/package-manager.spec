@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.7.1
+Version:        2.8.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,12 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.8.0-1
+- Added:
+
+- - CLI: *pkgmgr --version* prints the running pkgmgr version, config-free
+- - CLI: *pkgmgr --version --json* adds the features callers can check
+
 * Sat Dec 12 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.7.1-1
 - Fixed:
 

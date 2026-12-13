@@ -32,7 +32,7 @@
         rec {
           pkgmgr = pyPkgs.buildPythonApplication {
             pname   = "package-manager";
-            version = "2.7.1";
+            version = "2.8.0";
 
             # Use the git repo as source
             src = ./.;

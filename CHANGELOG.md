@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.0] - 2026-12-13
+
+Added:
+
+- CLI: *pkgmgr --version* prints the running pkgmgr version, config-free
+- CLI: *pkgmgr --version --json* adds the features callers can check
+
 ## [2.7.1] - 2026-12-12
 
 Fixed:
