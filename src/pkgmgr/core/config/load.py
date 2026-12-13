@@ -160,7 +160,7 @@ def _existing_mode(path: Path, config_dir: Path) -> int | None:
         ) from None
 
 
-def _reject_unusable_config_dir(config_dir: Path) -> None:
+def reject_unusable_config_dir(config_dir: Path) -> None:
     """
     Args:
       config_dir: The user config directory.
@@ -295,7 +295,7 @@ def load_config(user_config_path: str) -> dict[str, Any]:
     if not str(config_dir):
         config_dir = Path(os.path.expanduser("~/.config/pkgmgr"))
 
-    _reject_unusable_config_dir(config_dir)
+    reject_unusable_config_dir(config_dir)
 
     user_cfg_name = user_cfg_path.name
 

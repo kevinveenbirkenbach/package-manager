@@ -58,5 +58,23 @@ class ConfigEditTests(unittest.TestCase):
         call.assert_called_once_with(["nano", "config.yaml"])
 
 
+class ConfigDeleteTests(unittest.TestCase):
+    def test_delete_refuses_a_dangling_config_dir_link(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        link = os.path.join(tmp.name, "pkgmgr")
+        os.symlink(os.path.join(tmp.name, "unmounted"), link)
+        args = types.SimpleNamespace(subcommand="delete", all=False, identifiers=["x"])
+        ctx = types.SimpleNamespace(user_config_path=os.path.join(link, "config.yaml"))
+
+        with (
+            patch.object(config_cmd, "save_user_config") as save,
+            self.assertRaises(FileNotFoundError),
+        ):
+            config_cmd.handle_config(args, ctx)
+
+        save.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
