@@ -73,13 +73,19 @@ def _flag_entry(args: Namespace) -> dict[str, Any]:
         args: Parsed ``config add`` arguments.
 
     Returns:
-        The entry built from the given flags, without unset fields.
+        The entry built from the given flags: empty required fields are left
+        out, optional fields passed empty are kept to override a lower layer.
     """
     entry: dict[str, Any] = {
         key: getattr(args, f"entry_{key}")
-        for key in REQUIRED_FIELDS + OPTIONAL_FIELDS
+        for key in REQUIRED_FIELDS
         if getattr(args, f"entry_{key}")
     }
+    entry.update(
+        (key, getattr(args, f"entry_{key}"))
+        for key in OPTIONAL_FIELDS
+        if getattr(args, f"entry_{key}") is not None
+    )
     if args.entry_ignore:
         entry["ignore"] = True
     return entry

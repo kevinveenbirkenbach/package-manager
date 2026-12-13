@@ -138,6 +138,12 @@ class ConfigAddTests(unittest.TestCase):
 
         self.assertEqual((args.command, args.subcommand), ("config", "add"))
 
+    def test_empty_optional_flags_are_kept_to_clear_a_lower_layer(self):
+        self._add([*FULL_FLAGS, "--replacement", "", "--command", ""])
+
+        entry = self._repositories()[0]
+        self.assertEqual((entry["replacement"], entry["command"]), ("", ""))
+
 
 if __name__ == "__main__":
     unittest.main()
