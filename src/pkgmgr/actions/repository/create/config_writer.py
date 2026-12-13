@@ -11,6 +11,19 @@ from pkgmgr.core.config.save import save_user_config
 Repository = dict[str, Any]
 
 
+def _port_key(port: object) -> str:
+    """
+    Args:
+        port: a port as configured or parsed; None, empty, text or a number.
+
+    Returns:
+        The port without leading zeros, so '02222' and 2222 compare equal,
+        or '' when there is no port.
+    """
+    text = str(port or "")
+    return str(int(text)) if text.isdecimal() else text
+
+
 def _configured(
     repositories: list[Repository], host: str, port: str | None, owner: str, name: str
 ) -> Repository | None:
@@ -36,7 +49,7 @@ def _configured(
             name,
         ):
             continue
-        if str(repo.get("port") or "") != str(port or ""):
+        if _port_key(repo.get("port")) != _port_key(port):
             raise SystemExit(
                 f"[ERROR] {host}/{owner}/{name} is already configured "
                 f"with port {repo.get('port')!r}, not {port!r}. Both "

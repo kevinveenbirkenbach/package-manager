@@ -97,6 +97,22 @@ class TestCreateTargetGuard(unittest.TestCase):
         self.assertIn("2222", str(ctx.exception.code))
         self.assertFalse(self.target.exists())
 
+    def test_url_port_matches_configured_shorthand_with_leading_zero(self) -> None:
+        configured = {
+            "provider": "git.example.org",
+            "account": "acme",
+            "repository": "repo",
+            "port": "02222",
+        }
+
+        self._run("ssh://git@git.example.org:2222/acme/repo.git", [configured])
+
+        self.assertTrue(
+            (
+                self.repos_base / "git.example.org" / "acme" / "repo" / "README.md"
+            ).exists()
+        )
+
     def test_render_never_overwrites_an_existing_file(self) -> None:
         readme = self._seed_existing_checkout()
 
