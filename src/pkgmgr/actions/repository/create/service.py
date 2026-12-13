@@ -25,9 +25,13 @@ def _unoccupied(planner: CreateRepoPlanner) -> CreateRepoPlanner:
         SystemExit: when repo_dir exists and is no empty directory.
     """
     repo_dir = planner.repo_dir
-    if os.path.lexists(repo_dir) and not (
-        os.path.isdir(repo_dir) and not os.listdir(repo_dir)
-    ):
+    try:
+        unoccupied = not os.path.lexists(repo_dir) or (
+            os.path.isdir(repo_dir) and not os.listdir(repo_dir)
+        )
+    except FileNotFoundError:
+        unoccupied = True
+    if not unoccupied:
         raise SystemExit(
             f"[ERROR] Target '{repo_dir}' already exists and is not an empty "
             "directory. Refusing to create a repository there."

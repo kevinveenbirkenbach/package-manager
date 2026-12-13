@@ -80,6 +80,16 @@ class TestCreateTargetGuard(unittest.TestCase):
             (self.target / "README.md").read_text(encoding="utf-8"), "# repo\n"
         )
 
+    def test_a_target_removed_during_the_check_counts_as_absent(self) -> None:
+        self.target.mkdir(parents=True)
+
+        with patch.object(service_mod.os, "listdir", side_effect=FileNotFoundError):
+            self._run("github.com/acme/repo")
+
+        self.assertEqual(
+            (self.target / "README.md").read_text(encoding="utf-8"), "# repo\n"
+        )
+
     def test_port_identifier_refused_on_checkout_sharing_its_path(self) -> None:
         readme = self._seed_existing_checkout()
 
