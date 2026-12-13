@@ -91,6 +91,27 @@ class ConfigAddTests(unittest.TestCase):
         with open(self.path, "rb") as f:
             self.assertEqual(f.read(), before)
 
+    def test_padded_identity_flags_count_as_duplicate(self):
+        self._add(FULL_FLAGS)
+        with open(self.path, "rb") as f:
+            before = f.read()
+
+        with self.assertRaises(SystemExit) as raised:
+            self._add(
+                [
+                    "--provider",
+                    " github.com ",
+                    "--account",
+                    " alice ",
+                    "--repository",
+                    " tool ",
+                ]
+            )
+
+        self.assertEqual(raised.exception.code, 1)
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), before)
+
     def test_empty_required_flags_exit_2_even_in_a_terminal(self):
         tty = io.StringIO()
         tty.isatty = lambda: True

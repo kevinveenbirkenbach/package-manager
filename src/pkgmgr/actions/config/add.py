@@ -76,16 +76,15 @@ def _flag_entry(args: Namespace) -> dict[str, Any]:
         The entry built from the given flags: empty required fields are left
         out, optional fields passed empty are kept to override a lower layer.
     """
-    entry: dict[str, Any] = {
-        key: getattr(args, f"entry_{key}")
-        for key in REQUIRED_FIELDS
-        if getattr(args, f"entry_{key}")
+    given = {
+        key: value.strip()
+        for key in REQUIRED_FIELDS + OPTIONAL_FIELDS
+        if (value := getattr(args, f"entry_{key}")) is not None
     }
-    entry.update(
-        (key, getattr(args, f"entry_{key}"))
-        for key in OPTIONAL_FIELDS
-        if getattr(args, f"entry_{key}") is not None
-    )
+    entry: dict[str, Any] = {
+        key: given[key] for key in REQUIRED_FIELDS if given.get(key)
+    }
+    entry.update((key, given[key]) for key in OPTIONAL_FIELDS if key in given)
     if args.entry_ignore:
         entry["ignore"] = True
     return entry
