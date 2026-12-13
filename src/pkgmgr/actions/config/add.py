@@ -1,8 +1,127 @@
+from __future__ import annotations
+
 import os
+import sys
+from argparse import Namespace
+from typing import Any, NoReturn
 
 import yaml
 
 from pkgmgr.core.config.save import save_user_config
+
+REQUIRED_FIELDS = ("provider", "account", "repository")
+OPTIONAL_FIELDS = ("command", "description", "replacement", "alias")
+
+
+def _load_user_config(user_config_path: str) -> dict[str, Any]:
+    """
+    Args:
+        user_config_path: Path of the user config file.
+
+    Returns:
+        The parsed user config with a ``repositories`` list.
+    """
+    user_config: dict[str, Any] = {}
+    if os.path.exists(user_config_path):
+        with open(user_config_path) as f:
+            user_config = yaml.safe_load(f) or {}
+    user_config.setdefault("repositories", [])
+    return user_config
+
+
+def _append_entry(
+    user_config: dict[str, Any], entry: dict[str, Any], user_config_path: str
+) -> None:
+    """
+    Args:
+        user_config: Loaded user config to extend.
+        entry: Repository entry to append.
+        user_config_path: Path the extended config is saved to.
+    """
+    user_config["repositories"].append(entry)
+    save_user_config(user_config, user_config_path)
+
+
+def _fail(code: int, message: str) -> NoReturn:
+    """
+    Args:
+        code: Process exit status.
+        message: Text written to stderr before exiting.
+    """
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def _identity(entry: dict[str, Any]) -> tuple[Any, ...]:
+    """
+    Args:
+        entry: Repository entry.
+
+    Returns:
+        The provider, account and repository of the entry.
+    """
+    return tuple(entry.get(key) for key in REQUIRED_FIELDS)
+
+
+def _flag_entry(args: Namespace) -> dict[str, Any]:
+    """
+    Args:
+        args: Parsed ``config add`` arguments.
+
+    Returns:
+        The entry built from the given flags, without unset fields.
+    """
+    entry: dict[str, Any] = {
+        key: getattr(args, f"entry_{key}")
+        for key in REQUIRED_FIELDS + OPTIONAL_FIELDS
+        if getattr(args, f"entry_{key}")
+    }
+    if args.entry_ignore:
+        entry["ignore"] = True
+    return entry
+
+
+def _add_flag_entry(entry: dict[str, Any], user_config_path: str) -> None:
+    """
+    Args:
+        entry: Repository entry built from flags.
+        user_config_path: Path of the user config file.
+
+    Raises:
+        SystemExit: Status 2 when a required flag is missing, status 1 when
+            the entry already exists.
+    """
+    missing = [f"--{key}" for key in REQUIRED_FIELDS if key not in entry]
+    if missing:
+        _fail(2, f"config add: missing {', '.join(missing)}")
+    user_config = _load_user_config(user_config_path)
+    if any(_identity(e) == _identity(entry) for e in user_config["repositories"]):
+        _fail(1, f"config add: {'/'.join(_identity(entry))} already exists")
+    _append_entry(user_config, entry, user_config_path)
+
+
+def config_add(args: Namespace, config, user_config_path: str) -> None:
+    """
+    Args:
+        args: Parsed ``config add`` arguments.
+        config: Merged configuration passed to the interactive flow.
+        user_config_path: Path of the user config file.
+
+    Raises:
+        SystemExit: Status 2 without flags outside a terminal, or as raised
+            by the flag path.
+    """
+    entry = _flag_entry(args)
+    if entry:
+        _add_flag_entry(entry, user_config_path)
+        return
+    if not sys.stdin.isatty():
+        _fail(
+            2,
+            "config add needs --provider, --account and --repository "
+            "when not run in a terminal",
+        )
+    interactive_add(config, user_config_path)
 
 
 def interactive_add(config, USER_CONFIG_PATH: str):
@@ -29,13 +148,6 @@ def interactive_add(config, USER_CONFIG_PATH: str):
             print(f"{key}: {value}")
     confirm = input("Add this entry to user config? (y/N): ").strip().lower()
     if confirm == "y":
-        if os.path.exists(USER_CONFIG_PATH):
-            with open(USER_CONFIG_PATH) as f:
-                user_config = yaml.safe_load(f) or {}
-        else:
-            user_config = {"repositories": []}
-        user_config.setdefault("repositories", [])
-        user_config["repositories"].append(new_entry)
-        save_user_config(user_config, USER_CONFIG_PATH)
+        _append_entry(_load_user_config(USER_CONFIG_PATH), new_entry, USER_CONFIG_PATH)
     else:
         print("Entry not added.")

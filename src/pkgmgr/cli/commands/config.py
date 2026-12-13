@@ -11,7 +11,7 @@ from typing import Any
 
 import yaml
 
-from pkgmgr.actions.config.add import interactive_add
+from pkgmgr.actions.config.add import config_add
 from pkgmgr.actions.config.init import config_init
 from pkgmgr.actions.config.show import show_config
 from pkgmgr.cli.context import CLIContext
@@ -104,7 +104,7 @@ def handle_config(args, ctx: CLIContext) -> None:
         return
 
     if args.subcommand == "add":
-        interactive_add(ctx.config_merged, user_config_path)
+        config_add(args, ctx.config_merged, user_config_path)
         return
 
     if args.subcommand == "edit":
