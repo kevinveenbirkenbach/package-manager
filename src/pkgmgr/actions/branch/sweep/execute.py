@@ -10,7 +10,7 @@ from pkgmgr.core.git.queries import UNSAFE_CONFIG, local_config
 from pkgmgr.core.git.run import SCAN_FLAGS
 
 from ..default_ref import _sha
-from ..held import _common_dir, _held_branches
+from ..held import _common_dir, _held_branches, foreign_hold, holds_or_error
 from ..nofollow import remove_tree
 from . import probes
 from .classify import _build, _snapshot
@@ -100,6 +100,23 @@ def _run_fini_hook(repo: Repo, path: str) -> None:
     )
 
 
+def _hook_hold(repo: Repo, item: Item) -> str | None:
+    """
+    Args:
+        repo: the planned repository.
+        item: an item whose actions delete its local branch.
+
+    Returns:
+        What holds the branch beyond the item's own linked worktree, as
+        foreign_hold reads it, or why the holds are unreadable; else None.
+    """
+    holds = holds_or_error(repo.repo)
+    if isinstance(holds, Exception):
+        return f"holds unreadable: {_describe(holds)}"
+    meta = _linked_meta(_registrations(repo.repo), item.worktree)
+    return foreign_hold(holds.get(item.branch) or [], meta)
+
+
 def _changed_by_hook(repo: Repo, item: Item) -> str | None:
     path = item.worktree
     dirty, unread, _ = _read_worktree(Item(branch=None, worktree=path), True)
@@ -109,6 +126,9 @@ def _changed_by_hook(repo: Repo, item: Item) -> str | None:
         return "HEAD moved"
     if item.branch and _sha(repo.repo, f"refs/heads/{item.branch}") != item.local_sha:
         return f"branch {item.branch} moved"
+    hold = _hook_hold(repo, item) if "local-branch" in item.actions else None
+    if hold:
+        return hold
     return _busy(probes._process_cwds(), path) if repo.host_ns else None
 
 

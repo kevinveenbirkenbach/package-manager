@@ -215,6 +215,22 @@ class TestCleanupScopes(WorktreeFixture, unittest.TestCase):
         self.assertTrue(os.path.isdir(self.merged_wt))
         self.assertNotEqual(git(self.repo, "rev-parse", "merged"), item.local_sha)
 
+    def test_fini_hook_symbolic_ref_keeps_worktree_and_branch(self) -> None:
+        alias = ["git", "symbolic-ref", "refs/heads/alias", "refs/heads/merged"]
+        plan = self._plan(host_ns=True, cwds={}, hooks=self._fini_pins(alias))
+        item = self._items(plan)["merged"]
+        self.assertIn("local-branch", item.actions)
+
+        self._execute(plan, item)
+
+        self.assertEqual(
+            item.result,
+            "skipped: changed during worktree-fini "
+            "(target of symbolic ref refs/heads/alias)",
+        )
+        self.assertTrue(os.path.isdir(self.merged_wt))
+        self.assertEqual(git(self.repo, "rev-parse", "merged"), item.local_sha)
+
     def test_fini_hook_timeout_kills_its_process_group(self) -> None:
         self._pushed_worktree("spawner", None)
         marker = os.path.join(self.root, "grandchild-ran")
