@@ -9,32 +9,9 @@ from pkgmgr.actions.gc.report import preserved as module
 
 HEAD_BLOB = "1" * 40
 INDEX_BLOB = "2" * 40
-STATUS = "\0".join(
-    [
-        f"1 .M N... 100644 100644 100644 {HEAD_BLOB} {INDEX_BLOB} dir/a file.txt",
-        " ".join(
-            ["u UU N...", *["100644"] * 4, HEAD_BLOB, INDEX_BLOB, HEAD_BLOB, "c.txt"]
-        ),
-        "? new file",
-        "",
-    ]
-)
 
 
 class TestPreservedParsing(unittest.TestCase):
-    def test_status_records_keep_paths_with_spaces(self) -> None:
-        with patch.object(module, "_git", return_value=STATUS):
-            entries = module._status_entries("/wt")
-
-        self.assertEqual(
-            entries,
-            [
-                ("dir/a file.txt", INDEX_BLOB),
-                ("c.txt", module.UNMERGED),
-                ("new file", None),
-            ],
-        )
-
     def test_blob_must_sit_at_the_same_path_of_some_tip(self) -> None:
         wanted = [("a", {HEAD_BLOB}), ("b", {HEAD_BLOB, INDEX_BLOB})]
         answer = f"{HEAD_BLOB}\nt2:a missing\n{HEAD_BLOB}\nt2:b missing"

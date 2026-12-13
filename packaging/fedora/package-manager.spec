@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.7.0
+Version:        2.7.1
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,20 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sat Dec 12 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.7.1-1
+- Fixed:
+
+- - GC report: worktree changes are read without running a clone's filters
+- - GC report: a staged blob behind an assume-unchanged flag counts as work
+- - GC report: core.fileMode and core.symlinks are honoured like git does
+- - GC report: a path staged during the scan is never reported preserved
+- - GC report: names starting with a quote are hashed correctly
+- - Review: unstaged changes are diffed without gitattributes or filters
+- - Review: an unreadable or non-regular info/attributes skips Unstaged
+- - Review: unstaged files shown as binary by an attribute get the warning
+- - Review: the caller's git config overrides survive the attribute guard
+- - CI: Nix HTTP/2 is disabled to stop the Arch substitution hang
+
 * Thu Dec 10 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.7.0-1
 - Added:
 
