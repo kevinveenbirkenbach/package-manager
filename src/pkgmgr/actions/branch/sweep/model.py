@@ -14,7 +14,7 @@ Snapshot = tuple[
     dict[int, str],
     dict[str, tuple[str | None, int | None, int | None, bool]],
     Registrations,
-    Callable[[], dict[str, list[str]]],
+    Callable[[], dict[str, list[str]] | Exception],
 ]
 
 # PROC_PID_INIT_INO: only the initial PID namespace sees every process of the host.

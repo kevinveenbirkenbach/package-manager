@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 
 from pkgmgr.core.git import GitRunError, run
+from pkgmgr.core.git.errors import GitBaseError
 
 HELD_FILES = (
     ("rebase-merge/head-name", "rebase in progress"),
@@ -69,6 +70,21 @@ def _holds(repo_root: str) -> dict[str, list[str]]:
     for git_dir in git_dirs:
         _state_file_holds(git_dir, holds)
     return holds
+
+
+def holds_or_error(repo_root: str) -> dict[str, list[str]] | Exception:
+    """
+    Args:
+        repo_root: main worktree root of the repository.
+
+    Returns:
+        What _holds reads, or the error that made the holds unreadable, so a
+        cache around this call keeps a failed read too.
+    """
+    try:
+        return _holds(repo_root)
+    except (GitBaseError, OSError, ValueError) as exc:
+        return exc
 
 
 def _held_branches(repo_root: str) -> dict[str, str]:

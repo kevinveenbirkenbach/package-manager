@@ -8,7 +8,8 @@ import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
-from pkgmgr.actions.branch import gc
+from pkgmgr.actions.branch import gc, held
+from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.actions.branch.sweep import classify, probes
 from pkgmgr.actions.branch.sweep import execute as gc_execute
 from pkgmgr.core.git import run
@@ -73,9 +74,7 @@ class TestHeldBranchesReadOnce(unittest.TestCase):
     def _run(self, *, cached: bool, apply: bool) -> tuple[dict, int]:
         out = io.StringIO()
         with ExitStack() as stack:
-            held = stack.enter_context(
-                patch.object(classify, "_holds", wraps=classify._holds)
-            )
+            reads = stack.enter_context(patch.object(held, "_holds", wraps=held._holds))
             if not cached:
                 stack.enter_context(
                     patch.object(classify, "cache", side_effect=lambda func: func)
@@ -99,7 +98,7 @@ class TestHeldBranchesReadOnce(unittest.TestCase):
                 hooks={},
             )
         self.assertEqual(code, 0)
-        return json.loads(out.getvalue()), held.call_count
+        return json.loads(out.getvalue()), reads.call_count
 
     def _items(self, plan: dict) -> dict:
         return {i["branch"]: i for i in plan["repos"][0]["items"]}
@@ -120,6 +119,31 @@ class TestHeldBranchesReadOnce(unittest.TestCase):
         deletable = sorted(n for n, i in items.items() if i["actions"])
         free = [0, *range(5, MERGED)]
         self.assertEqual(deletable, [f"merged-{i:03d}" for i in free])
+
+    def test_unreadable_holds_are_read_once_per_snapshot(self) -> None:
+        options = gc.PlanOptions(
+            merged_into=[],
+            sizes=False,
+            min_age=None,
+            scope="all",
+            activity=False,
+            hooks={},
+            fetch=False,
+            forge_source=lambda _urls: ForgeFacts(),
+        )
+        with (
+            patch.object(
+                held, "_holds", side_effect=ValueError("invalid state file")
+            ) as reads,
+            patch.object(probes, "_process_cwds", return_value={}),
+        ):
+            plan = gc.plan_repo(self.repo, [], True, options)
+
+        self.assertEqual(reads.call_count, 1)
+        unreadable = [
+            i.branch for i in plan.items if "holds unreadable" in (i.skip or "")
+        ]
+        self.assertGreaterEqual(len(unreadable), 2)
 
     def test_branch_held_after_the_plan_is_not_deleted(self) -> None:
         rebuilt: list[str] = []

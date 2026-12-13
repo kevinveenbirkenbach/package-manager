@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from functools import cache
 
 from pkgmgr.actions.worktree.hooks import FINI_HOOK
-from pkgmgr.core.git.errors import GitBaseError, GitRunError
+from pkgmgr.core.git.errors import GitRunError
 from pkgmgr.core.git.run import END_OF_OPTIONS
 
-from ..held import _holds, foreign_hold
+from ..held import foreign_hold, holds_or_error
 from . import probes
 from .model import (
     FORGE_UNAVAILABLE,
@@ -431,12 +431,12 @@ def _branch_holds(c: Candidate) -> list[str]:
         GitBaseError, OSError, ValueError: under scope `local`, which refuses
             the repository then.
     """
-    try:
-        return c.snapshot[5]().get(c.item.branch) or []
-    except (GitBaseError, OSError, ValueError) as exc:
+    holds = c.snapshot[5]()
+    if isinstance(holds, Exception):
         if c.repo.scope == "local":
-            raise
-        return [f"holds unreadable: {_describe(exc)}"]
+            raise holds
+        return [f"holds unreadable: {_describe(holds)}"]
+    return holds.get(c.item.branch) or []
 
 
 def _local_actions(c: Candidate) -> list[str]:
@@ -467,7 +467,7 @@ def _snapshot(repo: Repo) -> tuple[list[Worktree], Snapshot]:
         cwds,
         tracking,
         _registrations(repo.repo),
-        cache(lambda: _holds(repo.repo)),
+        cache(lambda: holds_or_error(repo.repo)),
     )
 
 
