@@ -51,6 +51,37 @@ class TestIntegrationReposCreatePreview(unittest.TestCase):
         self.assertEqual(called["preview"], True)
         self.assertEqual(create_repo.call_args.args[0], "github.com/acme/repo")
 
+    def test_repos_create_attempts_every_identifier_after_a_refusal(self) -> None:
+        from pkgmgr.cli.commands import repos as repos_mod
+
+        ctx = SimpleNamespace(
+            repositories_base_dir="Repositories",
+            binaries_dir="bin",
+            all_repositories=[],
+            config_merged={"repositories": []},
+            user_config_path="user.yml",
+        )
+        args = SimpleNamespace(
+            command="create",
+            identifiers=["github.com/acme/a", "github.com/acme/b"],
+            remote=False,
+            preview=True,
+        )
+
+        with (
+            patch(
+                "pkgmgr.cli.commands.repos.create_repo",
+                side_effect=[SystemExit("occupied"), None],
+            ) as create_repo,
+            redirect_stdout(io.StringIO()),
+            patch("sys.stderr", new_callable=io.StringIO),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            repos_mod.handle_repos_command(args, ctx, selected=[])
+
+        self.assertEqual(create_repo.call_count, 2)
+        self.assertEqual(raised.exception.code, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

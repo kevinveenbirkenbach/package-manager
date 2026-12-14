@@ -12,7 +12,9 @@ These tests focus on the wiring layer:
 from __future__ import annotations
 
 import argparse
+import io
 import unittest
+from contextlib import redirect_stderr
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
@@ -205,6 +207,30 @@ class TestReleaseCommand(unittest.TestCase):
             mock_get_repo_identifier.call_args_list,
             [call(repo1, selected), call(repo2, selected)],
         )
+
+    def _release_nothing(self, argv: list[str]) -> str:
+        from pkgmgr.cli.commands.release import handle_release
+
+        err = io.StringIO()
+        with (
+            patch("pkgmgr.cli.commands.release.run_release") as run_release,
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as exit_,
+        ):
+            handle_release(self._parse_release_args(argv), self._make_ctx([]), [])
+        self.assertEqual(exit_.exception.code, 1)
+        run_release.assert_not_called()
+        return err.getvalue()
+
+    def test_unmatched_identifier_fails_naming_it(self) -> None:
+        self.assertIn(
+            "media-library",
+            self._release_nothing(["release", "patch", "media-library"]),
+        )
+
+    @patch("pkgmgr.cli.commands.release.os.getcwd", return_value="/repos/unknown")
+    def test_unconfigured_current_directory_fails_naming_it(self, _getcwd) -> None:
+        self.assertIn("/repos/unknown", self._release_nothing(["release", "patch"]))
 
 
 if __name__ == "__main__":

@@ -269,6 +269,61 @@ class LoadConfigIntegrationUnitTests(unittest.TestCase):
             self.assertIsInstance(merged["repositories"], list)
 
 
+class ReadOnlyHomeTests(unittest.TestCase):
+    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
+    def test_missing_dir_under_read_only_parent_yields_defaults_and_writes_nothing(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as td:
+            empty_dir = Path(td) / "empty"
+            empty_dir.mkdir()
+            expected = load_config(str(empty_dir / "config.yaml"))
+
+            parent = Path(td) / "home" / ".config"
+            parent.mkdir(parents=True)
+            parent.chmod(0o500)
+            try:
+                merged = load_config(str(parent / "pkgmgr" / "config.yaml"))
+            finally:
+                parent.chmod(0o700)
+
+            self.assertEqual(merged, expected)
+            self.assertEqual(list(parent.iterdir()), [])
+
+    def test_dangling_config_dir_symlink_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            link = Path(td) / "pkgmgr"
+            link.symlink_to(Path(td) / "unmounted")
+            with self.assertRaises(FileNotFoundError):
+                load_config(str(link / "config.yaml"))
+
+    def test_dangling_ancestor_symlink_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            link = Path(td) / "config"
+            link.symlink_to(Path(td) / "unmounted")
+            with self.assertRaises(FileNotFoundError):
+                load_config(str(link / "pkgmgr" / "config.yaml"))
+
+    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
+    def test_config_under_an_inaccessible_ancestor_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            locked = Path(td) / "locked"
+            (locked / "pkgmgr").mkdir(parents=True)
+            locked.chmod(0o000)
+            try:
+                with self.assertRaises(PermissionError):
+                    load_config(str(locked / "pkgmgr" / "config.yaml"))
+            finally:
+                locked.chmod(0o700)
+
+    def test_config_dir_that_is_a_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            occupied = Path(td) / "pkgmgr"
+            occupied.write_text("", encoding="utf-8")
+            with self.assertRaises(NotADirectoryError):
+                load_config(str(occupied / "config.yaml"))
+
+
 class PackageDefaultKeysTests(unittest.TestCase):
     def _load(self, files: dict[str, dict]) -> dict:
         with tempfile.TemporaryDirectory() as td:

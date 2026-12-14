@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pkgmgr.actions.branch import gc
+from pkgmgr.actions.branch.sweep import classify
 
 SHA = "a" * 40
 
@@ -19,11 +19,11 @@ def _repo(merged_heads: dict[str, int]) -> SimpleNamespace:
 class TestMergedByOrder(unittest.TestCase):
     def _merged_by(self, *, line, patch_merged, merged_heads):
         with (
-            patch.object(gc, "_is_ancestor", return_value=False),
-            patch.object(gc, "_in_line", return_value=line),
-            patch.object(gc, "_patch_merged", return_value=patch_merged),
+            patch.object(classify, "_is_ancestor", return_value=False),
+            patch.object(classify, "_in_line", return_value=line),
+            patch.object(classify, "_patch_merged", return_value=patch_merged),
         ):
-            return gc._merged_by(_repo(merged_heads), SHA)
+            return classify._merged_by(_repo(merged_heads), SHA)
 
     def test_line_wins_over_forge(self):
         self.assertEqual(

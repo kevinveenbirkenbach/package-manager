@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import tempfile
 import unittest
+from contextlib import ExitStack, redirect_stdout
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 Repository = dict[str, Any]
 
@@ -109,11 +111,50 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
             self.assertEqual(data["folders"], [{"path": repo_path}])
             self.assertEqual(data["settings"], {})
 
-            run_cmd.assert_called_once_with(f'code "{workspace_file}"')
+            run_cmd.assert_called_once_with(["code", workspace_file])
 
-    def test_uses_existing_workspace_file_without_overwriting(self) -> None:
+    def _open_dotlinker(
+        self, workspaces_dir: str, run_cmd: MagicMock, *extra: Any
+    ) -> None:
+        """
+        Args:
+            workspaces_dir: the configured workspaces directory.
+            run_cmd: the mock that replaces run_command.
+            extra: further patches active during the call.
+        """
         from pkgmgr.cli.tools.vscode import open_vscode_workspace
 
+        ctx = SimpleNamespace(
+            config_merged={"directories": {"workspaces": workspaces_dir}},
+            all_repositories=[],
+        )
+        selected: list[Repository] = [
+            {"provider": "github.com", "account": "kevin", "repository": "dotlinker"}
+        ]
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch(
+                    "pkgmgr.cli.tools.vscode.shutil.which", return_value="/usr/bin/code"
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "pkgmgr.cli.tools.vscode.get_repo_identifier",
+                    return_value="dotlinker",
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "pkgmgr.cli.tools.vscode.resolve_repository_path",
+                    return_value="/new/path",
+                )
+            )
+            stack.enter_context(patch("pkgmgr.cli.tools.vscode.run_command", run_cmd))
+            for extra_patch in extra:
+                stack.enter_context(extra_patch)
+            open_vscode_workspace(ctx, selected)
+
+    def test_uses_existing_workspace_file_without_overwriting(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspaces_dir = os.path.join(tmp, "Workspaces")
             os.makedirs(workspaces_dir, exist_ok=True)
@@ -123,36 +164,69 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
             with open(workspace_file, "w", encoding="utf-8") as f:
                 json.dump(original, f)
 
-            ctx = SimpleNamespace(
-                config_merged={"directories": {"workspaces": workspaces_dir}},
-                all_repositories=[],
-            )
-            selected: list[Repository] = [
-                {
-                    "provider": "github.com",
-                    "account": "kevin",
-                    "repository": "dotlinker",
-                }
-            ]
-
-            with (
-                patch(
-                    "pkgmgr.cli.tools.vscode.shutil.which", return_value="/usr/bin/code"
-                ),
-                patch(
-                    "pkgmgr.cli.tools.vscode.get_repo_identifier",
-                    return_value="dotlinker",
-                ),
-                patch(
-                    "pkgmgr.cli.tools.vscode.resolve_repository_path",
-                    return_value="/new/path",
-                ),
-                patch("pkgmgr.cli.tools.vscode.run_command") as run_cmd,
-            ):
-                open_vscode_workspace(ctx, selected)
+            run_cmd = MagicMock()
+            self._open_dotlinker(workspaces_dir, run_cmd)
 
             with open(workspace_file, encoding="utf-8") as f:
                 data = json.load(f)
 
             self.assertEqual(data, original)
-            run_cmd.assert_called_once_with(f'code "{workspace_file}"')
+            run_cmd.assert_called_once_with(["code", workspace_file])
+
+    def test_a_failed_write_removes_the_incomplete_workspace_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspaces_dir = os.path.join(tmp, "Workspaces")
+            run_cmd = MagicMock()
+            failing_dump = patch(
+                "pkgmgr.cli.tools.vscode.json.dump",
+                side_effect=OSError("No space left on device"),
+            )
+
+            with self.assertRaises(OSError):
+                self._open_dotlinker(workspaces_dir, run_cmd, failing_dump)
+
+            self.assertEqual(os.listdir(workspaces_dir), [])
+            run_cmd.assert_not_called()
+
+    def test_a_shell_metacharacter_identifier_reaches_code_as_one_argument(
+        self,
+    ) -> None:
+        from pkgmgr.cli.tools.vscode import open_vscode_workspace
+
+        identifier = 'x"$(echo pwned);y`id`'
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(bin_dir)
+            code_cli = os.path.join(bin_dir, "code")
+            with open(code_cli, "w", encoding="utf-8") as f:
+                f.write(
+                    '#!/bin/sh\nprintf %s "$*" > "$0.argv"\nprintf %s "$#" >> "$0.argv"\n'
+                )
+            os.chmod(code_cli, 0o700)
+            workspaces_dir = os.path.join(tmp, "Workspaces")
+            ctx = SimpleNamespace(
+                config_merged={"directories": {"workspaces": workspaces_dir}},
+                all_repositories=[],
+            )
+            with (
+                patch.dict(
+                    os.environ, {"PATH": bin_dir + os.pathsep + os.environ["PATH"]}
+                ),
+                patch(
+                    "pkgmgr.cli.tools.vscode.get_repo_identifier",
+                    return_value=identifier,
+                ),
+                patch(
+                    "pkgmgr.cli.tools.vscode.resolve_repository_path",
+                    return_value=tmp,
+                ),
+                redirect_stdout(io.StringIO()),
+            ):
+                open_vscode_workspace(ctx, [{"repository": identifier}])
+
+            workspace_file = os.path.join(
+                workspaces_dir, f"{identifier}.code-workspace"
+            )
+            with open(code_cli + ".argv", encoding="utf-8") as f:
+                self.assertEqual(f.read(), workspace_file + "1")
+            self.assertTrue(os.path.isfile(workspace_file))

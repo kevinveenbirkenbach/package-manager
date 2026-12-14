@@ -16,6 +16,8 @@ import yaml
 
 from pkgmgr.actions.branch import gc, tree
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
+from pkgmgr.actions.branch.sweep import plan as gc_plan
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.parser import create_parser
@@ -107,7 +109,7 @@ class TestBranchTree(unittest.TestCase):
         self.patches = [
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc, "_process_cwds", return_value={}),
+            patch.object(probes, "_process_cwds", return_value={}),
             patch.object(
                 tree,
                 "_forge_access",
@@ -196,6 +198,25 @@ class TestBranchTree(unittest.TestCase):
             (False, "Secret Service locked"),
         )
 
+    def test_default_is_a_plain_branch_name_under_a_shadowing_branch(self) -> None:
+        git(self.repo, "branch", "origin/main")
+
+        self.assertEqual(self._entry()["default"], "main")
+
+    def test_default_takes_the_name_under_the_longest_remote(self) -> None:
+        with patch.object(gc, "_branch_names", return_value={"fork/main", "main"}):
+            self.assertEqual(self._entry()["default"], "main")
+
+    def test_an_unreadable_scan_warns_instead_of_raising(self) -> None:
+        for error in (
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+            PermissionError(13, "Permission denied"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                with patch.object(gc, "plan_repo", side_effect=error):
+                    warnings = self._entry()["warnings"]
+                self.assertTrue(warnings[0].startswith("scan failed:"), warnings)
+
     def test_yaml_prints_the_same_data(self) -> None:
         self.assertEqual(
             stable(yaml.safe_load(self._tree("yaml"))),
@@ -205,7 +226,7 @@ class TestBranchTree(unittest.TestCase):
     def test_tree_and_gc_share_every_state(self) -> None:
         out = io.StringIO()
         with (
-            patch.object(gc, "fetch_forge_facts", return_value=ForgeFacts()),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=ForgeFacts()),
             redirect_stdout(out),
         ):
             gc.cleanup(
