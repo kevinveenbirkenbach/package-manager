@@ -92,7 +92,7 @@ def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
     """
     with locked(os.path.realpath(path)):
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
             return False
         try:
