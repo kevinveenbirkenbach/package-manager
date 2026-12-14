@@ -17,7 +17,13 @@ from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.lock import locked
 
 from . import gc
-from .gc_forge import GITHUB_HOST, ForgeFacts, facts_with_token, github_slugs
+from .gc_forge import (
+    GITHUB_HOST,
+    ForgeFacts,
+    ForgeSource,
+    facts_with_token,
+    github_slugs,
+)
 
 WORKTREES_ROOT = os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -209,6 +215,27 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
     return {"pull": found.pull, "push": found.push, "source": found.source}
 
 
+def _scan_options(source: ForgeSource) -> gc.PlanOptions:
+    """
+    Args:
+        source: remote name -> URL to forge facts.
+
+    Returns:
+        The plan options of a tree scan: scope `all` with activity, no fetch,
+        no merged-into lines, sizes, age limit or hooks.
+    """
+    return gc.PlanOptions(
+        merged_into=[],
+        sizes=False,
+        min_age=None,
+        scope="all",
+        activity=True,
+        hooks={},
+        fetch=False,
+        forge_source=source,
+    )
+
+
 def _scan(
     root: str,
     known: bool,
@@ -230,31 +257,23 @@ def _scan(
 
     entry["missing"] = False
     try:
-        repo = gc.plan_repo(
-            root,
-            containers,
-            host_ns,
-            merged_into=[],
-            sizes=False,
-            min_age=None,
-            scope="all",
-            activity=True,
-            hooks={},
-            fetch=False,
-            forge_source=source,
-        )
+        repo = gc.plan_repo(root, containers, host_ns, _scan_options(source))
         registrations = gc._registrations(root)
-    except GitBaseError as exc:
+        default_names = (
+            gc._branch_names(root, repo.default, repo.remotes)
+            if repo.default
+            else set()
+        )
+    except (GitBaseError, OSError, ValueError) as exc:
         entry["warnings"] = [f"scan failed: {str(exc).strip().splitlines()[0]}"]
         return entry
-    owner = next((r for r in repo.remotes if repo.default.startswith(f"{r}/")), None)
     items = [asdict(item) for item in repo.items]
     for item in items:
         git_dir = _git_dir(root, registrations, item["worktree"])
         item["flow"] = _flow(git_dir, item, repo.warnings)
     entry.update(
         remote=repo.urls[repo.remotes[0]] if repo.remotes else None,
-        default=repo.default.removeprefix(f"{owner}/") if owner else repo.default,
+        default=min(sorted(default_names), key=len, default=repo.default),
         forge=sources[0],
         warnings=repo.warnings,
         items=items,

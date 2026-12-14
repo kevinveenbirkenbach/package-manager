@@ -5,12 +5,16 @@ import json
 import os
 import subprocess
 import unittest
-from contextlib import redirect_stdout
+from collections.abc import Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
+from pkgmgr.actions.branch.sweep import execute as gc_execute
+from pkgmgr.actions.branch.sweep import plan as gc_plan
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.parser import create_parser
 from tests.support.git_sandbox import git, isolated_root, origin_and_repo
@@ -83,20 +87,32 @@ class GcFixture:
         containers: list[gc.Container] | None = None,
     ) -> gc.Repo:
         with (
-            patch.object(gc, "fetch_forge_facts", return_value=self.forge),
-            patch.object(gc, "_process_cwds", return_value=cwds),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
+            patch.object(probes, "_process_cwds", return_value=cwds),
         ):
             return gc.plan_repo(
                 self.repo,
                 containers or [],
                 host_ns,
-                merged_into=merged_into or [],
-                sizes=sizes,
-                min_age=min_age,
-                scope=scope,
-                activity=activity,
-                hooks=hooks or {},
+                gc.PlanOptions(
+                    merged_into=merged_into or [],
+                    sizes=sizes,
+                    min_age=min_age,
+                    scope=scope,
+                    activity=activity,
+                    hooks=hooks or {},
+                ),
             )
+
+    @contextmanager
+    def _host(self, cwds: dict[int, str]) -> Iterator[None]:
+        with (
+            patch.object(gc, "host_pid_namespace", return_value=True),
+            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
+            patch.object(probes, "_process_cwds", return_value=cwds),
+        ):
+            yield
 
     def _integration_line(self) -> str:
         git(self.repo, "checkout", "-b", "line", "main")
@@ -122,7 +138,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         item = self._items(plan)["merged"]
         meta = os.path.join(self.repo, ".git", "worktrees", "wt-merged")
 
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
         self.assertEqual(item.result, "done")
@@ -153,12 +169,12 @@ class TestBranchGc(GcFixture, unittest.TestCase):
             check=True,
             capture_output=True,
         )
-        self.assertTrue(gc._foreign_owned(self.merged_wt))
+        self.assertTrue(gc_execute._foreign_owned(self.merged_wt))
         plan = self._plan(host_ns=True, cwds={})
         item = self._items(plan)["merged"]
         meta = os.path.join(self.repo, ".git", "worktrees", "wt-merged")
 
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
         self.assertEqual(item.result, "done")
@@ -172,9 +188,9 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         meta = os.path.join(self.repo, ".git", "worktrees", "wt-merged")
 
         with (
-            patch.object(gc, "_process_cwds", return_value={}),
-            patch.object(gc, "_foreign_owned", return_value=True),
-            patch.object(gc, "_docker", return_value="") as docker,
+            patch.object(probes, "_process_cwds", return_value={}),
+            patch.object(gc_execute, "_foreign_owned", return_value=True),
+            patch.object(probes, "_docker", return_value="") as docker,
         ):
             gc.execute(plan, item)
 
@@ -201,7 +217,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         with open(os.path.join(self.merged_wt, "late.txt"), "w") as fh:
             fh.write("late")
 
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
         self.assertTrue(item.result.startswith("skipped: changed since plan"))
@@ -248,7 +264,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         item = self._items(plan)["-evil"]
         self.assertEqual(item.remotes, {"-r": sha})
 
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
         self.assertEqual(item.result, "done")
@@ -256,7 +272,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         self.assertEqual(git(other, "for-each-ref", "refs/heads/-evil"), "")
 
     def _fetches(self) -> int:
-        with patch.object(gc, "run", wraps=gc.run) as spy:
+        with patch.object(probes, "run", wraps=probes.run) as spy:
             self.plan = self._plan(host_ns=True, cwds={})
         return sum("fetch" in call.args[0] for call in spy.call_args_list)
 
@@ -276,7 +292,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         self.assertIsNone(item.skip)
         self.assertEqual(item.actions, ["worktree", "local-branch"])
 
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
         self.assertEqual(item.result, "done")
@@ -288,7 +304,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         item = self._items(plan)["merged"]
         git(self.repo, "config", "credential.helper", "false")
 
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
         self.assertEqual(
@@ -323,7 +339,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         plan = self._plan(host_ns=True, cwds={})
         item = self._items(plan)["merged"]
 
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
         self.assertEqual(item.result, "done")
@@ -339,7 +355,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         item = self._items(plan)["local-only"]
         self.assertEqual(item.actions, ["local-branch"])
 
-        with patch.object(gc, "_process_cwds", return_value={}):
+        with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
 
         self.assertEqual(item.result, "done")
@@ -348,13 +364,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
 
     def test_cleanup_json_and_refusal(self) -> None:
         out = io.StringIO()
-        with (
-            patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc, "fetch_forge_facts", return_value=self.forge),
-            patch.object(gc, "_process_cwds", return_value={}),
-            redirect_stdout(out),
-        ):
+        with self._host({}), redirect_stdout(out):
             code = gc.cleanup(
                 [self.repo],
                 scope="all",
@@ -449,6 +459,30 @@ class TestBranchGc(GcFixture, unittest.TestCase):
             hooks={os.path.realpath(self.repo): pins},
         )
         refresh.assert_called_once_with([self.repo])
+
+    def test_purge_never_prompts_an_item_left_without_actions(self) -> None:
+        self._branch_with_commit("remote-only")
+        git(self.repo, "branch", "-D", "remote-only")
+        git(self.repo, "config", "credential.helper", "store")
+        with (
+            self._host({}),
+            patch.object(probes, "_docker", return_value="") as docker,
+            patch("builtins.input", return_value="y") as prompt,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            gc.branch_purge(
+                [self.repo],
+                include=["remote-only"],
+                exclude=[],
+                merged_into=[],
+                sizes=False,
+                min_age=None,
+                hooks={},
+            )
+
+        self.assertEqual(prompt.call_count, 0)
+        docker.assert_not_called()
 
 
 if __name__ == "__main__":

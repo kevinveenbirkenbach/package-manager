@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
+from pkgmgr.actions.branch.sweep import plan as gc_plan
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.actions.gc.risk import docker_items, plan
 from tests.support.git_sandbox import git, isolated_root, origin_and_repo
 
@@ -242,21 +244,26 @@ class RiskPlanFixture:
         )
 
     def run_gc(self, level: str, apply: bool = False) -> tuple[int, dict, str]:
+        return self.run_gc_on([self.repo], level, apply)
+
+    def run_gc_on(
+        self, roots: list[str], level: str, apply: bool
+    ) -> tuple[int, dict, str]:
         out, err = io.StringIO(), io.StringIO()
         no_gc_docker = AssertionError("gc must not call docker for low items")
         with (
             patch.object(gc, "host_pid_namespace", return_value=self.host_ns),
             patch.object(plan, "host_pid_namespace", return_value=self.host_ns),
-            patch.object(gc, "_process_cwds", return_value={}),
+            patch.object(probes, "_process_cwds", return_value={}),
             patch.object(plan, "_process_cwds", return_value={}),
             patch.object(gc, "list_compose_containers", return_value=self.containers),
-            patch.object(gc, "fetch_forge_facts", return_value=self.forge),
-            patch.object(gc, "_docker", side_effect=no_gc_docker),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
+            patch.object(probes, "_docker", side_effect=no_gc_docker),
             patch.object(docker_items, "_docker", side_effect=self.docker),
             redirect_stdout(out),
             redirect_stderr(err),
         ):
-            code = plan.risk_cleanup([self.repo], self.request(level, apply))
+            code = plan.risk_cleanup(roots, self.request(level, apply))
         printed = json.loads(out.getvalue()) if out.getvalue().strip() else {}
         return code, printed, err.getvalue()
 

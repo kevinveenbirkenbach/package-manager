@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc, tree
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.actions.worktree import flow
 from tests.integration.test_branch_gc import GcFixture
 
@@ -21,7 +22,7 @@ class TestBranchTreeFlow(GcFixture, unittest.TestCase):
         for patcher in (
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc, "_process_cwds", return_value={}),
+            patch.object(probes, "_process_cwds", return_value={}),
             patch.object(tree, "_forge_access", return_value=(None, "locked")),
         ):
             patcher.start()
