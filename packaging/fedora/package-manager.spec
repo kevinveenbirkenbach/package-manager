@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.9.0
+Version:        2.9.1
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,23 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Mon Dec 14 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.9.1-1
+- Fixed:
+
+- - GC: merges count against the remote default, never a checked-out branch
+- - GC: a local branch shadowing the remote default stays protected
+- - GC: branches held by a worktree or in a refused repository are kept
+- - GC: every hold is checked before teardown and again after the fini hook
+- - GC: a swept branch is deleted only at the commit the plan saw
+- - GC: a failing preflight read or tree scan no longer stops the run
+- - GC: the host-wide docker prune is skipped when a repository was refused
+- - GC: an undecodable hold fails its own item, not the whole sweep
+- - Worktree: *worktree orphans* exits 2 when a repository is refused
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): branch GC, worktree orphans
+
 * Sun Dec 13 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.9.0-1
 - Added:
 
