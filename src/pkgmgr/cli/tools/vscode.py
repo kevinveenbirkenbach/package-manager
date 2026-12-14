@@ -87,19 +87,22 @@ def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
         and was left untouched.
 
     Raises:
-        OSError: writing or closing the new file failed; the incomplete file
-            this call created is removed first, a pre-existing one never is.
+        OSError: writing, flushing or closing the new file failed; the
+            incomplete file this call created is removed first, a pre-existing
+            one never is.
     """
     with locked(os.path.realpath(path)):
+        created = written = False
         try:
             with open(path, "x", encoding="utf-8") as handle:
-                try:
-                    json.dump(data, handle, indent=4)
-                except BaseException:
-                    os.unlink(path)
-                    raise
+                created = True
+                json.dump(data, handle, indent=4)
+            written = True
         except FileExistsError:
             return False
+        finally:
+            if created and not written:
+                os.unlink(path)
     return True
 
 
