@@ -99,6 +99,8 @@ def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
                 json.dump(data, handle, indent=4)
             written = True
         except FileExistsError:
+            if created:
+                raise
             return False
         finally:
             if created and not written:

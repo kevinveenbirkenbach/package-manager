@@ -173,7 +173,7 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
             self.assertEqual(data, original)
             run_cmd.assert_called_once_with(["code", workspace_file])
 
-    def test_a_failed_write_or_close_removes_the_incomplete_workspace_file(
+    def test_a_failed_write_or_close_raises_and_removes_the_new_workspace_file(
         self,
     ) -> None:
         real_open = open
@@ -196,6 +196,10 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
             "write": lambda: patch(
                 "pkgmgr.cli.tools.vscode.json.dump",
                 side_effect=OSError("No space left on device"),
+            ),
+            "write raising FileExistsError": lambda: patch(
+                "pkgmgr.cli.tools.vscode.json.dump",
+                side_effect=FileExistsError(17, "File exists"),
             ),
             "close": lambda: patch(
                 "pkgmgr.cli.tools.vscode.open", FailingClose, create=True
