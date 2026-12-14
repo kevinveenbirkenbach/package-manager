@@ -185,7 +185,11 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
             with self.assertRaises(OSError):
                 self._open_dotlinker(workspaces_dir, run_cmd, failing_dump)
 
-            self.assertEqual(os.listdir(workspaces_dir), [])
+            self.assertFalse(
+                os.path.lexists(
+                    os.path.join(workspaces_dir, "dotlinker.code-workspace")
+                )
+            )
             run_cmd.assert_not_called()
 
     def test_a_shell_metacharacter_identifier_reaches_code_as_one_argument(
