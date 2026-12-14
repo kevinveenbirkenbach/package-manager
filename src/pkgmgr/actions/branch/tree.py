@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 
@@ -17,9 +14,17 @@ import yaml
 from pkgmgr.actions.worktree import flow
 from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.git.errors import GitBaseError
+from pkgmgr.core.lock import locked
 
-from . import gc
-from .gc_forge import GITHUB_HOST, ForgeFacts, facts_with_token, github_slugs
+from . import default_ref, gc
+from .gc_forge import (
+    GITHUB_HOST,
+    ForgeFacts,
+    ForgeSource,
+    facts_with_token,
+    github_slugs,
+)
+from .sweep import classify
 
 WORKTREES_ROOT = os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -87,15 +92,6 @@ def _forge_access() -> tuple[str | None, str | None]:
         return None, str(exc)
 
 
-@contextmanager
-def _locked(path: str) -> Iterator[None]:
-    folder, name = os.path.split(os.path.abspath(path))
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, f".{name}.lock"), "w", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
-
-
 def _replace(path: str, text: str) -> None:
     folder, name = os.path.split(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.")
@@ -111,7 +107,7 @@ def _replace(path: str, text: str) -> None:
 
 
 def _write(path: str, text: str) -> None:
-    with _locked(path):
+    with locked(path):
         _replace(path, text)
 
 
@@ -223,7 +219,7 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
 
 def _ancestry(sha: str, ref: str, root: str) -> bool | None:
     try:
-        return gc._is_ancestor(sha, ref, root)
+        return classify._is_ancestor(sha, ref, root)
     except GitBaseError:
         return None
 
@@ -237,10 +233,35 @@ def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
             its tip is an ancestor of the upstream default, null when the
             check cannot run or fails.
     """
-    ref = gc.remote_default_ref(root, "upstream") if "upstream" in remotes else None
+    ref = (
+        default_ref.remote_default_ref(root, "upstream")
+        if "upstream" in remotes
+        else None
+    )
     for item in items:
         sha = item["local_sha"]
         item["upstream_merged"] = _ancestry(sha, ref, root) if ref and sha else None
+
+
+def _scan_options(source: ForgeSource) -> gc.PlanOptions:
+    """
+    Args:
+        source: remote name -> URL to forge facts.
+
+    Returns:
+        The plan options of a tree scan: scope `all` with activity, no fetch,
+        no merged-into lines, sizes, age limit or hooks.
+    """
+    return gc.PlanOptions(
+        merged_into=[],
+        sizes=False,
+        min_age=None,
+        scope="all",
+        activity=True,
+        hooks={},
+        fetch=False,
+        forge_source=source,
+    )
 
 
 def _scan(
@@ -264,24 +285,16 @@ def _scan(
 
     entry["missing"] = False
     try:
-        repo = gc.plan_repo(
-            root,
-            containers,
-            host_ns,
-            merged_into=[],
-            sizes=False,
-            min_age=None,
-            scope="all",
-            activity=True,
-            hooks={},
-            fetch=False,
-            forge_source=source,
-        )
+        repo = gc.plan_repo(root, containers, host_ns, _scan_options(source))
         registrations = gc._registrations(root)
-    except GitBaseError as exc:
+        default_names = (
+            gc._branch_names(root, repo.default, repo.remotes)
+            if repo.default
+            else set()
+        )
+    except (GitBaseError, OSError, ValueError) as exc:
         entry["warnings"] = [f"scan failed: {str(exc).strip().splitlines()[0]}"]
         return entry
-    owner = next((r for r in repo.remotes if repo.default.startswith(f"{r}/")), None)
     items = [asdict(item) for item in repo.items]
     for item in items:
         git_dir = _git_dir(root, registrations, item["worktree"])
@@ -290,7 +303,7 @@ def _scan(
     entry.update(
         remote=repo.urls[repo.remotes[0]] if repo.remotes else None,
         remotes=dict(repo.urls),
-        default=repo.default.removeprefix(f"{owner}/") if owner else repo.default,
+        default=min(sorted(default_names), key=len, default=repo.default),
         forge=sources[0],
         warnings=repo.warnings,
         items=items,
@@ -389,7 +402,7 @@ def refresh_tree_entry(repo_root: str) -> None:
     root = os.path.realpath(repo_root)
     token, reason = _forge_access()
     fresh = _scan(root, True, token, reason, gc.list_compose_containers(), True)
-    with _locked(path):
+    with locked(path):
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
         index = next(

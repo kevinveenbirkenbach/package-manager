@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from pkgmgr.actions.mirror.url_utils import parse_repo_from_git_url
@@ -33,6 +34,9 @@ class ForgeFacts:
     open_heads: dict[str, int] = field(default_factory=dict)
     protected: set[str] = field(default_factory=set)
     unavailable: str | None = None
+
+
+ForgeSource = Callable[[dict[str, str]], ForgeFacts]
 
 
 def github_slugs(remote_urls: dict[str, str]) -> list[tuple[str, str]]:

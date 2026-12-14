@@ -35,6 +35,7 @@ Layering rules:
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -131,6 +132,58 @@ def _load_yaml_file(path: Path) -> dict[str, Any]:
     return data
 
 
+def _existing_mode(path: Path, config_dir: Path) -> int | None:
+    """
+    Args:
+      path: config_dir or one of its ancestors.
+      config_dir: The user config directory, named in the error.
+
+    Returns:
+      The mode of what path resolves to, or None when nothing exists there.
+
+    Raises:
+      FileNotFoundError: If path is a symlink whose target is missing.
+      OSError: Any other stat error, such as PermissionError, unchanged.
+    """
+    try:
+        mode = path.lstat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    if not stat.S_ISLNK(mode):
+        return mode
+    try:
+        return path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        raise FileNotFoundError(
+            f"Config directory {config_dir} is unavailable: {path} is a "
+            f"symlink to a missing target ({os.readlink(path)})."
+        ) from None
+
+
+def reject_unusable_config_dir(config_dir: Path) -> None:
+    """
+    Args:
+      config_dir: The user config directory.
+
+    Raises:
+      FileNotFoundError: If config_dir or one of its ancestors is a symlink
+        whose target is missing.
+      NotADirectoryError: If config_dir or its nearest existing ancestor is
+        not a directory.
+      PermissionError: If config_dir or an ancestor cannot be inspected.
+    """
+    for path in (config_dir, *config_dir.parents):
+        mode = _existing_mode(path, config_dir)
+        if mode is None:
+            continue
+        if not stat.S_ISDIR(mode):
+            raise NotADirectoryError(
+                f"Config directory {config_dir} is unavailable: {path} "
+                "is not a directory."
+            )
+        return
+
+
 def _load_layer_dir(
     config_dir: Path,
     skip_filename: str | None = None,
@@ -224,6 +277,9 @@ def load_config(user_config_path: str) -> dict[str, Any]:
 
     Steps:
       1. Determine ~/.config/pkgmgr/ (or dir of user_config_path).
+         A symlink to a missing target there or in an ancestor raises
+         FileNotFoundError, a non-directory raises NotADirectoryError; a
+         directory that is simply absent yields the package defaults.
       2. Load all *.yml/*.yaml in that dir (except the user config file) as defaults.
       3. If nothing found, fall back to package defaults. Package keys other
          than directories and repositories always lie under the layers.
@@ -238,7 +294,8 @@ def load_config(user_config_path: str) -> dict[str, Any]:
     config_dir = user_cfg_path.parent
     if not str(config_dir):
         config_dir = Path(os.path.expanduser("~/.config/pkgmgr"))
-    config_dir.mkdir(parents=True, exist_ok=True)
+
+    reject_unusable_config_dir(config_dir)
 
     user_cfg_name = user_cfg_path.name
 

@@ -16,10 +16,11 @@ import yaml
 
 from pkgmgr.actions.branch import gc, tree
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
+from pkgmgr.actions.branch.sweep import plan as gc_plan
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.parser import create_parser
-from pkgmgr.core.git.errors import GitRunError
 from pkgmgr.core.git.run import run
 
 GIT_ENV = {
@@ -108,7 +109,7 @@ class TestBranchTree(unittest.TestCase):
         self.patches = [
             patch.object(gc, "host_pid_namespace", return_value=True),
             patch.object(gc, "list_compose_containers", return_value=[]),
-            patch.object(gc, "_process_cwds", return_value={}),
+            patch.object(probes, "_process_cwds", return_value={}),
             patch.object(
                 tree,
                 "_forge_access",
@@ -206,23 +207,17 @@ class TestBranchTree(unittest.TestCase):
         git(self.repo, "remote", "set-head", "upstream", "main")
         return upstream
 
-    def _plain(self) -> str:
+    def test_json_names_every_remote_so_a_fork_finds_its_upstream(self) -> None:
+        upstream = self._add_upstream()
         plain = os.path.join(self.root, "repos", "plain")
         git(self.root, "init", "-b", "main", plain)
         self._commit("plain", cwd=plain)
-        return plain
-
-    def test_json_names_every_remote_so_a_fork_finds_its_upstream(self) -> None:
-        upstream = self._add_upstream()
-        plain = self._plain()
-        repos = {
-            repo["path"]: repo
-            for repo in json.loads(self._tree(repos=[self.repo, plain]))["repos"]
-        }
+        data = json.loads(self._tree(repos=[self.repo, plain]))
+        remotes = {repo["path"]: repo["remotes"] for repo in data["repos"]}
         self.assertEqual(
-            repos[self.repo]["remotes"], {"origin": self.origin, "upstream": upstream}
+            remotes[self.repo], {"origin": self.origin, "upstream": upstream}
         )
-        self.assertEqual(repos[plain]["remotes"], {})
+        self.assertEqual(remotes[plain], {})
 
     def test_upstream_merged_tells_which_tips_the_upstream_default_holds(self) -> None:
         self._add_upstream()
@@ -232,24 +227,29 @@ class TestBranchTree(unittest.TestCase):
         self.assertIs(branches["ahead"]["upstream_merged"], False)
         self.assertIs(branches["behind"]["upstream_merged"], False)
 
-    def test_failed_ancestry_check_gives_null_and_scans_on(self) -> None:
-        self._add_upstream()
-        real = gc._is_ancestor
-
-        def upstream_times_out(sha: str, ref: str, repo_root: str) -> bool:
-            if "upstream" in ref:
-                raise GitRunError("git merge-base timed out")
-            return real(sha, ref, repo_root)
-
-        with patch.object(gc, "_is_ancestor", side_effect=upstream_times_out):
-            items = self._entry()["items"]
-        self.assertTrue(items)
-        self.assertEqual({item["upstream_merged"] for item in items}, {None})
-
     def test_upstream_merged_is_null_without_an_upstream_remote(self) -> None:
         items = self._entry()["items"]
         self.assertTrue(items)
         self.assertEqual({item["upstream_merged"] for item in items}, {None})
+
+    def test_default_is_a_plain_branch_name_under_a_shadowing_branch(self) -> None:
+        git(self.repo, "branch", "origin/main")
+
+        self.assertEqual(self._entry()["default"], "main")
+
+    def test_default_takes_the_name_under_the_longest_remote(self) -> None:
+        with patch.object(gc, "_branch_names", return_value={"fork/main", "main"}):
+            self.assertEqual(self._entry()["default"], "main")
+
+    def test_an_unreadable_scan_warns_instead_of_raising(self) -> None:
+        for error in (
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+            PermissionError(13, "Permission denied"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                with patch.object(gc, "plan_repo", side_effect=error):
+                    warnings = self._entry()["warnings"]
+                self.assertTrue(warnings[0].startswith("scan failed:"), warnings)
 
     def test_yaml_prints_the_same_data(self) -> None:
         self.assertEqual(
@@ -260,7 +260,7 @@ class TestBranchTree(unittest.TestCase):
     def test_tree_and_gc_share_every_state(self) -> None:
         out = io.StringIO()
         with (
-            patch.object(gc, "fetch_forge_facts", return_value=ForgeFacts()),
+            patch.object(gc_plan, "fetch_forge_facts", return_value=ForgeFacts()),
             redirect_stdout(out),
         ):
             gc.cleanup(

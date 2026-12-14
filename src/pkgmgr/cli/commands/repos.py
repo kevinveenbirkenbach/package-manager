@@ -161,15 +161,7 @@ def handle_repos_command(
             )
             sys.exit(1)
 
-        for identifier in args.identifiers:
-            create_repo(
-                identifier,
-                ctx.config_merged,
-                ctx.user_config_path,
-                ctx.binaries_dir,
-                remote=args.remote,
-                preview=args.preview,
-            )
+        _create_all(args, ctx)
         return
 
     # ------------------------------------------------------------
@@ -188,3 +180,31 @@ def handle_repos_command(
 
     print(f"[ERROR] Unknown repos command: {args.command}")
     sys.exit(2)
+
+
+def _create_all(args, ctx: CLIContext) -> None:
+    """
+    Args:
+        args: the parsed create arguments with identifiers, remote, preview.
+        ctx: the CLI context with the merged config and paths.
+
+    Raises:
+        SystemExit: with code 1 after every identifier was attempted, when
+            any of them was refused; each refusal is printed to stderr.
+    """
+    refused = 0
+    for identifier in args.identifiers:
+        try:
+            create_repo(
+                identifier,
+                ctx.config_merged,
+                ctx.user_config_path,
+                ctx.binaries_dir,
+                remote=args.remote,
+                preview=args.preview,
+            )
+        except SystemExit as exc:
+            print(exc.code, file=sys.stderr)
+            refused += 1
+    if refused:
+        sys.exit(1)

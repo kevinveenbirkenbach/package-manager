@@ -1,5 +1,105 @@
 # Changelog
 
+## [2.9.1] - 2026-12-14
+
+Fixed:
+
+- GC: merges count against the remote default, never a checked-out branch
+- GC: a local branch shadowing the remote default stays protected
+- GC: branches held by a worktree or in a refused repository are kept
+- GC: every hold is checked before teardown and again after the fini hook
+- GC: a swept branch is deleted only at the commit the plan saw
+- GC: a failing preflight read or tree scan no longer stops the run
+- GC: the host-wide docker prune is skipped when a repository was refused
+- GC: an undecodable hold fails its own item, not the whole sweep
+- Worktree: *worktree orphans* exits 2 when a repository is refused
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): branch GC, worktree orphans
+
+## [2.9.0] - 2026-12-13
+
+Added:
+
+- Workspace: *pkgmgr workspace open|add|check|locate* for VS Code workspaces
+- Workspace: concurrent adds wait on a per-file lock; new files are exclusive
+
+Fixed:
+
+- Lock: a symlink, FIFO or other non-regular lock file is refused
+- Lock: the lock file is never truncated or written
+
+## [2.8.5] - 2026-12-13
+
+Fixed:
+
+- Create: an occupied target is refused; existing files are never replaced
+- Create: every identifier is attempted; one refusal does not stop the rest
+- Create: a port identifier without a config entry is refused before writing
+- Create: a target removed during the check counts as absent
+- Create: a template output that appears late refuses only that identifier
+
+## [2.8.4] - 2026-12-13
+
+Fixed:
+
+- Config: *config add* takes *--provider*, *--account*, *--repository* flags
+- Config: *config add* without a terminal and without flags exits 2
+- Config: missing required flags exit 2 and name them; nothing is written
+- Config: an existing entry for the same repository exits 1, untouched
+- Config: flag values are trimmed like answers; explicit empty extras stay
+
+## [2.8.3] - 2026-12-13
+
+Fixed:
+
+- Config: loading never creates *~/.config/pkgmgr*; read-only homes work
+- Config: a dangling or non-directory config dir or ancestor is an error
+- Config: access errors on the config dir surface instead of defaults
+- Config: delete, ignore and init never save an empty config over yours
+- Config: *config edit* opens a bare file name
+
+## [2.8.2] - 2026-12-13
+
+Fixed:
+
+- Release: a selection matching no repository exits 1 and says so on stderr
+
+## [2.8.1] - 2026-12-13
+
+Fixed:
+
+- CLI: code, explore, terminal and workspace use one checkout rule
+- CLI: a repository's checkout is *directory*, else the generated path
+
+Upgrade notes:
+
+- *path*, *workspace* and *workspace_dir* keys no longer set a checkout
+- A repository configured with only such a key needs *directory*
+
+## [2.8.0] - 2026-12-13
+
+Added:
+
+- CLI: *pkgmgr --version* prints the running pkgmgr version, config-free
+- CLI: *pkgmgr --version --json* adds the features callers can check
+
+## [2.7.1] - 2026-12-12
+
+Fixed:
+
+- GC report: worktree changes are read without running a clone's filters
+- GC report: a staged blob behind an assume-unchanged flag counts as work
+- GC report: core.fileMode and core.symlinks are honoured like git does
+- GC report: a path staged during the scan is never reported preserved
+- GC report: names starting with a quote are hashed correctly
+- Review: unstaged changes are diffed without gitattributes or filters
+- Review: an unreadable or non-regular info/attributes skips Unstaged
+- Review: unstaged files shown as binary by an attribute get the warning
+- Review: the caller's git config overrides survive the attribute guard
+- CI: Nix HTTP/2 is disabled to stop the Arch substitution hang
+
 ## [2.7.0] - 2026-12-10
 
 Added:

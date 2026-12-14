@@ -2,7 +2,36 @@ from __future__ import annotations
 
 import argparse
 
+from pkgmgr.actions.config.add import OPTIONAL_FIELDS, REQUIRED_FIELDS
+
 from .common import add_identifier_arguments
+
+
+def _add_config_add(config_subparsers: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        config_subparsers: The subparsers of the config command.
+    """
+    config_add = config_subparsers.add_parser(
+        "add",
+        help=(
+            "Add a repository entry from --provider, --account and "
+            "--repository, or interactively when run in a terminal without flags"
+        ),
+    )
+    for field in REQUIRED_FIELDS + OPTIONAL_FIELDS:
+        config_add.add_argument(
+            f"--{field}",
+            dest=f"entry_{field}",
+            metavar=field.upper(),
+            help=f"The entry's {field}",
+        )
+    config_add.add_argument(
+        "--ignore",
+        dest="entry_ignore",
+        action="store_true",
+        help="Mark the entry as ignored",
+    )
 
 
 def add_config_subparsers(
@@ -27,10 +56,7 @@ def add_config_subparsers(
     )
     add_identifier_arguments(config_show)
 
-    config_subparsers.add_parser(
-        "add",
-        help="Interactively add a new repository entry",
-    )
+    _add_config_add(config_subparsers)
 
     config_subparsers.add_parser(
         "edit",
