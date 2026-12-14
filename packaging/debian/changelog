@@ -1,3 +1,16 @@
+package-manager (2.9.2-1) unstable; urgency=medium
+
+  Fixed:
+
+  - CI: a branch push no longer starts a full run beside its pull request run
+  - CI: a newer push to a pull request cancels the run it supersedes
+
+  Contributors:
+
+  - [Kevin Veen-Birkenbach](https://veen.world): CI
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Mon, 14 Dec 2026 21:03:37 +0000
+
 package-manager (2.9.1-1) unstable; urgency=medium
 
   Fixed:

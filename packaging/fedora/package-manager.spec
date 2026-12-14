@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.9.1
+Version:        2.9.2
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,16 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Mon Dec 14 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.9.2-1
+- Fixed:
+
+- - CI: a branch push no longer starts a full run beside its pull request run
+- - CI: a newer push to a pull request cancels the run it supersedes
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): CI
+
 * Mon Dec 14 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.9.1-1
 - Fixed:
 
