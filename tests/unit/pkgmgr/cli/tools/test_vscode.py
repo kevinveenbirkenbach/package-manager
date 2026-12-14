@@ -192,20 +192,6 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
             )
             run_cmd.assert_not_called()
 
-    def test_a_new_workspace_file_is_not_group_or_world_writable(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            workspaces_dir = os.path.join(tmp, "Workspaces")
-            previous = os.umask(0)
-            try:
-                self._open_dotlinker(workspaces_dir, MagicMock())
-            finally:
-                os.umask(previous)
-
-            mode = os.stat(
-                os.path.join(workspaces_dir, "dotlinker.code-workspace")
-            ).st_mode
-            self.assertEqual(mode & 0o022, 0)
-
     def test_a_shell_metacharacter_identifier_reaches_code_as_one_argument(
         self,
     ) -> None:

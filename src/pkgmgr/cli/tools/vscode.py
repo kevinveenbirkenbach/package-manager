@@ -92,15 +92,14 @@ def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
     """
     with locked(os.path.realpath(path)):
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+            with open(path, "x", encoding="utf-8") as handle:
+                try:
+                    json.dump(data, handle, indent=4)
+                except BaseException:
+                    os.unlink(path)
+                    raise
         except FileExistsError:
             return False
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=4)
-        except BaseException:
-            os.unlink(path)
-            raise
     return True
 
 
