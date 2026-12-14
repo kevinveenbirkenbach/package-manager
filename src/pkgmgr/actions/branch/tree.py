@@ -7,7 +7,7 @@ import re
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -19,7 +19,13 @@ from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.git.errors import GitBaseError
 
 from . import gc
-from .gc_forge import GITHUB_HOST, ForgeFacts, facts_with_token, github_slugs
+from .gc_forge import (
+    GITHUB_HOST,
+    ForgeFacts,
+    ForgeSource,
+    facts_with_token,
+    github_slugs,
+)
 
 WORKTREES_ROOT = os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -220,7 +226,7 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
     return {"pull": found.pull, "push": found.push, "source": found.source}
 
 
-def _scan_options(source: Callable[[dict[str, str]], ForgeFacts]) -> gc.PlanOptions:
+def _scan_options(source: ForgeSource) -> gc.PlanOptions:
     """
     Args:
         source: remote name -> URL to forge facts.
