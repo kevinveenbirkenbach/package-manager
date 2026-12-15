@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.10.2] - 2026-12-15
+
+Fixed:
+
+- Release: a concurrent fetch no longer breaks the sync before a release
+- Release: a branch that tracks a remote other than origin syncs from it
+- Release: a tag named like the branch no longer breaks the sync
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Release
+
 ## [2.10.1] - 2026-12-15
 
 Fixed:

@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.10.1
+Version:        2.10.2
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,17 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.10.2-1
+- Fixed:
+
+- - Release: a concurrent fetch no longer breaks the sync before a release
+- - Release: a branch that tracks a remote other than origin syncs from it
+- - Release: a tag named like the branch no longer breaks the sync
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Release
+
 * Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.10.1-1
 - Fixed:
 
