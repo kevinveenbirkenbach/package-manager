@@ -331,6 +331,19 @@ class ReadOnlyHomeTests(unittest.TestCase):
             finally:
                 config_dir.chmod(0o700)
 
+    def test_self_looping_symlink_beside_the_config_is_ignored(self):
+        with tempfile.TemporaryDirectory() as td:
+            config_dir = Path(td) / "pkgmgr"
+            config_dir.mkdir()
+            (config_dir / "config.yaml").write_text(
+                "directories:\n  repositories: /srv/repos\n", encoding="utf-8"
+            )
+            (config_dir / "notes.txt").symlink_to("notes.txt")
+
+            config = load_config(str(config_dir / "config.yaml"))
+
+            self.assertEqual(config["directories"]["repositories"], "/srv/repos")
+
     def test_config_dir_that_is_a_file_is_an_error(self):
         with tempfile.TemporaryDirectory() as td:
             occupied = Path(td) / "pkgmgr"

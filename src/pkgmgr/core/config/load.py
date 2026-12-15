@@ -235,9 +235,9 @@ def _load_layer_dir(
     yaml_files = [
         p
         for p in config_dir.iterdir()
-        if _is_regular_file(p)
-        and p.suffix.lower() in (".yml", ".yaml")
+        if p.suffix.lower() in (".yml", ".yaml")
         and (skip_filename is None or p.name != skip_filename)
+        and _is_regular_file(p)
     ]
     if not yaml_files:
         return defaults
