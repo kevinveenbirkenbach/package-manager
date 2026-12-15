@@ -18,7 +18,6 @@ from ..default_ref import (
 from ..gc_forge import ForgeFacts, fetch_forge_facts
 from ..held import _common_dir
 from . import probes
-from .classify import _items
 from .keeps import _local_upstreams, _opted_out
 from .model import (
     NOT_UTF8,
@@ -31,6 +30,7 @@ from .model import (
     Repo,
 )
 from .probes import _describe, _git
+from .scan import _items
 from .worktrees import _own_git_dir
 
 

@@ -13,10 +13,11 @@ from ..default_ref import _sha
 from ..held import _common_dir, _held_branches, foreign_hold, holds_or_error
 from ..nofollow import remove_tree
 from . import probes
-from .classify import _build, _snapshot
+from .classify import _snapshot
 from .keeps import _config_keeps, _local_upstreams, _opted_out
 from .model import CLEANUP_IMAGE, NOT_LINKED, Item, Repo
 from .probes import _busy, _describe, _git
+from .scan import _build
 from .worktrees import _linked_meta, _read_worktree, _registrations
 
 

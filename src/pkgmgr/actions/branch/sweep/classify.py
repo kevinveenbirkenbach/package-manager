@@ -23,10 +23,8 @@ from .model import (
 from .probes import _busy, _describe, _du_bytes, _git, _inside
 from .worktrees import (
     _linked_meta,
-    _read_worktree,
     _refs,
     _registrations,
-    _stale,
     _worktrees,
 )
 
@@ -269,6 +267,35 @@ def _settle(
         _settle_merged(c.repo, c.item, verdicts)
 
 
+class MergeCheckError(GitRunError):
+    observed: Item | None = None
+
+
+def _merge_facts(c: Candidate, dirty: int, unread: str | None) -> dict[str, str | None]:
+    """
+    Args:
+        c: the candidate being built; merged, unpushed, state and reason are
+            set on its item.
+        dirty: its dirty path count, negative when the worktree was not read.
+        unread: why its worktree could not be read, else None.
+
+    Returns:
+        The verdict per tip.
+
+    Raises:
+        MergeCheckError: a merge or count query failed or timed out.
+    """
+    try:
+        verdicts = _verdicts(c)
+        unmerged = [sha for sha, verdict in verdicts.items() if verdict is None]
+        c.item.merged = bool(verdicts) and not unmerged
+        _count_unpushed(c, unmerged)
+        _settle(c, dirty, unread, unmerged, verdicts)
+    except GitRunError as exc:
+        raise MergeCheckError(_describe(exc)) from exc
+    return verdicts
+
+
 def _measure(c: Candidate, verdicts: dict[str, str | None], changed: list[str]) -> None:
     repo, tree = c.repo, c.tree
     if repo.sizes and c.checkout and not tree.main:
@@ -287,36 +314,6 @@ def _age_skip(repo: Repo, item: Item) -> None:
         and (time.time() - item.last_activity) / 3600 < repo.min_age
     ):
         item.skip = f"younger than {repo.min_age:g} h"
-
-
-def _build(
-    repo: Repo,
-    branch: str | None,
-    tree: Worktree | None,
-    snapshot: Snapshot,
-) -> Item:
-    item = _new_item(branch, tree, snapshot)
-    checkout = tree is not None and not tree.prunable and os.path.isdir(tree.path)
-    dirty, unread, changed = _read_worktree(item, checkout)
-    item.dirty = max(dirty, 0)
-    if branch in repo.protected:
-        item.state, item.reason = "protected", "default or protected branch"
-        return item
-
-    c = Candidate(repo, item, tree, checkout, snapshot)
-    _compose(c)
-    verdicts = _verdicts(c)
-    unmerged = [sha for sha, verdict in verdicts.items() if verdict is None]
-    item.merged = bool(verdicts) and not unmerged
-    _count_unpushed(c, unmerged)
-    _settle(c, dirty, unread, unmerged, verdicts)
-    _measure(c, verdicts, changed)
-    item.skip = _skip(repo, item, tree, checkout, snapshot[2])
-    _age_skip(repo, item)
-    item.actions = _actions(c, dirty)
-    if repo.unsafe:
-        item.actions = [a for a in item.actions if not a.startswith("remote-branch:")]
-    return item
 
 
 def _unlinked(c: Candidate) -> bool:
@@ -450,7 +447,11 @@ def _local_actions(c: Candidate) -> list[str]:
 
 def _ancestor_action(repo: Repo, item: Item) -> list[str]:
     targets = [repo.default, *repo.lines]
-    if any(_is_ancestor(item.local_sha, ref, repo.repo) for ref in targets):
+    try:
+        ancestor = any(_is_ancestor(item.local_sha, ref, repo.repo) for ref in targets)
+    except GitRunError as exc:
+        raise MergeCheckError(_describe(exc)) from exc
+    if ancestor:
         return ["local-branch"]
     item.skip = item.skip or (
         f"merged by {item.merged_by}, tip is no ancestor of {', '.join(targets)}"
@@ -469,24 +470,3 @@ def _snapshot(repo: Repo) -> tuple[list[Worktree], Snapshot]:
         _registrations(repo.repo),
         cache(lambda: holds_or_error(repo.repo)),
     )
-
-
-def _items(repo: Repo) -> list[Item]:
-    trees, snapshot = _snapshot(repo)
-    local, remote, *_ = snapshot
-    by_branch = {t.branch: t for t in trees if t.branch}
-    names = {
-        "worktree": set(by_branch),
-        "local": set(local) | set(by_branch),
-    }.get(repo.scope, set(local) | set(remote) | set(by_branch))
-    items = [
-        _build(repo, name, by_branch.get(name), snapshot) for name in sorted(names)
-    ]
-    if repo.scope == "local":
-        return items
-    items += [
-        _build(repo, None, tree, snapshot)
-        for tree in trees
-        if tree.branch is None and not tree.main
-    ]
-    return items + _stale(repo.repo)
