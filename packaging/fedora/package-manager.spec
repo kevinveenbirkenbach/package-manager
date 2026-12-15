@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.9.2
+Version:        2.9.3
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,18 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.9.3-1
+- Fixed:
+
+- - Workspace: a create error other than an existing file now fails loudly
+- - Workspace: a failed write, flush or close removes the half-written file
+- - Workspace: an existing workspace file is never overwritten or removed
+- - Tests: the cli/tools, core/config and code scanning unit tests now run
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Workspace, Tests
+
 * Mon Dec 14 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.9.2-1
 - Fixed:
 
