@@ -365,6 +365,46 @@ class LoadUserConfigTests(unittest.TestCase):
             with self.assertRaises(yaml.YAMLError):
                 _load_user_config(str(path))
 
+    def test_mirror_merge_refuses_a_broken_config_and_keeps_it(self):
+        from pkgmgr.actions.mirror.merge_cmd import merge_mirrors
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "config.yaml"
+            path.write_bytes(b"a: [1,\nb: }{")
+            with self.assertRaises(yaml.YAMLError):
+                merge_mirrors(
+                    selected_repos=[],
+                    repositories_base_dir=td,
+                    all_repos=[],
+                    source="file",
+                    target="config",
+                    preview=False,
+                    user_config_path=str(path),
+                )
+            self.assertEqual(path.read_bytes(), b"a: [1,\nb: }{")
+
+    def test_repository_create_refuses_a_broken_config_and_keeps_it(self):
+        from pkgmgr.actions.repository.create.config_writer import ConfigRepoWriter
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "config.yaml"
+            path.write_bytes(b"a: [1,\nb: }{")
+            writer = ConfigRepoWriter(
+                config_merged={"repositories": []},
+                user_config_path=str(path),
+                bin_dir=td,
+            )
+            with self.assertRaises(yaml.YAMLError):
+                writer.ensure_repo_entry(
+                    host="github.com",
+                    port=None,
+                    owner="owner",
+                    name="name",
+                    homepage="https://github.com/owner/name",
+                    preview=False,
+                )
+            self.assertEqual(path.read_bytes(), b"a: [1,\nb: }{")
+
 
 class PackageDefaultKeysTests(unittest.TestCase):
     def _load(self, files: dict[str, dict]) -> dict:
