@@ -21,3 +21,19 @@ def get_upstream_ref(*, cwd: str = ".") -> str | None:
 
     out = out.strip()
     return out or None
+
+
+def get_upstream_remote(*, cwd: str) -> str | None:
+    """
+    Args:
+        cwd: the repository to read.
+
+    Returns:
+        The remote the current branch tracks, or None on a detached HEAD or
+        a branch without one.
+    """
+    try:
+        branch = run(["symbolic-ref", "HEAD"], cwd=cwd).removeprefix("refs/heads/")
+        return run(["config", "--get", f"branch.{branch}.remote"], cwd=cwd) or None
+    except GitRunError:
+        return None

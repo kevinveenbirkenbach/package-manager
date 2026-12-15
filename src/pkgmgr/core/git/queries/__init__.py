@@ -17,7 +17,7 @@ from .get_remote_push_urls import get_remote_push_urls
 from .get_repo_root import get_repo_root
 from .get_tags import get_tags
 from .get_tags_at_ref import GitTagsAtRefQueryError, get_tags_at_ref
-from .get_upstream_ref import get_upstream_ref
+from .get_upstream_ref import get_upstream_ref, get_upstream_remote
 from .list_remotes import list_remotes
 from .list_tags import list_tags
 from .local_config import FILTER_CONFIG, UNSAFE_CONFIG, local_config
@@ -47,6 +47,7 @@ __all__ = [
     "get_tags",
     "get_tags_at_ref",
     "get_upstream_ref",
+    "get_upstream_remote",
     "list_remotes",
     "list_tags",
     "local_config",

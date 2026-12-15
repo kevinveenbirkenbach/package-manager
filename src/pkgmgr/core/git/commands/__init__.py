@@ -13,11 +13,11 @@ from .create_branch import GitCreateBranchError, create_branch
 from .delete_local_branch import GitDeleteLocalBranchError, delete_local_branch
 from .delete_remote_branch import GitDeleteRemoteBranchError, delete_remote_branch
 from .fetch import GitFetchError, fetch
+from .ff_to_upstream import GitFfToUpstreamError, ff_to_upstream
 from .init import GitInitError, init
 from .merge_no_ff import GitMergeError, merge_no_ff
 from .pull import GitPullError, pull
 from .pull_args import GitPullArgsError, pull_args
-from .pull_ff_only import GitPullFfOnlyError, pull_ff_only
 from .push import GitPushError, push
 from .push_upstream import GitPushUpstreamError, push_upstream
 from .set_remote_url import GitSetRemoteUrlError, set_remote_url
@@ -37,11 +37,11 @@ __all__ = [
     "GitDeleteLocalBranchError",
     "GitDeleteRemoteBranchError",
     "GitFetchError",
+    "GitFfToUpstreamError",
     "GitInitError",
     "GitMergeError",
     "GitPullArgsError",
     "GitPullError",
-    "GitPullFfOnlyError",
     "GitPushError",
     "GitPushUpstreamError",
     "GitSetRemoteUrlError",
@@ -59,11 +59,11 @@ __all__ = [
     "delete_local_branch",
     "delete_remote_branch",
     "fetch",
+    "ff_to_upstream",
     "init",
     "merge_no_ff",
     "pull",
     "pull_args",
-    "pull_ff_only",
     "push",
     "push_upstream",
     "set_remote_url",
