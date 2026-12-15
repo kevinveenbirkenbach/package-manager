@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.9.3
+Version:        2.10.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,21 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.10.0-1
+- Added:
+
+- - Branch tree: *--json* lists every remote of a repository with its URL
+- - Branch tree: *--json* reports per branch whether upstream already merged it
+
+- Fixed:
+
+- - Branch tree: remote URLs no longer show embedded credentials
+- - Branch tree: a failing upstream or ancestry check no longer aborts it
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Branch tree
+
 * Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.9.3-1
 - Fixed:
 

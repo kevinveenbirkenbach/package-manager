@@ -1,3 +1,21 @@
+package-manager (2.10.0-1) unstable; urgency=medium
+
+  Added:
+
+  - Branch tree: *--json* lists every remote of a repository with its URL
+  - Branch tree: *--json* reports per branch whether upstream already merged it
+
+  Fixed:
+
+  - Branch tree: remote URLs no longer show embedded credentials
+  - Branch tree: a failing upstream or ancestry check no longer aborts it
+
+  Contributors:
+
+  - [Kevin Veen-Birkenbach](https://veen.world): Branch tree
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Tue, 15 Dec 2026 10:08:42 +0000
+
 package-manager (2.9.3-1) unstable; urgency=medium
 
   Fixed:

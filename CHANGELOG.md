@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.10.0] - 2026-12-15
+
+Added:
+
+- Branch tree: *--json* lists every remote of a repository with its URL
+- Branch tree: *--json* reports per branch whether upstream already merged it
+
+Fixed:
+
+- Branch tree: remote URLs no longer show embedded credentials
+- Branch tree: a failing upstream or ancestry check no longer aborts it
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Branch tree
+
 ## [2.9.3] - 2026-12-15
 
 Fixed:
