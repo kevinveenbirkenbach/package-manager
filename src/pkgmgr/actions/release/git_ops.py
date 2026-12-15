@@ -3,7 +3,7 @@ from __future__ import annotations
 from pkgmgr.core.git import run
 from pkgmgr.core.git.commands import (
     fetch,
-    pull_ff_only,
+    ff_to_upstream,
     push,
     tag_force_annotated,
 )
@@ -12,10 +12,6 @@ from pkgmgr.core.git.queries import get_upstream_ref, list_tags
 
 def ensure_clean_and_synced(*, preview: bool = False) -> None:
     """
-    Always run a pull BEFORE modifying anything.
-    Uses --ff-only to avoid creating merge commits automatically.
-    If no upstream is configured, we skip.
-
     Raises:
       RuntimeError: a tracked file is modified; the release commit uses
         ``commit -a`` and would ship it.
@@ -34,11 +30,8 @@ def ensure_clean_and_synced(*, preview: bool = False) -> None:
 
     print("[INFO] Syncing with remote before making any changes...")
 
-    # Mirrors old behavior:
-    #   git fetch origin --prune --tags --force
-    #   git pull --ff-only
     fetch(remote="origin", prune=True, tags=True, force=True, preview=preview)
-    pull_ff_only(preview=preview)
+    ff_to_upstream(cwd=".", preview=preview)
 
 
 def ensure_head_tree(expected: str | None) -> None:

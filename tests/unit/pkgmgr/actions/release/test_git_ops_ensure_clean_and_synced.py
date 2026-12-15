@@ -8,14 +8,14 @@ from pkgmgr.actions.release.git_ops import ensure_clean_and_synced
 
 @patch("pkgmgr.actions.release.git_ops.run", return_value="")
 class TestEnsureCleanAndSynced(unittest.TestCase):
-    @patch("pkgmgr.actions.release.git_ops.pull_ff_only")
+    @patch("pkgmgr.actions.release.git_ops.ff_to_upstream")
     @patch("pkgmgr.actions.release.git_ops.fetch")
     @patch("pkgmgr.actions.release.git_ops.get_upstream_ref")
     def test_no_upstream_skips(
         self,
         mock_get_upstream_ref,
         mock_fetch,
-        mock_pull_ff_only,
+        mock_ff_to_upstream,
         _mock_run,
     ) -> None:
         mock_get_upstream_ref.return_value = None
@@ -23,16 +23,16 @@ class TestEnsureCleanAndSynced(unittest.TestCase):
         ensure_clean_and_synced(preview=False)
 
         mock_fetch.assert_not_called()
-        mock_pull_ff_only.assert_not_called()
+        mock_ff_to_upstream.assert_not_called()
 
-    @patch("pkgmgr.actions.release.git_ops.pull_ff_only")
+    @patch("pkgmgr.actions.release.git_ops.ff_to_upstream")
     @patch("pkgmgr.actions.release.git_ops.fetch")
     @patch("pkgmgr.actions.release.git_ops.get_upstream_ref")
     def test_preview_calls_commands_with_preview_true(
         self,
         mock_get_upstream_ref,
         mock_fetch,
-        mock_pull_ff_only,
+        mock_ff_to_upstream,
         _mock_run,
     ) -> None:
         mock_get_upstream_ref.return_value = "origin/main"
@@ -46,16 +46,16 @@ class TestEnsureCleanAndSynced(unittest.TestCase):
             force=True,
             preview=True,
         )
-        mock_pull_ff_only.assert_called_once_with(preview=True)
+        mock_ff_to_upstream.assert_called_once_with(cwd=".", preview=True)
 
-    @patch("pkgmgr.actions.release.git_ops.pull_ff_only")
+    @patch("pkgmgr.actions.release.git_ops.ff_to_upstream")
     @patch("pkgmgr.actions.release.git_ops.fetch")
     @patch("pkgmgr.actions.release.git_ops.get_upstream_ref")
     def test_real_calls_commands_with_preview_false(
         self,
         mock_get_upstream_ref,
         mock_fetch,
-        mock_pull_ff_only,
+        mock_ff_to_upstream,
         _mock_run,
     ) -> None:
         mock_get_upstream_ref.return_value = "origin/main"
@@ -69,16 +69,16 @@ class TestEnsureCleanAndSynced(unittest.TestCase):
             force=True,
             preview=False,
         )
-        mock_pull_ff_only.assert_called_once_with(preview=False)
+        mock_ff_to_upstream.assert_called_once_with(cwd=".", preview=False)
 
-    @patch("pkgmgr.actions.release.git_ops.pull_ff_only")
+    @patch("pkgmgr.actions.release.git_ops.ff_to_upstream")
     @patch("pkgmgr.actions.release.git_ops.fetch")
     @patch("pkgmgr.actions.release.git_ops.get_upstream_ref")
     def test_tracked_changes_refuse_before_any_sync(
         self,
         mock_get_upstream_ref,
         mock_fetch,
-        mock_pull_ff_only,
+        mock_ff_to_upstream,
         mock_run,
     ) -> None:
         mock_run.return_value = " M src/app.py"
@@ -92,7 +92,7 @@ class TestEnsureCleanAndSynced(unittest.TestCase):
         )
         mock_get_upstream_ref.assert_not_called()
         mock_fetch.assert_not_called()
-        mock_pull_ff_only.assert_not_called()
+        mock_ff_to_upstream.assert_not_called()
 
 
 if __name__ == "__main__":
