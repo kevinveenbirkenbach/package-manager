@@ -7,7 +7,7 @@ from pkgmgr.core.git.commands import (
     push,
     tag_force_annotated,
 )
-from pkgmgr.core.git.queries import get_upstream_ref, list_tags
+from pkgmgr.core.git.queries import get_upstream_remote, list_tags
 
 
 def ensure_clean_and_synced(*, preview: bool = False) -> None:
@@ -23,14 +23,16 @@ def ensure_clean_and_synced(*, preview: bool = False) -> None:
             f"first, the release commit would include them:\n{dirty}"
         )
 
-    upstream = get_upstream_ref()
-    if not upstream:
+    remote = get_upstream_remote(cwd=".")
+    if not remote:
         print("[INFO] No upstream configured for current branch. Skipping pull.")
         return
 
     print("[INFO] Syncing with remote before making any changes...")
 
     fetch(remote="origin", prune=True, tags=True, force=True, preview=preview)
+    if remote != "origin":
+        fetch(remote=remote, preview=preview)
     ff_to_upstream(cwd=".", preview=preview)
 
 

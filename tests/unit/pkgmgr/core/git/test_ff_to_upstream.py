@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import unittest
 
+from pkgmgr.actions.release.git_ops import ensure_clean_and_synced
 from pkgmgr.core.git.commands import GitFfToUpstreamError, ff_to_upstream
 from tests.support.git_sandbox import git, isolated_root, origin_and_repo
 
@@ -48,6 +49,17 @@ class TestFfToUpstream(unittest.TestCase):
             ff_to_upstream(cwd=self.repo, preview=False)
 
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), local)
+
+    def test_release_sync_fetches_an_upstream_that_is_not_origin(self) -> None:
+        git(self.repo, "remote", "add", "upstream", self.origin)
+        git(self.repo, "fetch", "-q", "upstream")
+        git(self.repo, "branch", "-q", "-u", "upstream/main")
+        ahead = self._advance_origin("ahead.txt")
+        os.chdir(self.repo)
+
+        ensure_clean_and_synced(preview=False)
+
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), ahead)
 
 
 if __name__ == "__main__":
