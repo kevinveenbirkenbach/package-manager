@@ -20,6 +20,8 @@ docker run --rm \
   -e REINSTALL_PKGMGR=1 \
   -e TEST_PATTERN="${TEST_PATTERN}" \
   -e NIX_CONFIG="${NIX_CONFIG}" \
+  -e PIP_RETRIES=10 \
+  -e PIP_DEFAULT_TIMEOUT=60 \
   --workdir /opt/src/pkgmgr \
   "pkgmgr-${PKGMGR_DISTRO}" \
   bash -l scripts/test/container/e2e.sh
