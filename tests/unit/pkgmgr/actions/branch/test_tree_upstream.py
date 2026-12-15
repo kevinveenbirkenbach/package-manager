@@ -63,6 +63,30 @@ class TestUpstreamMerged(unittest.TestCase):
         look.assert_not_called()
         check.assert_not_called()
 
+    def test_a_failed_default_lookup_gives_null_and_scans_on(self) -> None:
+        found = [{"local_sha": "a"}, {"local_sha": None, "head": "b"}]
+        with (
+            patch.object(
+                default_ref,
+                "remote_default_ref",
+                side_effect=GitRunError("git symbolic-ref timed out"),
+            ),
+            patch.object(classify, "_is_ancestor") as check,
+        ):
+            tree._upstream_merged("/repo", ["upstream"], found)
+        self.assertEqual([item["upstream_merged"] for item in found], [None, None])
+        check.assert_not_called()
+
+    def test_a_detached_head_is_checked_when_no_local_branch_exists(self) -> None:
+        found = [{"local_sha": None, "head": "b"}]
+        with (
+            patch.object(default_ref, "remote_default_ref", return_value=UPSTREAM_MAIN),
+            patch.object(classify, "_is_ancestor", return_value=True) as check,
+        ):
+            tree._upstream_merged("/repo", ["upstream"], found)
+        self.assertEqual(found[0]["upstream_merged"], True)
+        check.assert_called_once_with("b", UPSTREAM_MAIN, "/repo")
+
     def test_an_upstream_without_a_default_gives_null(self) -> None:
         merged, _, check = run(["upstream"], ["a"], None, None)
         self.assertEqual(merged, [None])

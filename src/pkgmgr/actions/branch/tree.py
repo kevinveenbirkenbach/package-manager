@@ -224,22 +224,27 @@ def _ancestry(sha: str, ref: str, root: str) -> bool | None:
         return None
 
 
+def _upstream_default(root: str, remotes: list[str]) -> str | None:
+    if "upstream" not in remotes:
+        return None
+    try:
+        return default_ref.remote_default_ref(root, "upstream")
+    except GitBaseError:
+        return None
+
+
 def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
     """
     Args:
         root: main worktree root of the repository.
         remotes: the configured remote names.
         items: serialized items; upstream_merged is set on each, true when
-            its tip is an ancestor of the upstream default, null when the
-            check cannot run or fails.
+            its tip (local branch, else detached head) is an ancestor of the
+            upstream default, null when the check cannot run or fails.
     """
-    ref = (
-        default_ref.remote_default_ref(root, "upstream")
-        if "upstream" in remotes
-        else None
-    )
+    ref = _upstream_default(root, remotes)
     for item in items:
-        sha = item["local_sha"]
+        sha = item["local_sha"] or item.get("head")
         item["upstream_merged"] = _ancestry(sha, ref, root) if ref and sha else None
 
 

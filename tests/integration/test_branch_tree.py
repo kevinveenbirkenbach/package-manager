@@ -226,6 +226,8 @@ class TestBranchTree(unittest.TestCase):
         self.assertIs(branches["main"]["upstream_merged"], True)
         self.assertIs(branches["ahead"]["upstream_merged"], False)
         self.assertIs(branches["behind"]["upstream_merged"], False)
+        detached = [item for item in self._entry()["items"] if item["detached"]]
+        self.assertEqual([item["upstream_merged"] for item in detached], [True])
 
     def test_upstream_merged_is_null_without_an_upstream_remote(self) -> None:
         items = self._entry()["items"]
