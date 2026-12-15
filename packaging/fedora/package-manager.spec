@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.10.0
+Version:        2.10.1
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,16 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.10.1-1
+- Fixed:
+
+- - Branch GC: a branch whose merge check fails is kept and the scan goes on
+- - Branch GC: such a branch keeps its worktree facts in the output
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Branch GC
+
 * Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.10.0-1
 - Added:
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.10.1] - 2026-12-15
+
+Fixed:
+
+- Branch GC: a branch whose merge check fails is kept and the scan goes on
+- Branch GC: such a branch keeps its worktree facts in the output
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Branch GC
+
 ## [2.10.0] - 2026-12-15
 
 Added:

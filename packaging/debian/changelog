@@ -1,3 +1,16 @@
+package-manager (2.10.1-1) unstable; urgency=medium
+
+  Fixed:
+
+  - Branch GC: a branch whose merge check fails is kept and the scan goes on
+  - Branch GC: such a branch keeps its worktree facts in the output
+
+  Contributors:
+
+  - [Kevin Veen-Birkenbach](https://veen.world): Branch GC
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Tue, 15 Dec 2026 15:58:36 +0000
+
 package-manager (2.10.0-1) unstable; urgency=medium
 
   Added:
