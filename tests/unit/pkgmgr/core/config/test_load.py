@@ -316,6 +316,21 @@ class ReadOnlyHomeTests(unittest.TestCase):
             finally:
                 locked.chmod(0o700)
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
+    def test_config_dir_without_search_permission_is_an_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            config_dir = Path(td) / "pkgmgr"
+            config_dir.mkdir()
+            (config_dir / "config.yaml").write_text(
+                "directories:\n  repositories: /srv/repos\n", encoding="utf-8"
+            )
+            config_dir.chmod(0o400)
+            try:
+                with self.assertRaises(PermissionError):
+                    load_config(str(config_dir / "config.yaml"))
+            finally:
+                config_dir.chmod(0o700)
+
     def test_config_dir_that_is_a_file_is_an_error(self):
         with tempfile.TemporaryDirectory() as td:
             occupied = Path(td) / "pkgmgr"
