@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from pkgmgr.actions.branch.sweep import classify
+from pkgmgr.actions.branch.sweep import classify, scan
 from pkgmgr.core.git.errors import GitRunError
 from tests.integration.test_branch_gc import GcFixture
 from tests.support.git_sandbox import git
@@ -53,6 +53,24 @@ class TestFailedMergeCheck(GcFixture, unittest.TestCase):
         self.assertTrue(failed.skip.startswith("merge check failed: "))
         self.assertFalse(failed.eligible)
         self.assertEqual(items["local-other"].actions, ["local-branch"])
+
+    def test_failed_merge_check_keeps_the_worktree_facts_read_before_it(self) -> None:
+        baseline = self._items(self._plan(host_ns=True, cwds={}))["dirty"]
+        real_merge_facts = scan._merge_facts
+
+        def dirty_check_times_out(c, dirty: int, unread: str | None) -> dict:
+            if c.item.branch == "dirty":
+                raise classify.MergeCheckError("git cherry timed out after 60 s")
+            return real_merge_facts(c, dirty, unread)
+
+        with patch.object(scan, "_merge_facts", side_effect=dirty_check_times_out):
+            failed = self._items(self._plan(host_ns=True, cwds={}))["dirty"]
+
+        self.assertEqual(failed.state, "unmerged")
+        self.assertTrue(failed.skip.startswith("merge check failed: "))
+        self.assertGreater(failed.dirty, 0)
+        for name in ("dirty", "worktree_state", "staged", "unstaged", "untracked"):
+            self.assertEqual(getattr(failed, name), getattr(baseline, name), name)
 
 
 if __name__ == "__main__":

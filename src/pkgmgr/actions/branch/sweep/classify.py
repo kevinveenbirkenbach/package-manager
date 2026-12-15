@@ -23,7 +23,6 @@ from .model import (
 from .probes import _busy, _describe, _du_bytes, _git, _inside
 from .worktrees import (
     _linked_meta,
-    _read_worktree,
     _refs,
     _registrations,
     _worktrees,
@@ -315,32 +314,6 @@ def _age_skip(repo: Repo, item: Item) -> None:
         and (time.time() - item.last_activity) / 3600 < repo.min_age
     ):
         item.skip = f"younger than {repo.min_age:g} h"
-
-
-def _build(
-    repo: Repo,
-    branch: str | None,
-    tree: Worktree | None,
-    snapshot: Snapshot,
-) -> Item:
-    item = _new_item(branch, tree, snapshot)
-    checkout = tree is not None and not tree.prunable and os.path.isdir(tree.path)
-    dirty, unread, changed = _read_worktree(item, checkout)
-    item.dirty = max(dirty, 0)
-    if branch in repo.protected:
-        item.state, item.reason = "protected", "default or protected branch"
-        return item
-
-    c = Candidate(repo, item, tree, checkout, snapshot)
-    _compose(c)
-    verdicts = _merge_facts(c, dirty, unread)
-    _measure(c, verdicts, changed)
-    item.skip = _skip(repo, item, tree, checkout, snapshot[2])
-    _age_skip(repo, item)
-    item.actions = _actions(c, dirty)
-    if repo.unsafe:
-        item.actions = [a for a in item.actions if not a.startswith("remote-branch:")]
-    return item
 
 
 def _unlinked(c: Candidate) -> bool:
