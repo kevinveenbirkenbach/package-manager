@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.10.3] - 2026-12-15
+
+Fixed:
+
+- Tests: e2e runs give pip 10 retries and a 60 s timeout against PyPI
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Tests
+
 ## [2.10.2] - 2026-12-15
 
 Fixed:

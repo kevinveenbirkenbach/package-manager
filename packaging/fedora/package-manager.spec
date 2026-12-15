@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.10.2
+Version:        2.10.3
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,15 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.10.3-1
+- Fixed:
+
+- - Tests: e2e runs give pip 10 retries and a 60 s timeout against PyPI
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Tests
+
 * Tue Dec 15 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.10.2-1
 - Fixed:
 
