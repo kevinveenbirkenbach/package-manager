@@ -64,9 +64,15 @@ def _project_db(name: str, path: str) -> bool:
         return False
 
 
+def _uri(path: str) -> str:
+    if os.path.lexists(path + "-wal"):
+        return f"file:{quote(path)}?mode=ro"
+    return f"file:{quote(path)}?mode=ro&immutable=1"
+
+
 def _root(path: str) -> tuple[str | None, str | None]:
     try:
-        con = sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True)
+        con = sqlite3.connect(_uri(path), uri=True)
         try:
             rows = con.execute("SELECT root_path FROM projects").fetchall()
         finally:
@@ -125,7 +131,9 @@ def remove_graph(path: str) -> None:
         os.unlink(name)
 
 
-def _unlink(path: str) -> str:
+def _unlink(path: str, root: str) -> str:
+    if os.path.lexists(root):
+        return f"graph kept: {path}: root exists again"
     try:
         remove_graph(path)
     except OSError as exc:
@@ -151,7 +159,7 @@ def drop_graphs(root: str) -> list[str]:
     except OSError as exc:
         return [f"graphs not checked: {exc.strerror or exc}"]
     return [
-        _unlink(graph.path)
+        _unlink(graph.path, root)
         for graph in found
         if graph.root is not None and os.path.realpath(graph.root) == target
     ]

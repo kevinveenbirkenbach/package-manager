@@ -6,7 +6,7 @@ import stat
 from pkgmgr.actions.branch.gc import _describe
 from pkgmgr.actions.gc.graphs import Graph, cache_dir, graphs, read_graph, remove_graph
 from pkgmgr.core.git.errors import GitBaseError, GitNotRepositoryError
-from pkgmgr.core.git.run import run
+from pkgmgr.core.git.run import run, strict_env
 
 from .levels import LOW, MEDIUM, item
 
@@ -23,8 +23,11 @@ def _orphaned(root: str) -> tuple[str, str] | None:
     if not stat.S_ISDIR(mode):
         return LOW, NO_REPO
     try:
-        run(["rev-parse", "--git-dir"], cwd=root, scan=True)
+        with strict_env():
+            run(["rev-parse", "--git-dir"], cwd=root, scan=True)
     except GitNotRepositoryError:
+        if os.path.lexists(os.path.join(root, ".git")):
+            return MEDIUM, "git metadata not readable"
         return LOW, NO_REPO
     except (GitBaseError, OSError) as exc:
         return MEDIUM, f"git check failed: {_describe(exc)}"
