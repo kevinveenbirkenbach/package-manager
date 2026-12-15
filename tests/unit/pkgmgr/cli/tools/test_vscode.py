@@ -173,20 +173,52 @@ class TestOpenVSCodeWorkspace(unittest.TestCase):
             self.assertEqual(data, original)
             run_cmd.assert_called_once_with(["code", workspace_file])
 
-    def test_a_failed_write_removes_the_incomplete_workspace_file(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            workspaces_dir = os.path.join(tmp, "Workspaces")
-            run_cmd = MagicMock()
-            failing_dump = patch(
+    def test_a_failed_write_or_close_raises_and_removes_the_new_workspace_file(
+        self,
+    ) -> None:
+        real_open = open
+
+        class FailingClose:
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                self.handle = real_open(*args, **kwargs)
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self.handle, name)
+
+            def __enter__(self) -> Any:
+                return self
+
+            def __exit__(self, *exc: object) -> None:
+                self.handle.close()
+                raise OSError("No space left on device")
+
+        failures = {
+            "write": lambda: patch(
                 "pkgmgr.cli.tools.vscode.json.dump",
                 side_effect=OSError("No space left on device"),
-            )
+            ),
+            "write raising FileExistsError": lambda: patch(
+                "pkgmgr.cli.tools.vscode.json.dump",
+                side_effect=FileExistsError(17, "File exists"),
+            ),
+            "close": lambda: patch(
+                "pkgmgr.cli.tools.vscode.open", FailingClose, create=True
+            ),
+        }
+        for stage, failure in failures.items():
+            with self.subTest(stage), tempfile.TemporaryDirectory() as tmp:
+                workspaces_dir = os.path.join(tmp, "Workspaces")
+                run_cmd = MagicMock()
 
-            with self.assertRaises(OSError):
-                self._open_dotlinker(workspaces_dir, run_cmd, failing_dump)
+                with self.assertRaises(OSError):
+                    self._open_dotlinker(workspaces_dir, run_cmd, failure())
 
-            self.assertEqual(os.listdir(workspaces_dir), [])
-            run_cmd.assert_not_called()
+                self.assertFalse(
+                    os.path.lexists(
+                        os.path.join(workspaces_dir, "dotlinker.code-workspace")
+                    )
+                )
+                run_cmd.assert_not_called()
 
     def test_a_shell_metacharacter_identifier_reaches_code_as_one_argument(
         self,
