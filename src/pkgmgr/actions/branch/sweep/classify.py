@@ -474,7 +474,11 @@ def _local_actions(c: Candidate) -> list[str]:
 
 def _ancestor_action(repo: Repo, item: Item) -> list[str]:
     targets = [repo.default, *repo.lines]
-    if any(_is_ancestor(item.local_sha, ref, repo.repo) for ref in targets):
+    try:
+        ancestor = any(_is_ancestor(item.local_sha, ref, repo.repo) for ref in targets)
+    except GitRunError as exc:
+        raise MergeCheckError(_describe(exc)) from exc
+    if ancestor:
         return ["local-branch"]
     item.skip = item.skip or (
         f"merged by {item.merged_by}, tip is no ancestor of {', '.join(targets)}"
