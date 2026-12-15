@@ -61,6 +61,15 @@ class TestFfToUpstream(unittest.TestCase):
 
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), ahead)
 
+    def test_release_sync_runs_when_a_tag_shares_the_branch_name(self) -> None:
+        git(self.repo, "tag", "main")
+        ahead = self._advance_origin("ahead.txt")
+        os.chdir(self.repo)
+
+        ensure_clean_and_synced(preview=False)
+
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), ahead)
+
 
 if __name__ == "__main__":
     unittest.main()

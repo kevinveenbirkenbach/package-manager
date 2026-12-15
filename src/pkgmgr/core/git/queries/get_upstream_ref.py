@@ -33,7 +33,7 @@ def get_upstream_remote(*, cwd: str) -> str | None:
         a branch without one.
     """
     try:
-        branch = run(["symbolic-ref", "--short", "HEAD"], cwd=cwd)
+        branch = run(["symbolic-ref", "HEAD"], cwd=cwd).removeprefix("refs/heads/")
         return run(["config", "--get", f"branch.{branch}.remote"], cwd=cwd) or None
     except GitRunError:
         return None
