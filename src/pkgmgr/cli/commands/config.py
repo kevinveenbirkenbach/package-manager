@@ -9,13 +9,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from pkgmgr.actions.config.add import config_add
 from pkgmgr.actions.config.init import config_init
 from pkgmgr.actions.config.show import show_config
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.core.config.load import reject_unusable_config_dir
+from pkgmgr.core.config.load import load_user_config
 from pkgmgr.core.config.save import save_user_config
 from pkgmgr.core.repository.resolve import resolve_repos
 
@@ -29,17 +27,10 @@ def _load_user_config(user_config_path: str) -> dict[str, Any]:
       The parsed user config, or {"repositories": []} when the file is absent.
 
     Raises:
-      FileNotFoundError: If the config dir or an ancestor is a dangling symlink.
-      NotADirectoryError: If the config dir is not a directory.
-      PermissionError: If the config dir or file cannot be accessed.
+      OSError, UnicodeDecodeError, yaml.YAMLError, TypeError: As
+        load_user_config raises them for an unusable or invalid config.
     """
-    user_config_path_expanded = os.path.expanduser(user_config_path)
-    reject_unusable_config_dir(Path(user_config_path_expanded).parent)
-    try:
-        with open(user_config_path_expanded, encoding="utf-8") as f:
-            return yaml.safe_load(f) or {"repositories": []}
-    except FileNotFoundError:
-        return {"repositories": []}
+    return load_user_config(user_config_path) or {"repositories": []}
 
 
 def _find_defaults_source_dir() -> str | None:

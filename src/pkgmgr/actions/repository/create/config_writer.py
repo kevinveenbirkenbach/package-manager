@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import os
 from typing import Any
 
-import yaml
-
 from pkgmgr.core.command.alias import generate_alias
+from pkgmgr.core.config.load import load_user_config
 from pkgmgr.core.config.save import save_user_config
 
 Repository = dict[str, Any]
@@ -112,12 +110,7 @@ class ConfigRepoWriter:
             print(f"[Preview] Would add repository to config: {repo}")
             return repo
 
-        if os.path.exists(self.user_config_path):
-            with open(self.user_config_path, encoding="utf-8") as f:
-                user_cfg = yaml.safe_load(f) or {}
-        else:
-            user_cfg = {}
-
+        user_cfg = load_user_config(self.user_config_path)
         user_cfg.setdefault("repositories", []).append(repo)
         save_user_config(user_cfg, self.user_config_path)
 

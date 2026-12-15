@@ -23,10 +23,6 @@ class TestCreateRepoPreviewOutput(unittest.TestCase):
                 "pkgmgr.actions.repository.create.config_writer.save_user_config",
             ),
             patch(
-                "pkgmgr.actions.repository.create.config_writer.os.path.exists",
-                return_value=False,
-            ),
-            patch(
                 "pkgmgr.actions.repository.create.service.os.makedirs",
             ),
             patch(

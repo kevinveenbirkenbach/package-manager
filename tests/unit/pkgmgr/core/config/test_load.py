@@ -16,6 +16,7 @@ from pkgmgr.core.config.load import (
     _load_layer_dir,
     _merge_repo_lists,
     load_config,
+    load_user_config,
 )
 
 LAYER_REPO = {"provider": "p", "account": "a", "repository": "r"}
@@ -322,6 +323,47 @@ class ReadOnlyHomeTests(unittest.TestCase):
             occupied.write_text("", encoding="utf-8")
             with self.assertRaises(NotADirectoryError):
                 load_config(str(occupied / "config.yaml"))
+
+
+class LoadUserConfigTests(unittest.TestCase):
+    def test_absent_file_is_empty(self):
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(load_user_config(str(Path(td) / "config.yaml")), {})
+
+    def test_mapping_is_returned(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "config.yaml"
+            path.write_text("directories:\n  repositories: /srv\n", encoding="utf-8")
+            self.assertEqual(
+                load_user_config(str(path)),
+                {"directories": {"repositories": "/srv"}},
+            )
+
+    def test_invalid_content_raises_and_the_file_stays(self):
+        cases = (
+            (b"a: [1,\nb: }{", yaml.YAMLError),
+            (b"\xff\xfe\x00\x80x: 1", UnicodeDecodeError),
+            (b"- one\n- two\n", TypeError),
+        )
+        for content, error in cases:
+            with (
+                self.subTest(error=error.__name__),
+                tempfile.TemporaryDirectory() as td,
+            ):
+                path = Path(td) / "config.yaml"
+                path.write_bytes(content)
+                with self.assertRaises(error):
+                    load_user_config(str(path))
+                self.assertEqual(path.read_bytes(), content)
+
+    def test_config_add_refuses_a_broken_config(self):
+        from pkgmgr.actions.config.add import _load_user_config
+
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "config.yaml"
+            path.write_text("a: [1,\nb: }{", encoding="utf-8")
+            with self.assertRaises(yaml.YAMLError):
+                _load_user_config(str(path))
 
 
 class PackageDefaultKeysTests(unittest.TestCase):

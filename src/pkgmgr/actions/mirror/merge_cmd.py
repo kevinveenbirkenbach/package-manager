@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import os
 
-import yaml
-
+from pkgmgr.core.config.load import load_user_config
 from pkgmgr.core.config.save import save_user_config
 
 from .context import build_context
@@ -24,22 +23,6 @@ def _repo_key(repo: Repository) -> tuple[str, str, str]:
         str(repo.get("account", "")),
         str(repo.get("repository", "")),
     )
-
-
-def _load_user_config(path: str) -> dict[str, object]:
-    """
-    Load a user config YAML file as dict.
-    Non-dicts yield {}.
-    """
-    if not os.path.exists(path):
-        return {}
-
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-            return data if isinstance(data, dict) else {}
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
-        return {}
 
 
 # -----------------------------------------------------------------------------
@@ -77,7 +60,7 @@ def merge_mirrors(
 
     if target == "config" and user_config_path and not preview:
         user_cfg_path_expanded = os.path.expanduser(user_config_path)
-        user_cfg = _load_user_config(user_cfg_path_expanded)
+        user_cfg = load_user_config(user_cfg_path_expanded)
         if not isinstance(user_cfg.get("repositories"), list):
             user_cfg["repositories"] = []
 
