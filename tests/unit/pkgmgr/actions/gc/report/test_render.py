@@ -5,44 +5,57 @@ import unittest
 from pkgmgr.actions.gc.report.render import render_text
 
 NOW = 1_000_000.0
+WORKTREES = [
+    {
+        "path": "/r/.worktrees/x",
+        "branch": None,
+        "orphaned": False,
+        "missing": False,
+        "size_bytes": 3 << 30,
+        "last_activity": NOW - 2 * 86400,
+        "foreign_entries": 4,
+    },
+    {
+        "path": "/r/.claude/worktrees/agent-1",
+        "branch": None,
+        "orphaned": True,
+        "missing": False,
+        "size_bytes": 5 << 20,
+        "last_activity": NOW - 90,
+        "foreign_entries": 0,
+    },
+]
+PRESERVED = [
+    {
+        "path": "/r/.worktrees/x",
+        "branch": None,
+        "paths": 2,
+        "preserved": False,
+        "reasons": [
+            "detached HEAD reachable from no ref",
+            "a: content in no ref",
+        ],
+    }
+]
+GRAPHS = [
+    {
+        "kind": "graph",
+        "name": "/c/gone.db",
+        "risk": "low",
+        "reason": "missing",
+        "size_bytes": 4 << 20,
+        "root": "/gone",
+        "result": None,
+    }
+]
 
 
 def report(**overrides: object) -> dict:
     base = {
         "generated_at": NOW,
         "threshold_bytes": 1 << 20,
-        "worktrees": [
-            {
-                "path": "/r/.worktrees/x",
-                "branch": None,
-                "orphaned": False,
-                "missing": False,
-                "size_bytes": 3 << 30,
-                "last_activity": NOW - 2 * 86400,
-                "foreign_entries": 4,
-            },
-            {
-                "path": "/r/.claude/worktrees/agent-1",
-                "branch": None,
-                "orphaned": True,
-                "missing": False,
-                "size_bytes": 5 << 20,
-                "last_activity": NOW - 90,
-                "foreign_entries": 0,
-            },
-        ],
-        "preserved": [
-            {
-                "path": "/r/.worktrees/x",
-                "branch": None,
-                "paths": 2,
-                "preserved": False,
-                "reasons": [
-                    "detached HEAD reachable from no ref",
-                    "a: content in no ref",
-                ],
-            }
-        ],
+        "worktrees": WORKTREES,
+        "preserved": PRESERVED,
         "roots": [
             {
                 "root": "/tmp",
@@ -65,6 +78,7 @@ def report(**overrides: object) -> dict:
             }
         ],
         "docker": None,
+        "graphs": GRAPHS,
         "balance": [
             {
                 "filesystem": "/",
@@ -98,6 +112,7 @@ class TestRenderText(unittest.TestCase):
         rows = [line.split() for line in lines]
         self.assertIn(["2.0M", "1.0G", "3.0h", "/tmp/core"], rows)
         self.assertIn(["/", "100.0G", "10.0G", "3.0G"], rows)
+        self.assertIn(["low", "4.0M", "missing", "/gone", "/c/gone.db"], rows)
         self.assertEqual(lines[-1], "WARN  docker unavailable: not installed")
         self.assertNotIn("== docker", lines)
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 
 from pkgmgr.actions.branch.gc import _describe
+from pkgmgr.actions.gc.risk.graph_items import graph_items
 from pkgmgr.core.git.errors import GitBaseError
 
 from .balance import balance
@@ -49,6 +50,10 @@ def disk_report(
                 apparent_bytes (st_size), mtime; biggest first.
             docker: rows of type, total, active, size, reclaimable; None when not
                 asked for or unavailable.
+            graphs: risk plan items of kind graph, one per codebase-memory-mcp
+                project whose root is missing or no git repository (low) or
+                could not be read or checked (medium): name (the db), risk,
+                reason, root, size_bytes.
             balance: per filesystem of the roots and repository roots: filesystem
                 (mount point), total_bytes, free_bytes, attributed_bytes.
             warnings: what could not be read.
@@ -81,6 +86,8 @@ def disk_report(
         usage, warning = docker_usage()
         if warning:
             warnings.append(warning)
+    graphs, graph_warnings = graph_items()
+    warnings += graph_warnings
     items = [(t["path"], t["size_bytes"]) for t in trees if t["size_bytes"]]
     items += [(c["path"], c["size_bytes"]) for s in scanned for c in s["children"]]
     items += [(d["path"], d["size_bytes"]) for d in dumps]
@@ -92,6 +99,7 @@ def disk_report(
         "roots": scanned,
         "core_dumps": dumps,
         "docker": usage,
+        "graphs": graphs,
         "balance": balance([*roots, *repo_roots], items),
         "warnings": warnings,
     }

@@ -32,3 +32,4 @@ Thumbs.db
 *.log
 
 result
+.codebase-memory/

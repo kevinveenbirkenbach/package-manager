@@ -4,6 +4,7 @@ import os
 import subprocess
 from graphlib import CycleError, TopologicalSorter
 
+from pkgmgr.actions.gc.graphs import drop_graphs
 from pkgmgr.actions.worktree.hooks import FINI_HOOK, hook_command, run_hook
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.queries import UNSAFE_CONFIG, local_config
@@ -38,7 +39,7 @@ def _foreign_owned(path: str) -> bool:
     return False
 
 
-def _remove_worktree(repo_root: str, path: str) -> None:
+def _remove_worktree(repo_root: str, path: str) -> list[str]:
     meta = _linked_meta(_registrations(repo_root), path)
     if meta is None:
         raise RuntimeError(f"{path}: {NOT_LINKED}")
@@ -62,6 +63,7 @@ def _remove_worktree(repo_root: str, path: str) -> None:
     if os.path.lexists(path):
         raise RuntimeError(f"worktree {path} still exists; metadata {meta} kept")
     remove_tree(meta)
+    return drop_graphs(path)
 
 
 def _rebuild(repo: Repo, item: Item) -> Item:
@@ -234,7 +236,7 @@ def _teardown(repo: Repo, item: Item, notes: list[str]) -> str | None:
             probes._docker(["image", "rm", image])
         except subprocess.CalledProcessError:
             notes.append(f"image kept: {image}")
-    _remove_worktree(repo.repo, item.worktree)
+    notes += _remove_worktree(repo.repo, item.worktree)
     return None
 
 

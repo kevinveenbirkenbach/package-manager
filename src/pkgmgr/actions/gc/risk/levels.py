@@ -16,7 +16,8 @@ def rank(level: str) -> int:
 def item(kind: str, name: str, risk: str, reason: str, **facts: object) -> dict:
     """
     Args:
-        kind: worktree, branch, stale, image, build-cache, container, volume or tmp.
+        kind: worktree, branch, stale, image, build-cache, container, volume,
+            tmp or graph.
         name: what the item deletes: a path, branch, docker id or volume name.
         risk: one of LEVELS.
         reason: why the item has that risk.

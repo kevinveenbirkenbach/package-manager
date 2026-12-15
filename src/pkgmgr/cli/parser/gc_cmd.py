@@ -59,7 +59,8 @@ def _add_risk_options(gc: argparse.ArgumentParser) -> None:
         choices=LEVELS,
         help=(
             "Plan branches, worktrees, docker volumes, unused images, idle build "
-            "cache, stopped containers and /tmp entries with a risk class each "
+            "cache, stopped containers, /tmp entries and codebase-memory-mcp "
+            "graphs whose root is missing or no git repository with a risk class each "
             "and print the items up to RISK; --apply removes exactly the low "
             "items of that plan and needs --risk low; with --branch only the "
             "matching git items are planned"

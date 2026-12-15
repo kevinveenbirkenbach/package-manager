@@ -10,6 +10,10 @@ def _size(value: int | None) -> str:
     return "-" if value is None else human_size(value)
 
 
+def _text(value: str | None) -> str:
+    return "-" if value is None else value
+
+
 def _age(now: float, stamp: float | None) -> str:
     if not stamp:
         return "-"
@@ -42,18 +46,9 @@ def _state(tree: dict) -> str:
     return "missing" if tree["missing"] else "linked"
 
 
-def render_text(report: dict) -> str:
-    """
-    Render a disk_report result as aligned text tables.
-
-    Args:
-        report: the dict disk_report returned.
-
-    Returns:
-        The tables, one section per report key, newline-joined.
-    """
+def _worktrees(report: dict) -> list[str]:
     now = report["generated_at"]
-    lines = _section(
+    return _section(
         "worktrees",
         ["SIZE", "ACTIVE", "FOREIGN", "STATE", "BRANCH", "PATH"],
         [
@@ -68,7 +63,10 @@ def render_text(report: dict) -> str:
             for t in report["worktrees"]
         ],
     )
-    lines += _section(
+
+
+def _preserved(report: dict) -> list[str]:
+    return _section(
         "preserved (dirty worktrees)",
         ["PRESERVED", "PATHS", "BRANCH", "PATH", "REASONS"],
         [
@@ -82,6 +80,11 @@ def render_text(report: dict) -> str:
             for p in report["preserved"]
         ],
     )
+
+
+def _roots(report: dict) -> list[str]:
+    now = report["generated_at"]
+    lines: list[str] = []
     for root in report["roots"]:
         lines += _section(
             f"root {root['root']} (over {human_size(report['threshold_bytes'])})",
@@ -96,7 +99,12 @@ def render_text(report: dict) -> str:
                 for c in root["children"]
             ],
         )
-    lines += _section(
+    return lines
+
+
+def _core_dumps(report: dict) -> list[str]:
+    now = report["generated_at"]
+    return _section(
         "core dumps",
         ["SIZE", "APPARENT", "AGE", "PATH"],
         [
@@ -109,13 +117,37 @@ def render_text(report: dict) -> str:
             for d in report["core_dumps"]
         ],
     )
-    if report["docker"] is not None:
-        lines += _section(
-            "docker",
-            ["TYPE", "TOTAL", "ACTIVE", "SIZE", "RECLAIMABLE"],
-            [[str(row[key]) for key in DOCKER_COLUMNS] for row in report["docker"]],
-        )
-    lines += _section(
+
+
+def _docker(report: dict) -> list[str]:
+    if report["docker"] is None:
+        return []
+    return _section(
+        "docker",
+        ["TYPE", "TOTAL", "ACTIVE", "SIZE", "RECLAIMABLE"],
+        [[str(row[key]) for key in DOCKER_COLUMNS] for row in report["docker"]],
+    )
+
+
+def _graphs(report: dict) -> list[str]:
+    return _section(
+        "code graphs (root missing or no git repository)",
+        ["RISK", "SIZE", "REASON", "ROOT", "PATH"],
+        [
+            [
+                g["risk"],
+                _size(g["size_bytes"]),
+                g["reason"],
+                _text(g["root"]),
+                g["name"],
+            ]
+            for g in report["graphs"]
+        ],
+    )
+
+
+def _balance(report: dict) -> list[str]:
+    return _section(
         "balance",
         ["FILESYSTEM", "TOTAL", "FREE", "ATTRIBUTED"],
         [
@@ -128,5 +160,26 @@ def render_text(report: dict) -> str:
             for fs in report["balance"]
         ],
     )
+
+
+def render_text(report: dict) -> str:
+    """
+    Render a disk_report result as aligned text tables.
+
+    Args:
+        report: the dict disk_report returned.
+
+    Returns:
+        The tables, one section per report key, newline-joined.
+    """
+    lines = [
+        *_worktrees(report),
+        *_preserved(report),
+        *_roots(report),
+        *_core_dumps(report),
+        *_docker(report),
+        *_graphs(report),
+        *_balance(report),
+    ]
     lines += [f"WARN  {warning}" for warning in report["warnings"]]
     return "\n".join(lines)
