@@ -211,13 +211,15 @@ class TestBranchTree(unittest.TestCase):
         upstream = self._add_upstream()
         plain = os.path.join(self.root, "repos", "plain")
         git(self.root, "init", "-b", "main", plain)
+        git(plain, "remote", "add", "mirror", "https://bot:s3cret@m.invalid/p.git")
         self._commit("plain", cwd=plain)
-        data = json.loads(self._tree(repos=[self.repo, plain]))
-        remotes = {repo["path"]: repo["remotes"] for repo in data["repos"]}
+        output = self._tree(repos=[self.repo, plain])
+        self.assertNotIn("s3cret", output)
+        remotes = {r["path"]: r["remotes"] for r in json.loads(output)["repos"]}
         self.assertEqual(
             remotes[self.repo], {"origin": self.origin, "upstream": upstream}
         )
-        self.assertEqual(remotes[plain], {})
+        self.assertEqual(remotes[plain], {"mirror": "https://***@m.invalid/p.git"})
 
     def test_upstream_merged_tells_which_tips_the_upstream_default_holds(self) -> None:
         self._add_upstream()
@@ -231,7 +233,6 @@ class TestBranchTree(unittest.TestCase):
 
     def test_upstream_merged_is_null_without_an_upstream_remote(self) -> None:
         items = self._entry()["items"]
-        self.assertTrue(items)
         self.assertEqual({item["upstream_merged"] for item in items}, {None})
 
     def test_default_is_a_plain_branch_name_under_a_shadowing_branch(self) -> None:

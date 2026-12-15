@@ -8,6 +8,10 @@ from pkgmgr.actions.branch.sweep import classify
 from pkgmgr.core.git.errors import GitRunError
 
 UPSTREAM_MAIN = "refs/remotes/upstream/main"
+FAILURES = (
+    GitRunError("git timed out"),
+    FileNotFoundError(2, "No such file or directory", "/repo"),
+)
 
 
 def run(
@@ -48,14 +52,13 @@ class TestUpstreamMerged(unittest.TestCase):
         )
 
     def test_failed_ancestry_check_gives_null_and_scans_on(self) -> None:
-        merged, _, check = run(
-            ["origin", "upstream"],
-            ["a", "b"],
-            UPSTREAM_MAIN,
-            GitRunError("git merge-base timed out"),
-        )
-        self.assertEqual(merged, [None, None])
-        self.assertEqual(check.call_count, 2)
+        for error in FAILURES:
+            with self.subTest(type(error).__name__):
+                merged, _, check = run(
+                    ["origin", "upstream"], ["a", "b"], UPSTREAM_MAIN, error
+                )
+                self.assertEqual(merged, [None, None])
+                self.assertEqual(check.call_count, 2)
 
     def test_without_an_upstream_remote_nothing_is_checked(self) -> None:
         merged, look, check = run(["origin"], ["a"], UPSTREAM_MAIN, None)
@@ -64,18 +67,18 @@ class TestUpstreamMerged(unittest.TestCase):
         check.assert_not_called()
 
     def test_a_failed_default_lookup_gives_null_and_scans_on(self) -> None:
-        found = [{"local_sha": "a"}, {"local_sha": None, "head": "b"}]
-        with (
-            patch.object(
-                default_ref,
-                "remote_default_ref",
-                side_effect=GitRunError("git symbolic-ref timed out"),
-            ),
-            patch.object(classify, "_is_ancestor") as check,
-        ):
-            tree._upstream_merged("/repo", ["upstream"], found)
-        self.assertEqual([item["upstream_merged"] for item in found], [None, None])
-        check.assert_not_called()
+        for error in FAILURES:
+            with self.subTest(type(error).__name__):
+                found = [{"local_sha": "a"}, {"local_sha": None, "head": "b"}]
+                with (
+                    patch.object(default_ref, "remote_default_ref", side_effect=error),
+                    patch.object(classify, "_is_ancestor") as check,
+                ):
+                    tree._upstream_merged("/repo", ["upstream"], found)
+                self.assertEqual(
+                    [item["upstream_merged"] for item in found], [None, None]
+                )
+                check.assert_not_called()
 
     def test_a_detached_head_is_checked_when_no_local_branch_exists(self) -> None:
         found = [{"local_sha": None, "head": "b"}]

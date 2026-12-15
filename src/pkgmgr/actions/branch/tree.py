@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 import yaml
 
+from pkgmgr.actions.repository._trusted import redact_urls
 from pkgmgr.actions.worktree import flow
 from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.git.errors import GitBaseError
@@ -220,7 +221,7 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
 def _ancestry(sha: str, ref: str, root: str) -> bool | None:
     try:
         return classify._is_ancestor(sha, ref, root)
-    except GitBaseError:
+    except (GitBaseError, OSError):
         return None
 
 
@@ -229,7 +230,7 @@ def _upstream_default(root: str, remotes: list[str]) -> str | None:
         return None
     try:
         return default_ref.remote_default_ref(root, "upstream")
-    except GitBaseError:
+    except (GitBaseError, OSError):
         return None
 
 
@@ -306,8 +307,8 @@ def _scan(
         item["flow"] = _flow(git_dir, item, repo.warnings)
     _upstream_merged(root, repo.remotes, items)
     entry.update(
-        remote=repo.urls[repo.remotes[0]] if repo.remotes else None,
-        remotes=dict(repo.urls),
+        remote=redact_urls(repo.urls[repo.remotes[0]]) if repo.remotes else None,
+        remotes={name: redact_urls(url) for name, url in repo.urls.items()},
         default=min(sorted(default_names), key=len, default=repo.default),
         forge=sources[0],
         warnings=repo.warnings,
