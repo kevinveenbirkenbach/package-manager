@@ -268,7 +268,7 @@ def _settle(
 
 
 class MergeCheckError(GitRunError):
-    pass
+    observed: Item | None = None
 
 
 def _merge_facts(c: Candidate, dirty: int, unread: str | None) -> dict[str, str | None]:

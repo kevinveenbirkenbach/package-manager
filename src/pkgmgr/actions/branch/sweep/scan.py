@@ -30,9 +30,11 @@ def _build(
         snapshot: the refs, cwds and worktree facts read once per scan.
 
     Returns:
-        The classified item; when its merge check fails, the worktree facts
-        read before it, unmerged and skipped with that reason, so the scan
-        goes on.
+        The classified item.
+
+    Raises:
+        MergeCheckError: its merge check failed; observed holds the item with
+            the worktree facts read before it.
     """
     item = _new_item(branch, tree, snapshot)
     checkout = tree is not None and not tree.prunable and os.path.isdir(tree.path)
@@ -52,12 +54,35 @@ def _build(
         _age_skip(repo, item)
         item.actions = _actions(c, dirty)
     except MergeCheckError as exc:
-        observed.state = "unmerged"
-        observed.reason = observed.skip = f"merge check failed: {exc}"
-        return observed
+        exc.observed = observed
+        raise
     if repo.unsafe:
         item.actions = [a for a in item.actions if not a.startswith("remote-branch:")]
     return item
+
+
+def _scanned(
+    repo: Repo, branch: str | None, tree: Worktree | None, snapshot: Snapshot
+) -> Item:
+    """
+    Args:
+        repo: the scanned repository.
+        branch: the branch to classify, or None for a detached worktree.
+        tree: the worktree holding it, or None.
+        snapshot: the refs, cwds and worktree facts read once per scan.
+
+    Returns:
+        The classified item; when its merge check fails, the worktree facts
+        read before it, unmerged and skipped with that reason, so the scan
+        goes on.
+    """
+    try:
+        return _build(repo, branch, tree, snapshot)
+    except MergeCheckError as exc:
+        item = exc.observed or _new_item(branch, tree, snapshot)
+        item.state = "unmerged"
+        item.reason = item.skip = f"merge check failed: {exc}"
+        return item
 
 
 def _items(repo: Repo) -> list[Item]:
@@ -69,12 +94,12 @@ def _items(repo: Repo) -> list[Item]:
         "local": set(local) | set(by_branch),
     }.get(repo.scope, set(local) | set(remote) | set(by_branch))
     items = [
-        _build(repo, name, by_branch.get(name), snapshot) for name in sorted(names)
+        _scanned(repo, name, by_branch.get(name), snapshot) for name in sorted(names)
     ]
     if repo.scope == "local":
         return items
     items += [
-        _build(repo, None, tree, snapshot)
+        _scanned(repo, None, tree, snapshot)
         for tree in trees
         if tree.branch is None and not tree.main
     ]
