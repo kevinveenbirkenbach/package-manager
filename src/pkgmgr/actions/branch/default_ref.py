@@ -114,8 +114,19 @@ def _remote_default(repo_root: str, remotes: list[str]) -> str | None:
         `refs/remotes/<remote>/`; else None.
     """
     remote = _default_remote(remotes)
-    if remote is None:
-        return None
+    return None if remote is None else remote_default_ref(repo_root, remote)
+
+
+def remote_default_ref(repo_root: str, remote: str) -> str | None:
+    """
+    Args:
+        repo_root: main worktree root of the repository.
+        remote: the remote name.
+
+    Returns:
+        The plain ref the remote's HEAD, else main, else master resolves to
+        while every step stays inside `refs/remotes/<remote>/`; else None.
+    """
     return _remote_tracking(repo_root, remote, DEFAULT_NAMES)
 
 

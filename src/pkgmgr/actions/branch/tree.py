@@ -11,12 +11,13 @@ from datetime import datetime, timezone
 
 import yaml
 
+from pkgmgr.actions.repository._trusted import redact_urls
 from pkgmgr.actions.worktree import flow
 from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.lock import locked
 
-from . import gc
+from . import default_ref, gc
 from .gc_forge import (
     GITHUB_HOST,
     ForgeFacts,
@@ -24,6 +25,7 @@ from .gc_forge import (
     facts_with_token,
     github_slugs,
 )
+from .sweep import classify
 
 WORKTREES_ROOT = os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -184,6 +186,7 @@ def _missing(root: str, known: bool, scanned_at: str) -> dict:
     return {
         "path": root,
         "remote": None,
+        "remotes": {},
         "default": None,
         "missing": True,
         "known": known,
@@ -213,6 +216,37 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
         for warning in found.warnings + flow.mismatch(found, item["branch"])
     ]
     return {"pull": found.pull, "push": found.push, "source": found.source}
+
+
+def _ancestry(sha: str, ref: str, root: str) -> bool | None:
+    try:
+        return classify._is_ancestor(sha, ref, root)
+    except (GitBaseError, OSError):
+        return None
+
+
+def _upstream_default(root: str, remotes: list[str]) -> str | None:
+    if "upstream" not in remotes:
+        return None
+    try:
+        return default_ref.remote_default_ref(root, "upstream")
+    except (GitBaseError, OSError):
+        return None
+
+
+def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
+    """
+    Args:
+        root: main worktree root of the repository.
+        remotes: the configured remote names.
+        items: serialized items; upstream_merged is set on each, true when
+            its tip (local branch, else detached head) is an ancestor of the
+            upstream default, null when the check cannot run or fails.
+    """
+    ref = _upstream_default(root, remotes)
+    for item in items:
+        sha = item["local_sha"] or item.get("head")
+        item["upstream_merged"] = _ancestry(sha, ref, root) if ref and sha else None
 
 
 def _scan_options(source: ForgeSource) -> gc.PlanOptions:
@@ -271,8 +305,10 @@ def _scan(
     for item in items:
         git_dir = _git_dir(root, registrations, item["worktree"])
         item["flow"] = _flow(git_dir, item, repo.warnings)
+    _upstream_merged(root, repo.remotes, items)
     entry.update(
-        remote=repo.urls[repo.remotes[0]] if repo.remotes else None,
+        remote=redact_urls(repo.urls[repo.remotes[0]]) if repo.remotes else None,
+        remotes={name: redact_urls(url) for name, url in repo.urls.items()},
         default=min(sorted(default_names), key=len, default=repo.default),
         forge=sources[0],
         warnings=repo.warnings,
