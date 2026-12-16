@@ -55,6 +55,9 @@ include = ["pkgmgr*"]
 "pkgmgr.actions.review" = ["*.j2", "*.LICENSE"]
 
 # Docstrings hold only Args/Returns/Raises sections, without a summary line.
-[tool.pydocstyle]
+[tool.ruff.lint]
+extend-select = ["D"]
+ignore = ["D1", "D200", "D202", "D205", "D212", "D415"]
+
+[tool.ruff.lint.pydocstyle]
 convention = "google"
-add-ignore = "D1,D200,D202,D205,D212,D415"

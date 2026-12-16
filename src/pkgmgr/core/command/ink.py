@@ -15,7 +15,7 @@ def create_ink(
     """
     Create a symlink for the repository's command.
 
-    IMPORTANT:
+    Important:
     This function is intentionally kept *simple*. All decision logic for
     choosing the command lives inside resolve_command_for_repo().
 
