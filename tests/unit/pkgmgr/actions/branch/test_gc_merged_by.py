@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -116,6 +117,20 @@ class TestFailedMergeCheck(GcFixture, unittest.TestCase):
         self.assertGreater(failed.dirty, 0)
         for name in ("dirty", "worktree_state", "staged", "unstaged", "untracked"):
             self.assertEqual(getattr(failed, name), getattr(baseline, name), name)
+
+
+class TestFailedFetch(GcFixture, unittest.TestCase):
+    def test_failed_fetch_keeps_the_plan_but_skips_every_delete(self) -> None:
+        git(self.repo, "remote", "set-url", "origin", os.path.join(self.root, "gone"))
+
+        plan = self._plan(host_ns=True, cwds={})
+        item = self._items(plan)["merged"]
+
+        self.assertTrue(any(w.startswith("fetch failed: ") for w in plan.warnings))
+        self.assertEqual(item.state, "merged-clean")
+        self.assertTrue(item.actions)
+        self.assertEqual(item.skip, scan.FETCH_FAILED)
+        self.assertEqual([i for i in plan.items if i.eligible], [])
 
 
 if __name__ == "__main__":

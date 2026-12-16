@@ -10,6 +10,7 @@ from unittest.mock import patch
 from pkgmgr.actions.branch import gc, gc_forge
 from pkgmgr.actions.branch.default_ref import NO_TREE_DEFAULT, _remote_default
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
+from pkgmgr.actions.branch.sweep import plan as gc_plan
 from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.core.credentials.types import NoCredentialsError
 from pkgmgr.core.git.queries import GitBaseBranchNotFoundError
@@ -132,6 +133,7 @@ class TestBranchGcPlan(GcFixture, unittest.TestCase):
             patch.object(gc, "list_compose_containers", return_value=[]),
             patch.object(probes, "_process_cwds", return_value={}),
             patch.object(probes, "_docker", return_value=""),
+            patch.object(gc_plan, "_fetch", return_value=([], False)),
             patch.object(gc_forge, "TokenResolver") as resolver,
             patch.object(gc_forge, "HttpClient") as http,
             redirect_stdout(out),

@@ -18,6 +18,8 @@ from .classify import (
 from .model import Item, Repo, Snapshot, Worktree
 from .worktrees import _read_worktree, _stale
 
+FETCH_FAILED = "fetch failed: the merge verdict may rest on stale remote refs"
+
 
 def _build(
     repo: Repo, branch: str | None, tree: Worktree | None, snapshot: Snapshot
@@ -56,9 +58,21 @@ def _build(
     except MergeCheckError as exc:
         exc.observed = observed
         raise
+    _restrict(repo, item)
+    return item
+
+
+def _restrict(repo: Repo, item: Item) -> None:
+    """
+    Args:
+        repo: the scanned repository; its unsafe config drops remote deletes,
+            its failed fetch skips every delete.
+        item: the classified item, changed in place.
+    """
     if repo.unsafe:
         item.actions = [a for a in item.actions if not a.startswith("remote-branch:")]
-    return item
+    if repo.fetch_failed and item.actions:
+        item.skip = item.skip or FETCH_FAILED
 
 
 def _items(repo: Repo) -> list[Item]:
