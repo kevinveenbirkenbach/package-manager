@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-import os
 import sys
 from argparse import Namespace
 from typing import Any, NoReturn
 
-import yaml
-
-from pkgmgr.core.config.load import _repo_key
+from pkgmgr.core.config.load import _repo_key, load_user_config
 from pkgmgr.core.config.save import save_user_config
 
 REQUIRED_FIELDS = ("provider", "account", "repository")
@@ -21,11 +18,12 @@ def _load_user_config(user_config_path: str) -> dict[str, Any]:
 
     Returns:
         The parsed user config with a ``repositories`` list.
+
+    Raises:
+        OSError, UnicodeDecodeError, yaml.YAMLError, TypeError: As
+            load_user_config raises them for an unusable or invalid config.
     """
-    user_config: dict[str, Any] = {}
-    if os.path.exists(user_config_path):
-        with open(user_config_path) as f:
-            user_config = yaml.safe_load(f) or {}
+    user_config = load_user_config(user_config_path)
     user_config.setdefault("repositories", [])
     return user_config
 

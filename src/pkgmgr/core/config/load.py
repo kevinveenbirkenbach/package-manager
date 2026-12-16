@@ -184,6 +184,37 @@ def reject_unusable_config_dir(config_dir: Path) -> None:
         return
 
 
+def load_user_config(user_config_path: str) -> dict[str, Any]:
+    """
+    Args:
+      user_config_path: Path of the user config file, ~ is expanded.
+
+    Returns:
+      The parsed user config; {} when the file is absent or empty under a
+      usable config dir.
+
+    Raises:
+      FileNotFoundError: If the config dir or an ancestor is a dangling symlink.
+      NotADirectoryError: If the config dir is not a directory.
+      PermissionError: If the config dir or file cannot be accessed.
+      UnicodeDecodeError: If the file is not UTF-8.
+      yaml.YAMLError: If the file is not valid YAML.
+      TypeError: If the file holds YAML that is not a mapping.
+    """
+    path = os.path.expanduser(user_config_path)
+    reject_unusable_config_dir(Path(path).parent)
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except FileNotFoundError:
+        return {}
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise TypeError(f"User config {path} does not hold a YAML mapping.")
+    return data
+
+
 def _load_layer_dir(
     config_dir: Path,
     skip_filename: str | None = None,

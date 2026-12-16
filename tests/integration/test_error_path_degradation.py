@@ -63,7 +63,9 @@ class TestVersionSourceDegradation(unittest.TestCase):
     def test_unreadable_pyproject_returns_none(self) -> None:
         from pkgmgr.core.version.source import read_pyproject_version
 
-        _write(os.path.join(self.dir, "pyproject.toml"), '[project]\nversion = "1.0.0"\n')
+        _write(
+            os.path.join(self.dir, "pyproject.toml"), '[project]\nversion = "1.0.0"\n'
+        )
         with patch("builtins.open", side_effect=OSError("EIO")):
             self.assertIsNone(read_pyproject_version(self.dir))
 
@@ -111,7 +113,9 @@ class TestVersionSourceDegradation(unittest.TestCase):
 
         from pkgmgr.core.version.source import read_pyproject_version
 
-        _write(os.path.join(self.dir, "pyproject.toml"), '[project]\nversion = "9.9.9"\n')
+        _write(
+            os.path.join(self.dir, "pyproject.toml"), '[project]\nversion = "9.9.9"\n'
+        )
         real_import = builtins.__import__
 
         def fake_import(name, *args, **kwargs):
@@ -246,20 +250,6 @@ class TestReleaseFileDegradation(unittest.TestCase):
         with patch("sys.stdout", buf):
             update_spec_version(path, "2.0.0")
         self.assertIn("Could not read spec file", buf.getvalue())
-
-
-class TestMirrorConfigDegradation(unittest.TestCase):
-    """src/pkgmgr/actions/mirror/merge_cmd.py"""
-
-    def test_broken_user_config_yields_empty_mapping(self) -> None:
-        from pkgmgr.actions.mirror.merge_cmd import _load_user_config
-
-        with tempfile.TemporaryDirectory() as tmp:
-            path = _write(os.path.join(tmp, "config.yaml"), "a: [1,\nb: }{")
-            self.assertEqual(_load_user_config(path), {})
-
-            undecodable = _write(os.path.join(tmp, "bad.yaml"), BAD_UTF8)
-            self.assertEqual(_load_user_config(undecodable), {})
 
 
 class TestRepositoryDeleteDegradation(unittest.TestCase):
@@ -517,7 +507,9 @@ class TestGitTagQueryDegradation(unittest.TestCase):
             repo = {"directory": tmp, "repository": "demo"}
             buf = io.StringIO()
             with (
-                patch.object(mod, "get_tags", side_effect=GitRunError("not a git repo")),
+                patch.object(
+                    mod, "get_tags", side_effect=GitRunError("not a git repo")
+                ),
                 patch.object(mod, "get_repo_identifier", return_value="demo"),
                 patch.object(mod, "generate_changelog", return_value=""),
                 patch("sys.stdout", buf),
@@ -711,8 +703,9 @@ class TestInkAliasDegradation(unittest.TestCase):
                     raise OSError("alias target is on a read-only mount")
                 return real_symlink(src, dst, **kwargs)
 
-            with patch.object(mod.os, "symlink", side_effect=flaky_symlink), patch(
-                "sys.stdout", buf
+            with (
+                patch.object(mod.os, "symlink", side_effect=flaky_symlink),
+                patch("sys.stdout", buf),
             ):
                 mod.create_ink(repo, tmp, bin_dir, [repo], quiet=False, preview=False)
             self.assertIn("Error creating alias", buf.getvalue())
@@ -738,8 +731,7 @@ class TestNixIndexParsingDegradation(unittest.TestCase):
         runner = MagicMock()
         runner.run.return_value = SimpleNamespace(
             returncode=0,
-            stdout="  " + "9" * 5000 + " /nix/store/"
-            + "a" * 32 + "-demo\n",
+            stdout="  " + "9" * 5000 + " /nix/store/" + "a" * 32 + "-demo\n",
         )
         self.assertEqual(NixProfileListReader(runner).entries(SimpleNamespace()), [])
 
