@@ -39,6 +39,7 @@ from .sweep.probes import (
     list_compose_containers,
 )
 from .sweep.render import _label, _line, _render, human_size
+from .sweep.scan import FETCH_FAILED
 from .sweep.worktrees import (
     _has_submodules,
     _linked_meta,
@@ -385,14 +386,29 @@ def branch_purge(
     repos, _, chosen = prepared
 
     for repo in repos:
-        if repo.refused:
-            for warning in repo.warnings[:-1]:
-                print(f"{repo.repo}: {warning}", file=sys.stderr)
-            print(f"Refusing {repo.repo}: {repo.refused}", file=sys.stderr)
+        _report_purge_repo(repo)
         for item in repo.items:
             if item.state in ("unmerged", "dirty") and item.eligible and chosen(item):
                 _purge(repo, item)
     return _exit_code(repos, apply=True)
+
+
+def _report_purge_repo(repo: Repo) -> None:
+    """
+    Args:
+        repo: a planned repository; a refusal prints its warnings, a failed
+            fetch says that every delete waits for the next run.
+    """
+    if repo.refused:
+        for warning in repo.warnings[:-1]:
+            print(f"{repo.repo}: {warning}", file=sys.stderr)
+        print(f"Refusing {repo.repo}: {repo.refused}", file=sys.stderr)
+    elif repo.fetch_failed:
+        print(
+            f"Deferring every delete in {repo.repo}: {FETCH_FAILED}; "
+            "run purge again once the fetch works",
+            file=sys.stderr,
+        )
 
 
 def _purge(repo: Repo, item: Item) -> None:

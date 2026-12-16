@@ -74,6 +74,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = os.path.realpath(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.root)
         self.home = os.path.join(self.root, "home")
@@ -112,6 +113,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
         self.held = os.path.join(self.root, "wt-held")
         git(self.repo, "worktree", "add", self.held, "held-done")
         git(self.repo, "remote", "add", "hub", GITHUB_URL)
+        git(self.repo, "config", "remote.hub.skipFetchAll", "true")
 
         self.bin = os.path.join(self.root, "bin")
         os.makedirs(self.bin)
@@ -120,9 +122,6 @@ class TestBranchCleanupLocal(unittest.TestCase):
             fh.write(FAILING_DOCKER.format(python=sys.executable))
         os.chmod(docker, 0o700)
         self.docker_log = os.path.join(self.root, "docker.log")
-
-    def tearDown(self) -> None:
-        self._tmp.cleanup()
 
     def _set_head(self) -> None:
         git(self.repo, "remote", "set-head", "origin", "main")

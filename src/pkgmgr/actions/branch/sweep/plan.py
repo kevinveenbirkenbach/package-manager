@@ -170,7 +170,7 @@ def _refused(target: PlanTarget, reason: str, warnings: list[str]) -> Repo:
     )
 
 
-def _fetch(repo_root: str, fetch: bool, warnings: list[str]) -> list[str]:
+def _fetch(repo_root: str, fetch: bool, warnings: list[str]) -> tuple[list[str], bool]:
     """
     Args:
         repo_root: main worktree root of the repository.
@@ -180,8 +180,8 @@ def _fetch(repo_root: str, fetch: bool, warnings: list[str]) -> list[str]:
         warnings: collects the skipped or failed fetch.
 
     Returns:
-        The unsafe config keys the repository sets; any of them skips the
-        fetch.
+        The unsafe config keys the repository sets, any of which skips the
+        fetch, and whether the fetch ran and failed.
     """
     unsafe = local_config(repo_root, UNSAFE_CONFIG)
     if unsafe:
@@ -205,7 +205,8 @@ def _fetch(repo_root: str, fetch: bool, warnings: list[str]) -> list[str]:
             )
         except GitRunError as exc:
             warnings.append(f"fetch failed: {_describe(exc)}")
-    return unsafe
+            return unsafe, True
+    return unsafe, False
 
 
 def _default(
@@ -309,7 +310,7 @@ def plan_repo(
         _own_git_dir(repo_root)
     target = PlanTarget(repo_root, containers, host_ns, options)
     warnings: list[str] = []
-    unsafe = _fetch(repo_root, options.fetch, warnings)
+    unsafe, fetch_failed = _fetch(repo_root, options.fetch, warnings)
     if containers is None:
         warnings.append("docker unavailable: worktree items are skipped")
     remotes = sorted(
@@ -321,6 +322,7 @@ def plan_repo(
         return _refused(target, reason, warnings)
     repo = _repo(target, default, remotes, heads, warnings)
     repo.unsafe = unsafe
+    repo.fetch_failed = fetch_failed
     repo.items = _items(repo)
     if options.scope == "local":
         repo.opted_out = _opted_out(repo_root)

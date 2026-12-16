@@ -172,6 +172,7 @@ class Repo:
     warnings: list[str] = field(default_factory=list)
     items: list[Item] = field(default_factory=list)
     unsafe: list[str] = field(default_factory=list)
+    fetch_failed: bool = False
     refused: str | None = None
     common: str = ""
     opted_out: set[str] = field(default_factory=set)

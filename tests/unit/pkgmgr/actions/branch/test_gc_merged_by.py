@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import io
+import os
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pkgmgr.actions.branch.sweep import classify, scan
+from pkgmgr.actions.branch import gc
+from pkgmgr.actions.branch.gc_forge import ForgeFacts
+from pkgmgr.actions.branch.sweep import classify, probes, scan
+from pkgmgr.actions.branch.sweep.model import FORGE_UNAVAILABLE
 from pkgmgr.core.git.errors import GitRunError
 from tests.integration.test_branch_gc import GcFixture
 from tests.support.git_sandbox import git
@@ -116,6 +122,60 @@ class TestFailedMergeCheck(GcFixture, unittest.TestCase):
         self.assertGreater(failed.dirty, 0)
         for name in ("dirty", "worktree_state", "staged", "unstaged", "untracked"):
             self.assertEqual(getattr(failed, name), getattr(baseline, name), name)
+
+
+class TestFailedFetch(GcFixture, unittest.TestCase):
+    def test_failed_fetch_keeps_the_plan_but_skips_every_delete(self) -> None:
+        git(self.repo, "remote", "set-url", "origin", os.path.join(self.root, "gone"))
+
+        plan = self._plan(host_ns=True, cwds={})
+        item = self._items(plan)["merged"]
+
+        self.assertTrue(any(w.startswith("fetch failed: ") for w in plan.warnings))
+        self.assertEqual(item.state, "merged-clean")
+        self.assertTrue(item.actions)
+        self.assertEqual(item.skip, scan.FETCH_FAILED)
+        self.assertEqual([i for i in plan.items if i.eligible], [])
+
+    def test_failed_fetch_overrides_the_forge_skip_risk_gc_accepts(self) -> None:
+        git(self.repo, "remote", "set-url", "origin", os.path.join(self.root, "gone"))
+        self.forge = ForgeFacts(unavailable="no GitHub token")
+
+        items = self._items(self._plan(host_ns=True, cwds={}))
+
+        self.assertEqual(items["merged"].skip, scan.FETCH_FAILED)
+        self.assertEqual(
+            [
+                i.branch
+                for i in items.values()
+                if i.actions and i.skip == FORGE_UNAVAILABLE
+            ],
+            [],
+        )
+
+    def test_purge_after_a_failed_fetch_prompts_nothing_and_says_so(self) -> None:
+        git(self.repo, "remote", "set-url", "origin", os.path.join(self.root, "gone"))
+        err = io.StringIO()
+        with (
+            self._host({}),
+            patch.object(probes, "_docker", return_value=""),
+            patch("builtins.input", return_value="y") as prompt,
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(err),
+        ):
+            gc.branch_purge(
+                [self.repo],
+                include=["dirty"],
+                exclude=[],
+                merged_into=[],
+                sizes=False,
+                min_age=None,
+                hooks={},
+            )
+
+        self.assertEqual(prompt.call_count, 0)
+        self.assertIn("Deferring every delete in ", err.getvalue())
+        self.assertTrue(os.path.isdir(self.dirty_wt))
 
 
 if __name__ == "__main__":
