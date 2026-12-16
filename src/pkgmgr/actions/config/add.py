@@ -60,8 +60,10 @@ def _flags_given(args: Namespace) -> bool:
         True when any entry flag was passed, even with an empty value.
     """
     fields = REQUIRED_FIELDS + OPTIONAL_FIELDS
-    return args.entry_ignore or any(
-        getattr(args, f"entry_{key}") is not None for key in fields
+    return (
+        args.entry_ignore
+        or args.entry_no_command
+        or any(getattr(args, f"entry_{key}") is not None for key in fields)
     )
 
 
@@ -72,17 +74,23 @@ def _flag_entry(args: Namespace) -> dict[str, Any]:
 
     Returns:
         The entry built from the given flags: empty required fields are left
-        out, optional fields passed empty are kept to override a lower layer.
+        out, optional fields passed empty are kept to override a lower layer,
+        except an empty command, which stays out so the command is
+        auto-detected; --no-command writes command: null.
     """
     given = {
         key: value.strip()
         for key in REQUIRED_FIELDS + OPTIONAL_FIELDS
         if (value := getattr(args, f"entry_{key}")) is not None
     }
+    if given.get("command") == "":
+        del given["command"]
     entry: dict[str, Any] = {
         key: given[key] for key in REQUIRED_FIELDS if given.get(key)
     }
     entry.update((key, given[key]) for key in OPTIONAL_FIELDS if key in given)
+    if args.entry_no_command:
+        entry["command"] = None
     if args.entry_ignore:
         entry["ignore"] = True
     return entry
@@ -119,6 +127,8 @@ def config_add(args: Namespace, config, user_config_path: str) -> None:
         SystemExit: Status 2 without flags outside a terminal, or as raised
             by the flag path.
     """
+    if args.entry_no_command and args.entry_command:
+        _fail(2, "config add: --command and --no-command exclude each other")
     if _flags_given(args):
         _add_flag_entry(_flag_entry(args), user_config_path)
         return
@@ -131,6 +141,19 @@ def config_add(args: Namespace, config, user_config_path: str) -> None:
     interactive_add(config, user_config_path)
 
 
+def _ask_command() -> dict[str, str | None]:
+    """
+    Returns:
+        {"command": <name>} for a typed command, {"command": None} when the
+        user declares the repository has none, {} to auto-detect it.
+    """
+    command = input("Command (optional, leave blank to auto-detect): ").strip()
+    if command:
+        return {"command": command}
+    none = input("Does this repository have no command at all? (y/N): ")
+    return {"command": None} if none.strip().lower() == "y" else {}
+
+
 def interactive_add(config, USER_CONFIG_PATH: str):
     """Interactively prompt the user to add a new repository entry to the user config."""
     print("Adding a new repository configuration entry.")
@@ -138,9 +161,7 @@ def interactive_add(config, USER_CONFIG_PATH: str):
     new_entry["provider"] = input("Provider (e.g., github.com): ").strip()
     new_entry["account"] = input("Account (e.g., yourusername): ").strip()
     new_entry["repository"] = input("Repository name (e.g., mytool): ").strip()
-    new_entry["command"] = input(
-        "Command (optional, leave blank to auto-detect): "
-    ).strip()
+    new_entry.update(_ask_command())
     new_entry["description"] = input("Description (optional): ").strip()
     new_entry["replacement"] = input("Replacement (optional): ").strip()
     new_entry["alias"] = input("Alias (optional): ").strip()
@@ -151,7 +172,7 @@ def interactive_add(config, USER_CONFIG_PATH: str):
 
     print("\nNew entry:")
     for key, value in new_entry.items():
-        if value:
+        if value != "":
             print(f"{key}: {value}")
     confirm = input("Add this entry to user config? (y/N): ").strip().lower()
     if confirm == "y":

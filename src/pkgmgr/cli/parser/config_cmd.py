@@ -27,6 +27,12 @@ def _add_config_add(config_subparsers: argparse._SubParsersAction) -> None:
             help=f"The entry's {field}",
         )
     config_add.add_argument(
+        "--no-command",
+        dest="entry_no_command",
+        action="store_true",
+        help="Declare that the repository has no command (writes command: null)",
+    )
+    config_add.add_argument(
         "--ignore",
         dest="entry_ignore",
         action="store_true",

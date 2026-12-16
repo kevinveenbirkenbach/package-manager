@@ -26,6 +26,17 @@ class CommandState:
     layer: CliLayer | None
 
 
+def _forget_command(repo: dict) -> None:
+    """
+    Args:
+        repo: the repository entry; its unresolved command is dropped so the
+            next resolve auto-detects it, but an explicit command: null stays,
+            as it declares the repository has no command at all.
+    """
+    if "command" in repo and repo["command"] is not None:
+        del repo["command"]
+
+
 class CommandResolver:
     def __init__(self, ctx: RepoContext) -> None:
         self._ctx = ctx
@@ -79,7 +90,7 @@ class InstallationPipeline:
                 preview=preview,
             )
         else:
-            repo.pop("command", None)
+            _forget_command(repo)
 
         attempted: list[str] = []
 
@@ -159,7 +170,7 @@ class InstallationPipeline:
                     preview=preview,
                 )
             else:
-                repo.pop("command", None)
+                _forget_command(repo)
 
             return
 
