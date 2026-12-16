@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.10.4
+Version:        2.11.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,23 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Wed Dec 16 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.11.0-1
+- Added:
+
+- - GC: *gc --risk* lists code graphs whose repository is gone as items
+- - GC: *gc --risk low --apply* deletes them after re-checking the root
+- - GC: *gc --report* shows the same items in a code graphs section
+- - Worktree: *worktree cleanup --apply* drops the removed checkout's graph
+
+- Fixed:
+
+- - Config: a config dir without search permission is an error, not empty
+- - Config: unrelated entries beside the config are no longer stat'ed
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): GC, Worktree, Config
+
 * Wed Dec 16 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.10.4-1
 - Fixed:
 
