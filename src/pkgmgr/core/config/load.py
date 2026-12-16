@@ -119,11 +119,38 @@ def _merge_repo_lists(
     return base_list
 
 
+def _resolved_mode(path: Path) -> int | None:
+    """
+    Args:
+      path: A config directory or a file inside one.
+
+    Returns:
+      The mode of what path resolves to, or None when nothing exists there.
+
+    Raises:
+      OSError: Any other stat error, such as PermissionError, unchanged.
+    """
+    try:
+        return path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def _is_regular_file(path: Path) -> bool:
+    mode = _resolved_mode(path)
+    return mode is not None and stat.S_ISREG(mode)
+
+
+def _is_directory(path: Path) -> bool:
+    mode = _resolved_mode(path)
+    return mode is not None and stat.S_ISDIR(mode)
+
+
 def _load_yaml_file(path: Path) -> dict[str, Any]:
     """
     Load a single YAML file as dict. Non-dicts yield {}.
     """
-    if not path.is_file():
+    if not _is_regular_file(path):
         return {}
     with path.open("r", encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
@@ -233,15 +260,15 @@ def _load_layer_dir(
     """
     defaults: dict[str, Any] = {"directories": {}, "repositories": []}
 
-    if not config_dir.is_dir():
+    if not _is_directory(config_dir):
         return defaults
 
     yaml_files = [
         p
         for p in config_dir.iterdir()
-        if p.is_file()
-        and p.suffix.lower() in (".yml", ".yaml")
+        if p.suffix.lower() in (".yml", ".yaml")
         and (skip_filename is None or p.name != skip_filename)
+        and _is_regular_file(p)
     ]
     if not yaml_files:
         return defaults
@@ -342,9 +369,7 @@ def load_config(user_config_path: str) -> dict[str, Any]:
     defaults = _deep_merge(package, defaults)
 
     # 4) User config
-    user_cfg: dict[str, Any] = {}
-    if user_cfg_path.is_file():
-        user_cfg = _load_yaml_file(user_cfg_path)
+    user_cfg = _load_yaml_file(user_cfg_path)
     user_cfg.setdefault("directories", {})
     user_cfg.setdefault("repositories", [])
 
