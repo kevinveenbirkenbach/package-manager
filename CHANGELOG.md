@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.10.4] - 2026-12-16
+
+Fixed:
+
+- Config: an unreadable or invalid user config is refused, never overwritten
+- CLI: *config add*, *mirror merge*, *repository create* stop with an error
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Config
+
 ## [2.10.3] - 2026-12-15
 
 Fixed:
