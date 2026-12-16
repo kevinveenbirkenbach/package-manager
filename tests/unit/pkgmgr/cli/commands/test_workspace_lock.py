@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import threading
 import unittest
+from contextlib import redirect_stderr
 
+from pkgmgr.actions.branch import tree
 from pkgmgr.cli.tools.vscode import _create_workspace_file
 from pkgmgr.core.lock import locked
 from tests.unit.pkgmgr.cli.commands.test_workspace import WorkspaceFixture
@@ -92,6 +95,19 @@ class TestWorkspaceLock(WorkspaceFixture):
         code, _, err = self.add_in_a_thread()
         self.assertEqual(code, 2)
         self.assertIn("no regular file", err)
+
+    def test_a_tree_output_on_a_held_lock_sidecar_is_refused_and_keeps_its_inode(
+        self,
+    ) -> None:
+        sidecar = self.workspace.resolve().parent / ".main.code-workspace.lock"
+        with locked(str(self.workspace.resolve())):
+            inode = sidecar.stat().st_ino
+            with redirect_stderr(io.StringIO()) as err:
+                code = tree._write_output(str(sidecar), "{}\n")
+            self.assertEqual(sidecar.stat().st_ino, inode)
+        self.assertEqual(code, 1)
+        self.assertIn("lock sidecar", err.getvalue())
+        self.assertFalse((sidecar.parent / "..main.code-workspace.lock.lock").exists())
 
     def test_an_add_refuses_a_lock_file_that_is_a_fifo_without_waiting(self) -> None:
         os.mkfifo(self.workspace.resolve().parent / ".main.code-workspace.lock")

@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import fcntl
 import os
+import re
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
+
+SIDECAR = re.compile(r"^\..+\.lock$")
 
 
 @contextmanager
@@ -18,12 +21,16 @@ def locked(path: str) -> Iterator[None]:
         to path; a separate file, because ``os.replace`` swaps path's inode.
 
     Raises:
-        OSError: the lock file is a symlink or no regular file; it is never
-            followed, truncated or written. It is opened for writing because
-            flock on NFS needs that, and without blocking so a FIFO there is
-            refused instead of waited on.
+        OSError: path is itself a ``.<name>.lock`` sidecar, whose replacement
+            would split the lock of its file in two; or the lock file is a
+            symlink or no regular file. The lock file is never followed,
+            truncated or written. It is opened for writing because flock on
+            NFS needs that, and without blocking so a FIFO there is refused
+            instead of waited on.
     """
     folder, name = os.path.split(os.path.abspath(path))
+    if SIDECAR.match(name):
+        raise OSError(f"{path} is a lock sidecar; refusing to lock or replace it")
     os.makedirs(folder, exist_ok=True)
     lock_path = os.path.join(folder, f".{name}.lock")
     fd = os.open(
