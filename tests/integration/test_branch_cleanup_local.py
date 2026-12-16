@@ -73,8 +73,8 @@ def git(cwd: str, *args: str) -> str:
 class TestBranchCleanupLocal(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
         self.root = os.path.realpath(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.root)
         self.home = os.path.join(self.root, "home")
