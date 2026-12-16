@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.11.1] - 2026-12-16
+
+Fixed:
+
+- Locks: a *.NAME.lock* sidecar is never locked or replaced as a file
+- Branch tree: *--output* or *PKGMGR_TREE_FILE* on a sidecar exits 1
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Locks, Branch tree
+
 ## [2.11.0] - 2026-12-16
 
 Added:

@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.11.0
+Version:        2.11.1
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,16 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Wed Dec 16 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.11.1-1
+- Fixed:
+
+- - Locks: a *.NAME.lock* sidecar is never locked or replaced as a file
+- - Branch tree: *--output* or *PKGMGR_TREE_FILE* on a sidecar exits 1
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Locks, Branch tree
+
 * Wed Dec 16 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.11.0-1
 - Added:
 
