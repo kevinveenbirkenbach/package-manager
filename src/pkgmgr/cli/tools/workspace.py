@@ -144,6 +144,22 @@ def folders(workspace: Path, data: dict) -> list[Path]:
     ]
 
 
+def missing_folders(workspace: Path, expected: list[Path]) -> list[Path]:
+    """
+    Args:
+        workspace: the ``.code-workspace`` file, read and never written.
+        expected: the resolved directories it should list.
+
+    Returns:
+        The expected directories the file's folders lack, in order.
+
+    Raises:
+        WorkspaceError: The file cannot be read.
+    """
+    listed_folders = folders(workspace, _load(workspace))
+    return [path for path in expected if path not in listed_folders]
+
+
 def _settings_directories(data: dict, settings: Path) -> set[Path]:
     return {
         Path(os.path.expanduser(entry)).resolve()

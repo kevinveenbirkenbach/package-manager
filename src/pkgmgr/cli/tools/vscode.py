@@ -3,10 +3,13 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
+from pathlib import Path
 from typing import Any
 
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.tools.paths import resolve_repository_path
+from pkgmgr.cli.tools.workspace import WorkspaceError, missing_folders
 from pkgmgr.core.command.run import run_command
 from pkgmgr.core.lock import locked
 from pkgmgr.core.repository.identifier import get_repo_identifier
@@ -108,6 +111,31 @@ def _create_workspace_file(path: str, data: dict[str, Any]) -> bool:
     return True
 
 
+def _warn_on_stale_folders(
+    workspace_file: str, selected: list[Repository], ctx: CLIContext
+) -> None:
+    """
+    Args:
+        workspace_file: the existing workspace file, left untouched; one
+            warning goes to stderr when it lacks a resolved repository path,
+            none when it matches or cannot be read.
+        selected: the repositories the file should list.
+        ctx: the CLI context.
+    """
+    expected = [Path(resolve_repository_path(repo, ctx)).resolve() for repo in selected]
+    try:
+        missing = missing_folders(Path(workspace_file), expected)
+    except WorkspaceError:
+        return
+    if missing:
+        print(
+            f"Warning: workspace file {workspace_file} lists no folder for "
+            + ", ".join(str(path) for path in missing)
+            + "; the editor may open a stale folder.",
+            file=sys.stderr,
+        )
+
+
 def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
     """
     Create (if missing) and open a VS Code workspace for the selected repositories.
@@ -139,5 +167,6 @@ def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
         print(f"Created workspace file: {workspace_file}")
     else:
         print(f"Using existing workspace file: {workspace_file}")
+        _warn_on_stale_folders(workspace_file, selected, ctx)
 
     run_command(["code", workspace_file])
