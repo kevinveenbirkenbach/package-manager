@@ -385,6 +385,18 @@ def branch_tree(
     if output is None:
         sys.stdout.write(text)
         return 0
+    return _write_output(output, text)
+
+
+def _write_output(output: str, text: str) -> int:
+    """
+    Args:
+        output: file to replace atomically under its lock.
+        text: the rendered tree.
+
+    Returns:
+        0 when written, 1 with a message on stderr when it could not be.
+    """
     try:
         _write(output, text)
     except OSError as exc:
