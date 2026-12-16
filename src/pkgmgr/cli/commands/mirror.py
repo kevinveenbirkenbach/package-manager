@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+from contextlib import nullcontext
 from typing import Any
 
 from pkgmgr.actions.mirror import (
@@ -12,8 +13,43 @@ from pkgmgr.actions.mirror import (
     setup_mirrors,
 )
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.core.config.save import user_config_lock
 
 Repository = dict[str, Any]
+
+
+def _merge(ctx: CLIContext, args: Any, selected: list[Repository]) -> None:
+    """
+    Args:
+        ctx: the CLI context.
+        args: the parsed 'mirror merge' arguments.
+        selected: the repositories whose mirrors are merged; a merge into the
+            config holds the user config lock from load to save.
+    """
+    source = getattr(args, "source", None)
+    target = getattr(args, "target", None)
+    preview = getattr(args, "preview", False)
+
+    if source == target:
+        print(
+            "[ERROR] For 'mirror merge', source and target must differ (config vs file)."
+        )
+        sys.exit(2)
+
+    explicit_config_path = getattr(args, "config_path", None)
+    user_config_path = explicit_config_path or getattr(ctx, "user_config_path", None)
+
+    writes = target == "config" and bool(user_config_path) and not preview
+    with user_config_lock(user_config_path) if writes else nullcontext():
+        merge_mirrors(
+            selected_repos=selected,
+            repositories_base_dir=ctx.repositories_base_dir,
+            all_repos=ctx.all_repositories,
+            source=source,
+            target=target,
+            preview=preview,
+            user_config_path=user_config_path,
+        )
 
 
 def handle_mirror_command(
@@ -58,30 +94,7 @@ def handle_mirror_command(
         return
 
     if subcommand == "merge":
-        source = getattr(args, "source", None)
-        target = getattr(args, "target", None)
-        preview = getattr(args, "preview", False)
-
-        if source == target:
-            print(
-                "[ERROR] For 'mirror merge', source and target must differ (config vs file)."
-            )
-            sys.exit(2)
-
-        explicit_config_path = getattr(args, "config_path", None)
-        user_config_path = explicit_config_path or getattr(
-            ctx, "user_config_path", None
-        )
-
-        merge_mirrors(
-            selected_repos=selected,
-            repositories_base_dir=ctx.repositories_base_dir,
-            all_repos=ctx.all_repositories,
-            source=source,
-            target=target,
-            preview=preview,
-            user_config_path=user_config_path,
-        )
+        _merge(ctx, args, selected)
         return
 
     if subcommand == "setup":

@@ -4,12 +4,16 @@ import io
 import os
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from pkgmgr.cli.commands import config as config_cmd
+from pkgmgr.core.config.save import save_user_config, user_config_lock
 
 
 class FindDefaultsSourceDirTests(unittest.TestCase):
@@ -77,9 +81,14 @@ class UpdateDefaultConfigsTests(unittest.TestCase):
             user_config_path = str(dest_cfg_dir / "config.yaml")
 
             # Patch the source dir finder to our temp source_dir
-            with patch.object(
-                config_cmd, "_find_defaults_source_dir", return_value=str(source_dir)
-            ), patch.dict(os.environ, {"HOME": str(home)}):
+            with (
+                patch.object(
+                    config_cmd,
+                    "_find_defaults_source_dir",
+                    return_value=str(source_dir),
+                ),
+                patch.dict(os.environ, {"HOME": str(home)}),
+            ):
                 config_cmd._update_default_configs(user_config_path)
 
             self.assertTrue((dest_cfg_dir / "a.yaml").is_file())
@@ -95,9 +104,14 @@ class UpdateDefaultConfigsTests(unittest.TestCase):
                 "original: true\n", encoding="utf-8"
             )
 
-            with patch.object(
-                config_cmd, "_find_defaults_source_dir", return_value=str(source_dir)
-            ), patch.dict(os.environ, {"HOME": str(home)}):
+            with (
+                patch.object(
+                    config_cmd,
+                    "_find_defaults_source_dir",
+                    return_value=str(source_dir),
+                ),
+                patch.dict(os.environ, {"HOME": str(home)}),
+            ):
                 config_cmd._update_default_configs(user_config_path)
 
             self.assertEqual(
@@ -114,13 +128,67 @@ class UpdateDefaultConfigsTests(unittest.TestCase):
             user_config_path = str(dest_cfg_dir / "config.yaml")
 
             buf = io.StringIO()
-            with patch.object(
-                config_cmd, "_find_defaults_source_dir", return_value=None
-            ), patch("sys.stdout", buf), patch.dict(os.environ, {"HOME": str(home)}):
+            with (
+                patch.object(
+                    config_cmd, "_find_defaults_source_dir", return_value=None
+                ),
+                patch("sys.stdout", buf),
+                patch.dict(os.environ, {"HOME": str(home)}),
+            ):
                 config_cmd._update_default_configs(user_config_path)
 
             out = buf.getvalue()
             self.assertIn("[WARN] No config directory found", out)
+
+
+class UserConfigWriteTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "config.yaml"
+        self.old = {
+            "repositories": [{"provider": "p", "account": "a", "repository": "old"}]
+        }
+        self.path.write_text(yaml.dump(self.old), encoding="utf-8")
+        self.path.chmod(0o640)
+
+    def test_a_failing_write_keeps_the_old_config_whole_and_leaves_no_temp_file(self):
+        with (
+            patch("os.fsync", side_effect=OSError("disk full")),
+            self.assertRaises(OSError),
+        ):
+            save_user_config({"repositories": []}, str(self.path))
+        self.assertEqual(
+            yaml.safe_load(self.path.read_text(encoding="utf-8")), self.old
+        )
+        self.assertEqual(os.listdir(self.path.parent), ["config.yaml"])
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o640)
+
+    def test_a_delete_waits_for_the_lock_and_keeps_the_entry_added_meanwhile(self):
+        added = {"provider": "p", "account": "a", "repository": "added"}
+        with patch("sys.stdout", io.StringIO()):
+            with user_config_lock(str(self.path)):
+                worker = threading.Thread(
+                    target=config_cmd.handle_config,
+                    args=(
+                        types.SimpleNamespace(
+                            subcommand="delete", all=False, identifiers=["old"]
+                        ),
+                        types.SimpleNamespace(user_config_path=str(self.path)),
+                    ),
+                )
+                worker.start()
+                worker.join(0.5)
+                self.assertTrue(worker.is_alive())
+                save_user_config(
+                    {"repositories": [*self.old["repositories"], added]}, str(self.path)
+                )
+            worker.join(10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(
+            yaml.safe_load(self.path.read_text(encoding="utf-8")),
+            {"repositories": [added]},
+        )
 
 
 if __name__ == "__main__":

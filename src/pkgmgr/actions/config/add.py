@@ -5,7 +5,7 @@ from argparse import Namespace
 from typing import Any, NoReturn
 
 from pkgmgr.core.config.load import _repo_key, load_user_config
-from pkgmgr.core.config.save import save_user_config
+from pkgmgr.core.config.save import save_user_config, user_config_lock
 
 REQUIRED_FIELDS = ("provider", "account", "repository")
 OPTIONAL_FIELDS = ("command", "description", "replacement", "alias")
@@ -101,10 +101,11 @@ def _add_flag_entry(entry: dict[str, Any], user_config_path: str) -> None:
     missing = [f"--{key}" for key in REQUIRED_FIELDS if key not in entry]
     if missing:
         _fail(2, f"config add: missing {', '.join(missing)}")
-    user_config = _load_user_config(user_config_path)
-    if any(_repo_key(e) == _repo_key(entry) for e in user_config["repositories"]):
-        _fail(1, f"config add: {'/'.join(_repo_key(entry))} already exists")
-    _append_entry(user_config, entry, user_config_path)
+    with user_config_lock(user_config_path):
+        user_config = _load_user_config(user_config_path)
+        if any(_repo_key(e) == _repo_key(entry) for e in user_config["repositories"]):
+            _fail(1, f"config add: {'/'.join(_repo_key(entry))} already exists")
+        _append_entry(user_config, entry, user_config_path)
 
 
 def config_add(args: Namespace, config, user_config_path: str) -> None:
@@ -154,6 +155,9 @@ def interactive_add(config, USER_CONFIG_PATH: str):
             print(f"{key}: {value}")
     confirm = input("Add this entry to user config? (y/N): ").strip().lower()
     if confirm == "y":
-        _append_entry(_load_user_config(USER_CONFIG_PATH), new_entry, USER_CONFIG_PATH)
+        with user_config_lock(USER_CONFIG_PATH):
+            _append_entry(
+                _load_user_config(USER_CONFIG_PATH), new_entry, USER_CONFIG_PATH
+            )
     else:
         print("Entry not added.")

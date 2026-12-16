@@ -4,7 +4,7 @@ from typing import Any
 
 from pkgmgr.core.command.alias import generate_alias
 from pkgmgr.core.config.load import load_user_config
-from pkgmgr.core.config.save import save_user_config
+from pkgmgr.core.config.save import save_user_config, user_config_lock
 
 Repository = dict[str, Any]
 
@@ -110,9 +110,10 @@ class ConfigRepoWriter:
             print(f"[Preview] Would add repository to config: {repo}")
             return repo
 
-        user_cfg = load_user_config(self.user_config_path)
-        user_cfg.setdefault("repositories", []).append(repo)
-        save_user_config(user_cfg, self.user_config_path)
+        with user_config_lock(self.user_config_path):
+            user_cfg = load_user_config(self.user_config_path)
+            user_cfg.setdefault("repositories", []).append(repo)
+            save_user_config(user_cfg, self.user_config_path)
 
         repositories.append(repo)
         print(f"[INFO] Added repository to configuration: {host}/{owner}/{name}")
