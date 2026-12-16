@@ -20,9 +20,10 @@ class TestExecuteAfterThePlan(GcFixture, unittest.TestCase):
         item = self._items(plan)["merged"]
         remove = gc_execute._remove_worktree
 
-        def remove_then(repo_root: str, path: str) -> None:
-            remove(repo_root, path)
+        def remove_then(repo_root: str, path: str) -> list[str]:
+            notes = remove(repo_root, path)
             after_removal()
+            return notes
 
         with patch.object(gc_execute, "_remove_worktree", side_effect=remove_then):
             gc.execute(plan, item)

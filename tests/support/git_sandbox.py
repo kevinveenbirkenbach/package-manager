@@ -65,7 +65,8 @@ def isolated_root(case: unittest.TestCase, env: dict[str, str]) -> str:
 
     Returns:
         The realpath of a fresh temporary directory, now the working
-        directory, whose empty `home` child is HOME.
+        directory, whose empty `home` child is HOME and whose `cbm-cache`
+        child is CBM_CACHE_DIR unless env sets it.
     """
     scratch = tempfile.TemporaryDirectory()
     case.addCleanup(scratch.cleanup)
@@ -75,7 +76,10 @@ def isolated_root(case: unittest.TestCase, env: dict[str, str]) -> str:
     home = os.path.join(root, "home")
     os.makedirs(home)
     kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    environ = patch.dict(os.environ, {**kept, **env, "HOME": home}, clear=True)
+    cache = os.path.join(root, "cbm-cache")
+    environ = patch.dict(
+        os.environ, {**kept, "CBM_CACHE_DIR": cache, **env, "HOME": home}, clear=True
+    )
     environ.start()
     case.addCleanup(environ.stop)
     return root

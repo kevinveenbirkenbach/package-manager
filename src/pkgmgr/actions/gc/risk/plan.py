@@ -16,13 +16,15 @@ from pkgmgr.actions.branch.gc import (
 
 from .docker_items import delete_docker, docker_items
 from .git_items import delete_worktree, git_items
+from .graph_items import delete_graph, graph_items
 from .levels import LEVELS, LOW, rank
 from .tmp_items import delete_tmp, read_owners, tmp_items
 
 DOCKER_KINDS = ("image", "build-cache", "container")
 NO_HOST_NS = "process and lock checks unavailable: not in the host PID namespace"
 INCLUDE_ONLY_GIT = (
-    "--branch selects git items only; docker and scratch items stay out of the plan"
+    "--branch selects git items only; docker, scratch and graph items stay out "
+    "of the plan"
 )
 
 
@@ -30,14 +32,15 @@ INCLUDE_ONLY_GIT = (
 class RiskRequest:
     """
     Args:
-        level: print the git, docker and scratch items up to this risk;
+        level: print the git, docker, scratch and graph items up to this risk;
             apply needs `low`.
         apply: delete exactly the low items of the same plan, each
             re-checked right before.
         as_json: print the plan as JSON instead of text lines.
         owners_file: optional JSON object of scratch path -> task status.
         include: only git items whose branch or worktree path matches; when
-            set, docker and scratch items are neither planned nor deleted.
+            set, docker, scratch and graph items are neither planned nor
+            deleted.
         exclude: drop git items whose branch or worktree path matches.
         merged_into: integration lines (refs) that also count as merged.
         sizes: measure each worktree's disk usage into the plan.
@@ -100,12 +103,12 @@ def _delete(
         if entry["kind"] in DOCKER_KINDS:
             return delete_docker(entry, now)
         if entry["kind"] == "tmp":
-            return delete_tmp(
-                entry, read_owners(owners_file), now, _process_cwds()
-            )
+            return delete_tmp(entry, read_owners(owners_file), now, _process_cwds())
         if entry["kind"] == "worktree":
             repo, it = git_by_name[(entry["repo"], entry["name"])]
             return delete_worktree(repo, it)
+        if entry["kind"] == "graph":
+            return delete_graph(entry)
     except (subprocess.CalledProcessError, OSError, RuntimeError, ValueError) as exc:
         return f"failed: {_describe(exc)}"
     return f"skipped: {entry['kind']} is never deleted as low"
@@ -138,12 +141,11 @@ def _host_items(
     docker, docker_warnings = docker_items(now)
     cwds = _process_cwds() if host_ns else {}
     scratch = tmp_items(request.tmp_root, owners, now, cwds)
-    return [*docker, *scratch], [*notes, *docker_warnings]
+    graphs, graph_warnings = graph_items()
+    return [*docker, *scratch, *graphs], [*notes, *docker_warnings, *graph_warnings]
 
 
-def _apply(
-    entries: list[dict], git: list, owners_file: str | None, now: float
-) -> None:
+def _apply(entries: list[dict], git: list, owners_file: str | None, now: float) -> None:
     git_by_name = {(e["repo"], e["name"]): (repo, it) for repo, it, e in git}
     for entry in entries:
         if entry["risk"] == LOW:
