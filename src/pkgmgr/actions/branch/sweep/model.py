@@ -25,7 +25,6 @@ COMPOSE_WORKING_DIR = "com.docker.compose.project.working_dir"
 LOCK_PID = re.compile(r"\bpid (\d+)")
 TRACK = re.compile(r"(ahead|behind) (\d+)")
 GITLINK = "160000"
-STATUS_PATH_FIELD = {"1": 8, "2": 9, "u": 10, "?": 1}
 LABELS = {
     "merged-clean": "DELETE",
     "unmerged": "KEEP",

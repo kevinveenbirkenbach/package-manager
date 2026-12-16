@@ -3,11 +3,13 @@ from __future__ import annotations
 import io
 import json
 import os
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc
+from pkgmgr.actions.branch.sweep import changes
 from pkgmgr.actions.branch.sweep import execute as gc_execute
 from pkgmgr.core.git.errors import GitBaseError
 from tests.integration.test_branch_gc import GcFixture
@@ -132,6 +134,32 @@ class TestHoldsInThePlan(GcFixture, unittest.TestCase):
         self.assertEqual(item["result"], "done")
         self.assertFalse(os.path.exists(self.merged_wt))
         self.assertEqual(git(self.repo, "branch", "--list", "merged"), "")
+
+
+class TestWorktreeStatusRunsNoFilter(unittest.TestCase):
+    def test_a_filter_configured_after_any_check_never_runs(self) -> None:
+        with tempfile.TemporaryDirectory() as tree:
+            git(tree, "init", "-q")
+            with open(os.path.join(tree, "edited"), "w") as handle:
+                handle.write("old")
+            git(tree, "add", "edited")
+            git(tree, "commit", "-q", "-m", "base")
+            with open(os.path.join(tree, "staged"), "w") as handle:
+                handle.write("s")
+            git(tree, "add", "staged")
+            marker = os.path.join(tree, "filter-ran")
+            git(tree, "config", "filter.mark.clean", f"touch {marker}; cat")
+            with open(os.path.join(tree, ".git", "info", "attributes"), "w") as handle:
+                handle.write("* filter=mark\n")
+            with open(os.path.join(tree, "edited"), "w") as handle:
+                handle.write("new")
+            with open(os.path.join(tree, "untracked"), "w") as handle:
+                handle.write("u")
+
+            status = changes.worktree_status(tree)
+
+            self.assertFalse(os.path.exists(marker))
+        self.assertEqual(status, (["edited", "staged", "untracked"], 1, 1, 1))
 
 
 if __name__ == "__main__":

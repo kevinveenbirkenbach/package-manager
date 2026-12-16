@@ -13,6 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from pkgmgr.actions.branch.sweep import changes as changes_module
 from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.actions.gc.report import disk_report, render_text
 from pkgmgr.actions.gc.report import docker_usage as docker_module
@@ -240,7 +241,7 @@ class TestDiskReport(unittest.TestCase):
         self.assertEqual(verdicts[self.clean]["reasons"], ["a.txt: content in no ref"])
 
     def test_preserved_refuses_a_path_staged_between_the_index_reads(self) -> None:
-        real_git = preserved_module._git
+        real_git = changes_module._git
 
         def stage_mid_scan(args: list[str], cwd: str) -> str:
             if args[0] == "diff-index" and cwd == self.clean:
@@ -249,7 +250,7 @@ class TestDiskReport(unittest.TestCase):
                 write(os.path.join(self.clean, "a.txt"), "base")
             return real_git(args, cwd)
 
-        with patch.object(preserved_module, "_git", side_effect=stage_mid_scan):
+        with patch.object(changes_module, "_git", side_effect=stage_mid_scan):
             verdicts = {p["path"]: p for p in self._report()["preserved"]}
 
         self.assertFalse(verdicts[self.clean]["preserved"])
