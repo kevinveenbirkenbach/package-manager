@@ -147,9 +147,19 @@ def _changes(tree: str, head: str | None) -> list[tuple[str, str | None]]:
 
 
 def _stdin_path(path: str) -> str:
-    if not path.startswith('"'):
+    """
+    Args:
+        path: a work tree path without a newline.
+
+    Returns:
+        The line hash-object --stdin-paths reads back as path: C-quoted when
+        it starts with a quote or holds a carriage return, which git's line
+        reader would otherwise strip before the newline.
+    """
+    if not path.startswith('"') and "\r" not in path:
         return path
-    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    quoted = path.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r")
+    return f'"{quoted}"'
 
 
 def _hashes(tree: str, paths: list[str]) -> dict[str, str]:

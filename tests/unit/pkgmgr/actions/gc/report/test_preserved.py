@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -35,6 +36,22 @@ class TestPreservedParsing(unittest.TestCase):
             hashes,
             {"fifo": module.SPECIAL, "gone": module.DELETED, "sub": module.DIRECTORY},
         )
+
+    def test_carriage_return_and_quote_paths_hash_their_own_content(self) -> None:
+        files = {"cr\r": "one", '"q': "two", "plain": "three"}
+        with tempfile.TemporaryDirectory() as tree:
+            subprocess.run(["git", "init", "-q", tree], check=True)
+            for name, text in files.items():
+                with open(os.path.join(tree, name), "w") as handle:
+                    handle.write(text)
+
+            hashes = module._hashes(tree, list(files))
+            expected = {
+                name: module.run(["hash-object", "--stdin"], cwd=tree, input_text=text)
+                for name, text in files.items()
+            }
+
+        self.assertEqual(hashes, expected)
 
     def test_no_tips_means_nothing_is_preserved(self) -> None:
         with patch.object(module, "run") as run:

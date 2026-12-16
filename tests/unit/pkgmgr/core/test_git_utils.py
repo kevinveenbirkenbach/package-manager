@@ -9,8 +9,8 @@ from pkgmgr.core.git.run import run
 class TestGitRun(unittest.TestCase):
     @patch("pkgmgr.core.git.run.subprocess.run")
     def test_run_success(self, mock_run):
-        mock_run.return_value.stdout = "ok\n"
-        mock_run.return_value.stderr = ""
+        mock_run.return_value.stdout = b"ok\n"
+        mock_run.return_value.stderr = b""
         mock_run.return_value.returncode = 0
 
         output = run(["status"], cwd="/tmp/repo")
@@ -28,8 +28,8 @@ class TestGitRun(unittest.TestCase):
         mock_run.side_effect = subprocess.CalledProcessError(
             returncode=1,
             cmd=["git", "status"],
-            output="bad\n",
-            stderr="error\n",
+            output=b"bad\n",
+            stderr=b"error\n",
         )
 
         with self.assertRaises(GitRunError) as ctx:
