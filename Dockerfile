@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 # hadolint ignore=DL3006,InvalidDefaultArgInFrom
 # BASE_IMAGE carries no default on purpose: a default would build one
 # distribution's image under another distribution's tag whenever the build arg
