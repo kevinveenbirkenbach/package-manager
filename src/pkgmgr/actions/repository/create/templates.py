@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,62 @@ else:
     _JINJA_IMPORT_ERROR = None
 
 
+def _partial(path: str) -> str:
+    """
+    Args:
+        path: an output file.
+
+    Returns:
+        The hidden sibling its content is written to before it is published.
+    """
+    head, tail = os.path.split(path)
+    return os.path.join(head, f".{tail}.pkgmgr-partial")
+
+
+def _create(path: str, text: str) -> None:
+    """
+    Args:
+        path: the output file; must not exist yet.
+        text: its whole content.
+
+    Raises:
+        FileExistsError: path already exists; it is left untouched.
+    """
+    created = False
+    try:
+        with open(path, "x", encoding="utf-8") as handle:
+            created = True
+            handle.write(text)
+    except BaseException:
+        if created:
+            os.remove(path)
+        raise
+
+
+def _write_new(path: str, text: str) -> None:
+    """
+    Args:
+        path: the output file; must not exist yet.
+        text: its whole content.
+
+    Raises:
+        FileExistsError: path already exists; it is left untouched.
+    """
+    partial = _partial(path)
+    try:
+        with open(partial, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        try:
+            os.link(partial, path)
+        except FileExistsError:
+            raise
+        except OSError:
+            _create(path, text)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(partial)
+
+
 class TemplateRenderer:
     def __init__(self) -> None:
         self.templates_dir = self._resolve_templates_dir()
@@ -32,7 +89,18 @@ class TemplateRenderer:
         repo_dir: str,
         context: dict[str, Any],
         preview: bool,
+        resume: bool,
     ) -> None:
+        """
+        Args:
+            repo_dir: the directory the outputs go to.
+            context: the template variables.
+            preview: print instead of writing.
+            resume: keep outputs an interrupted create already wrote.
+
+        Raises:
+            FileExistsError: when an output exists and resume is False.
+        """
         if preview:
             self._preview()
             return
@@ -70,13 +138,14 @@ class TemplateRenderer:
                 rel_src = os.path.relpath(abs_src, self.templates_dir)
                 rel_out = rel_src[:-3]
                 abs_out = os.path.join(repo_dir, rel_out)
+                if resume:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.remove(_partial(abs_out))
+                    if os.path.lexists(abs_out):
+                        continue
 
                 os.makedirs(os.path.dirname(abs_out), exist_ok=True)
-                template = env.get_template(rel_src)
-                rendered = template.render(**context)
-
-                with open(abs_out, "x", encoding="utf-8") as f:
-                    f.write(rendered)
+                _write_new(abs_out, env.get_template(rel_src).render(**context))
 
     def _preview(self) -> None:
         for root, _, files in os.walk(self.templates_dir):

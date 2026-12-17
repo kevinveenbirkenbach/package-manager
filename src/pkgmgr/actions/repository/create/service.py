@@ -7,6 +7,7 @@ from pkgmgr.core.git.queries import get_config_value
 
 from .config_writer import ConfigRepoWriter, _configured
 from .git_bootstrap import GitBootstrapper
+from .marker import begin, finish, unfinished
 from .mirrors import MirrorBootstrapper
 from .model import RepoParts
 from .parser import parse_identifier
@@ -42,16 +43,18 @@ def _port_configured(
     return parts
 
 
-def _unoccupied(planner: CreateRepoPlanner) -> CreateRepoPlanner:
+def _resume(planner: CreateRepoPlanner) -> bool:
     """
     Args:
         planner: the plan whose repo_dir create would write into.
 
     Returns:
-        The planner, when repo_dir is missing or an empty directory.
+        False when repo_dir is missing or an empty directory, True when it
+        holds the marker of an interrupted create.
 
     Raises:
-        SystemExit: when repo_dir exists and is no empty directory.
+        SystemExit: when repo_dir exists, is no empty directory and holds
+            no marker.
     """
     repo_dir = planner.repo_dir
     try:
@@ -60,12 +63,30 @@ def _unoccupied(planner: CreateRepoPlanner) -> CreateRepoPlanner:
         )
     except FileNotFoundError:
         unoccupied = True
-    if not unoccupied:
-        raise SystemExit(
-            f"[ERROR] Target '{repo_dir}' already exists and is not an empty "
-            "directory. Refusing to create a repository there."
-        )
-    return planner
+    if unoccupied:
+        return False
+    if os.path.isdir(repo_dir) and unfinished(repo_dir):
+        print(f"[INFO] Resuming the interrupted create in '{repo_dir}'.")
+        return True
+    raise SystemExit(
+        f"[ERROR] Target '{repo_dir}' already exists and is not an empty "
+        "directory. Refusing to create a repository there."
+    )
+
+
+def _conclude(repo_dir: str, identifier: str, done: bool) -> None:
+    """
+    Args:
+        repo_dir: the create target holding the marker.
+        identifier: the identifier as given, for the resume hint.
+        done: whether the commit and, when asked for, the push succeeded.
+    """
+    if done:
+        finish(repo_dir)
+        return
+    print(
+        f"[WARN] {identifier} is not finished; run the same create again to resume it."
+    )
 
 
 class CreateRepoService:
@@ -85,17 +106,23 @@ class CreateRepoService:
         self.mirrors = MirrorBootstrapper()
 
     def _render(
-        self, planner: CreateRepoPlanner, identifier: str, preview: bool
+        self,
+        planner: CreateRepoPlanner,
+        identifier: str,
+        preview: bool,
+        resume: bool,
     ) -> None:
         """
         Args:
             planner: Plan of the repository being created.
             identifier: The identifier as given, for the refusal message.
             preview: Print instead of writing.
+            resume: Keep the outputs an interrupted create already wrote.
 
         Raises:
             SystemExit: When a template output appeared after the target
-                check; the existing file is left untouched.
+                check; the existing file is left untouched and the marker
+                removed, so a rerun refuses the directory.
         """
         try:
             self.templates.render(
@@ -106,12 +133,40 @@ class CreateRepoService:
                     or "unknown@example.invalid",
                 ),
                 preview=preview,
+                resume=resume,
             )
         except FileExistsError as error:
+            if unfinished(planner.repo_dir):
+                finish(planner.repo_dir)
             raise SystemExit(
                 f"[ERROR] {identifier} was not completed: {error}. The template "
                 "output appeared after the target check and was left untouched."
             ) from error
+
+    def _entry(
+        self, parts: RepoParts, planner: CreateRepoPlanner, preview: bool
+    ) -> dict[str, Any]:
+        """
+        Args:
+            parts: the parsed identifier.
+            planner: the plan carrying the homepage.
+            preview: print instead of saving.
+
+        Returns:
+            The repository's config entry, saved when it was missing.
+        """
+        return ConfigRepoWriter(
+            config_merged=self.config_merged,
+            user_config_path=self.user_config_path,
+            bin_dir=self.bin_dir,
+        ).ensure_repo_entry(
+            host=parts.host,
+            port=parts.port,
+            owner=parts.owner,
+            name=parts.name,
+            homepage=planner.homepage,
+            preview=preview,
+        )
 
     def run(
         self,
@@ -130,30 +185,18 @@ class CreateRepoService:
             "repositories", "~/Repositories"
         )
 
-        planner = _unoccupied(CreateRepoPlanner(parts, base_dir))
+        planner = CreateRepoPlanner(parts, base_dir)
+        resume = _resume(planner)
+        if not preview:
+            begin(planner.repo_dir)
 
-        writer = ConfigRepoWriter(
-            config_merged=self.config_merged,
-            user_config_path=self.user_config_path,
-            bin_dir=self.bin_dir,
-        )
-
-        repo = writer.ensure_repo_entry(
-            host=parts.host,
-            port=parts.port,
-            owner=parts.owner,
-            name=parts.name,
-            homepage=planner.homepage,
-            preview=preview,
-        )
+        repo = self._entry(parts, planner, preview)
 
         if preview:
             print(f"[Preview] Would ensure directory exists: {planner.repo_dir}")
-        else:
-            os.makedirs(planner.repo_dir, exist_ok=True)
 
-        self._render(planner, identifier, preview)
-        self.git.init_repo(planner.repo_dir, preview=preview)
+        self._render(planner, identifier, preview, resume)
+        committed = self.git.init_repo(planner.repo_dir, preview=preview)
 
         self.mirrors.write_defaults(
             repo_dir=planner.repo_dir,
@@ -170,5 +213,9 @@ class CreateRepoService:
             remote=remote,
         )
 
-        if remote:
-            self.git.push_default_branch(planner.repo_dir, preview=preview)
+        done = committed and (
+            not remote
+            or self.git.push_default_branch(planner.repo_dir, preview=preview)
+        )
+        if not preview:
+            _conclude(planner.repo_dir, identifier, done)

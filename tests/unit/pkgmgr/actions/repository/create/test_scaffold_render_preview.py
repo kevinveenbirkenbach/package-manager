@@ -32,6 +32,7 @@ class TestTemplateRendererPreview(unittest.TestCase):
                 repo_dir="/repo",
                 context={"repository": "x"},
                 preview=True,
+                resume=False,
             )
 
             mk.assert_not_called()
