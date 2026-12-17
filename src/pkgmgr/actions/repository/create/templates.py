@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,18 @@ else:
     _JINJA_IMPORT_ERROR = None
 
 
+def _partial(path: str) -> str:
+    """
+    Args:
+        path: an output file.
+
+    Returns:
+        The hidden sibling its content is written to before it is published.
+    """
+    head, tail = os.path.split(path)
+    return os.path.join(head, f".{tail}.pkgmgr-partial")
+
+
 def _write_new(path: str, text: str) -> None:
     """
     Args:
@@ -31,15 +44,14 @@ def _write_new(path: str, text: str) -> None:
     Raises:
         FileExistsError: path already exists; it is left untouched.
     """
-    created = False
+    partial = _partial(path)
     try:
-        with open(path, "x", encoding="utf-8") as handle:
-            created = True
+        with open(partial, "w", encoding="utf-8") as handle:
             handle.write(text)
-    except BaseException:
-        if created:
-            os.remove(path)
-        raise
+        os.link(partial, path)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(partial)
 
 
 class TemplateRenderer:
@@ -101,8 +113,11 @@ class TemplateRenderer:
                 rel_src = os.path.relpath(abs_src, self.templates_dir)
                 rel_out = rel_src[:-3]
                 abs_out = os.path.join(repo_dir, rel_out)
-                if resume and os.path.lexists(abs_out):
-                    continue
+                if resume:
+                    with contextlib.suppress(FileNotFoundError):
+                        os.remove(_partial(abs_out))
+                    if os.path.lexists(abs_out):
+                        continue
 
                 os.makedirs(os.path.dirname(abs_out), exist_ok=True)
                 _write_new(abs_out, env.get_template(rel_src).render(**context))

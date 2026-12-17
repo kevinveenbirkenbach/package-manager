@@ -27,7 +27,7 @@ class TestCreateTargetGuard(unittest.TestCase):
             patch.object(
                 TemplateRenderer, "_resolve_templates_dir", return_value=str(tpl_dir)
             ),
-            patch.object(GitBootstrapper, "init_repo"),
+            patch.object(GitBootstrapper, "init_repo", return_value=True),
             patch.object(MirrorBootstrapper, "write_defaults"),
             patch.object(MirrorBootstrapper, "setup"),
             patch.object(service_mod, "get_config_value", return_value=None),
@@ -197,6 +197,23 @@ class TestCreateTargetGuard(unittest.TestCase):
         ) as push:
             self._run("github.com/acme/repo", remote=True)
 
+        push.assert_called_once()
+
+    def test_a_commit_leaving_staged_changes_skips_the_push_and_stays_resumable(
+        self,
+    ) -> None:
+        with (
+            patch.object(GitBootstrapper, "init_repo", return_value=False),
+            patch.object(GitBootstrapper, "push_default_branch") as skipped,
+        ):
+            self._run("github.com/acme/repo", remote=True)
+
+        with patch.object(
+            GitBootstrapper, "push_default_branch", return_value=True
+        ) as push:
+            self._run("github.com/acme/repo", remote=True)
+
+        skipped.assert_not_called()
         push.assert_called_once()
 
 

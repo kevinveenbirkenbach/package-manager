@@ -74,14 +74,14 @@ def _resume(planner: CreateRepoPlanner) -> bool:
     )
 
 
-def _conclude(repo_dir: str, identifier: str, pushed: bool) -> None:
+def _conclude(repo_dir: str, identifier: str, done: bool) -> None:
     """
     Args:
         repo_dir: the create target holding the marker.
         identifier: the identifier as given, for the resume hint.
-        pushed: whether the push step succeeded or was not asked for.
+        done: whether the commit and, when asked for, the push succeeded.
     """
-    if pushed:
+    if done:
         finish(repo_dir)
         return
     print(
@@ -196,7 +196,7 @@ class CreateRepoService:
             print(f"[Preview] Would ensure directory exists: {planner.repo_dir}")
 
         self._render(planner, identifier, preview, resume)
-        self.git.init_repo(planner.repo_dir, preview=preview)
+        committed = self.git.init_repo(planner.repo_dir, preview=preview)
 
         self.mirrors.write_defaults(
             repo_dir=planner.repo_dir,
@@ -213,8 +213,9 @@ class CreateRepoService:
             remote=remote,
         )
 
-        pushed = not remote or self.git.push_default_branch(
-            planner.repo_dir, preview=preview
+        done = committed and (
+            not remote
+            or self.git.push_default_branch(planner.repo_dir, preview=preview)
         )
         if not preview:
-            _conclude(planner.repo_dir, identifier, pushed)
+            _conclude(planner.repo_dir, identifier, done)

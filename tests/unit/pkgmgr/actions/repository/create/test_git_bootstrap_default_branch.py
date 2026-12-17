@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from pkgmgr.actions.repository.create.git_bootstrap import GitBootstrapper
 from pkgmgr.actions.repository.create.marker import MARKER
-from pkgmgr.core.git.commands import GitPushUpstreamError
+from pkgmgr.core.git.commands import GitCommitError, GitPushUpstreamError
 
 
 class TestGitBootstrapperDefaultBranch(unittest.TestCase):
@@ -39,6 +39,22 @@ class TestGitBootstrapperDefaultBranch(unittest.TestCase):
             ).stdout.split()
 
         self.assertEqual(staged, ["README.md"])
+
+    def test_a_failed_commit_reports_staged_changes_left_behind(self):
+        failing = patch(
+            "pkgmgr.actions.repository.create.git_bootstrap.commit",
+            side_effect=GitCommitError("hook refused"),
+        )
+        with tempfile.TemporaryDirectory() as repo:
+            Path(repo, MARKER).touch()
+            with failing:
+                nothing_staged = GitBootstrapper().init_repo(repo, preview=False)
+            Path(repo, "README.md").write_text("x\n", encoding="utf-8")
+            with failing:
+                pending = GitBootstrapper().init_repo(repo, preview=False)
+
+        self.assertTrue(nothing_staged)
+        self.assertFalse(pending)
 
     def test_push_default_branch_pushes_main(self):
         with (

@@ -12,6 +12,7 @@ from pkgmgr.core.git.commands import (
     init,
     push_upstream,
 )
+from pkgmgr.core.git.run import run
 
 from .marker import MARKER
 
@@ -34,8 +35,29 @@ def _exclude_marker(repo_dir: str) -> None:
         handle.write(f"\n{line}\n")
 
 
+def _staged(repo_dir: str) -> bool:
+    """
+    Args:
+        repo_dir: the work tree.
+
+    Returns:
+        True when the index differs from HEAD, or holds any path before the
+        first commit.
+    """
+    return bool(run(["diff", "--cached", "--name-only"], cwd=repo_dir))
+
+
 class GitBootstrapper:
-    def init_repo(self, repo_dir: str, preview: bool) -> None:
+    def init_repo(self, repo_dir: str, preview: bool) -> bool:
+        """
+        Args:
+            repo_dir: the new repository.
+            preview: print instead of running git.
+
+        Returns:
+            False when the commit failed and left staged changes behind, else
+            True; a retry with nothing new to commit returns True.
+        """
         init(initial_branch=DEFAULT_BRANCH, cwd=repo_dir, preview=preview)
         if not preview:
             _exclude_marker(repo_dir)
@@ -43,7 +65,11 @@ class GitBootstrapper:
         try:
             commit("Initial commit", cwd=repo_dir, preview=preview)
         except GitCommitError as exc:
+            if _staged(repo_dir):
+                print(f"[WARN] Initial commit failed; staged changes remain: {exc}")
+                return False
             print(f"[WARN] Initial commit failed (continuing): {exc}")
+        return True
 
     def push_default_branch(self, repo_dir: str, preview: bool) -> bool:
         """

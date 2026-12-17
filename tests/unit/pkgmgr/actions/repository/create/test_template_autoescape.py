@@ -43,7 +43,7 @@ class TestTemplateAutoescape(unittest.TestCase):
 
         def full_disk(path, mode, *args, **kwargs):
             handle = real_open(path, mode, *args, **kwargs)
-            if mode == "x":
+            if mode == "w":
                 handle.write = Mock(side_effect=OSError(28, "No space left"))
             return handle
 
@@ -65,7 +65,26 @@ class TestTemplateAutoescape(unittest.TestCase):
                     repo_dir=out, context={"value": "v"}, preview=False, resume=True
                 )
 
-            self.assertFalse(os.path.lexists(os.path.join(out, "README.md")))
+            self.assertEqual(os.listdir(out), [])
+
+    def test_a_resume_replaces_an_abandoned_partial_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tpl, tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(tpl, "README.md.j2"), "w", encoding="utf-8") as fh:
+                fh.write("{{ value }}")
+            with open(
+                os.path.join(out, ".README.md.pkgmgr-partial"), "w", encoding="utf-8"
+            ) as fh:
+                fh.write("half")
+            with patch.object(
+                TemplateRenderer, "_resolve_templates_dir", return_value=tpl
+            ):
+                TemplateRenderer().render(
+                    repo_dir=out, context={"value": "whole"}, preview=False, resume=True
+                )
+
+            self.assertEqual(os.listdir(out), ["README.md"])
+            with open(os.path.join(out, "README.md"), encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "whole")
 
 
 if __name__ == "__main__":
