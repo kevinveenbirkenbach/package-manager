@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.12.4
+Version:        2.12.5
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,18 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.5-1
+- Fixed:
+
+- - Create: a rerun resumes an interrupted *create* instead of refusing it
+- - Create: the create counts as done only after a real commit and the push
+- - Create: outputs appear only once fully written; no truncated files remain
+- - Create: a resume keeps the outputs and the *MIRRORS* file a user edited
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Create
+
 * Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.4-1
 - Fixed:
 

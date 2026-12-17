@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.12.5] - 2026-12-17
+
+Fixed:
+
+- Create: a rerun resumes an interrupted *create* instead of refusing it
+- Create: the create counts as done only after a real commit and the push
+- Create: outputs appear only once fully written; no truncated files remain
+- Create: a resume keeps the outputs and the *MIRRORS* file a user edited
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Create
+
 ## [2.12.4] - 2026-12-17
 
 Fixed:
