@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.11.1
+Version:        2.11.2
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,18 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.11.2-1
+- Fixed:
+
+- - Branch cleanup: a failed fetch before the plan now skips every delete
+- - GC: *gc --risk low --apply* keeps a worktree when the fetch failed
+- - Branch purge: after a failed fetch it defers every delete and says so
+- - Docker: image builds no longer pull the Dockerfile frontend from Docker Hub
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Branch, GC, Docker
+
 * Wed Dec 16 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.11.1-1
 - Fixed:
 
