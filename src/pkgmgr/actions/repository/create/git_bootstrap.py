@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 
 from pkgmgr.core.git.commands import (
@@ -26,12 +27,9 @@ def _exclude_marker(repo_dir: str) -> None:
     os.makedirs(info, exist_ok=True)
     path = os.path.join(info, "exclude")
     line = f"/{MARKER}"
-    try:
-        with open(path, encoding="utf-8") as handle:
-            if line in handle.read().splitlines():
-                return
-    except FileNotFoundError:
-        pass
+    with contextlib.suppress(FileNotFoundError), open(path, encoding="utf-8") as handle:
+        if line in handle.read().splitlines():
+            return
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(f"\n{line}\n")
 
