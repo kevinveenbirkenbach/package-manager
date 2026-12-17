@@ -21,7 +21,7 @@ class TestPreservedParsing(unittest.TestCase):
             absent = module._absent("/repo", ["t1", "t2"], wanted)
 
         self.assertEqual(absent, ["b"])
-        self.assertEqual(run.call_args.kwargs["input_text"], "t1:a\0t2:a\0t1:b\0t2:b\0")
+        self.assertEqual(run.call_args.kwargs["input_text"], "t1:a\nt2:a\nt1:b\nt2:b\n")
 
     def test_special_files_are_never_opened(self) -> None:
         with tempfile.TemporaryDirectory() as tree:
@@ -60,7 +60,8 @@ class TestPreservedParsing(unittest.TestCase):
                 handle.write("x")
             module.run(["add", "foo"], cwd=repo)
             module.run(
-                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"],
+                ["-c", "user.name=t", "-c", "user.email=t@t"]
+                + ["-c", "commit.gpgsign=false", "commit", "-qm", "c"],
                 cwd=repo,
             )
             blob = module.run(["rev-parse", "HEAD:foo"], cwd=repo)
@@ -68,8 +69,10 @@ class TestPreservedParsing(unittest.TestCase):
             absent = module._absent(
                 repo, ["HEAD"], [("foo\r", {blob}), ("foo", {blob})]
             )
+            plain = module._absent(repo, ["HEAD"], [("foo", {blob})])
 
         self.assertEqual(absent, ["foo\r"])
+        self.assertEqual(plain, [])
 
     def test_no_tips_means_nothing_is_preserved(self) -> None:
         with patch.object(module, "run") as run:
