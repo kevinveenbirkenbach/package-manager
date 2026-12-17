@@ -267,7 +267,7 @@ elif [[ "${PUSH}" == "1" ]]; then
     probe="${REPO_PREFIX}-${PKGMGR_DISTRO}:probe"
     docker buildx build --load --platform "${PLATFORM}" -t "${probe}" "${build_args[@]}" .
 
-    fingerprint="id -un; $(package_set_cmd "${PKGMGR_DISTRO}")"
+    fingerprint="id -un; id -u; id -g; $(package_set_cmd "${PKGMGR_DISTRO}")"
     built_set="$(docker run --rm --platform "${PLATFORM}" --entrypoint bash "${probe}" -lc "${fingerprint}" | sha256sum)"
     published_set="$(docker run --rm --pull always --platform "${PLATFORM}" --entrypoint bash "${DISTRO_TAG_BASE}:${VERSION}-${PLATFORM#*/}" -lc "${fingerprint}" 2>/dev/null | sha256sum || true)"
     if [[ "${built_set}" == "${published_set}" ]]; then

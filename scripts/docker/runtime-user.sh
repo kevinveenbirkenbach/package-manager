@@ -16,6 +16,7 @@ if ! getent group nixbld >/dev/null 2>&1; then
   ensure_nix_build_group
 fi
 ensure_nix_user
+require_fixed_nix_ids
 ensure_nix_store_dir_for_container_user
 ensure_container_profile_perms
 echo "[docker-runtime-user] Done."

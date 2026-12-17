@@ -20,7 +20,7 @@ RUN set -eu; \
 COPY scripts/docker/entry.sh /usr/local/bin/docker-entry.sh
 
 WORKDIR /opt/src/pkgmgr
-USER nix
+USER 30000:30000
 HEALTHCHECK NONE
 ENTRYPOINT ["/usr/local/bin/docker-entry.sh"]
 CMD ["pkgmgr", "--help"]
