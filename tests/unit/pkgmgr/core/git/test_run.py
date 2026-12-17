@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import pwd
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -25,8 +27,8 @@ class TestGitRun(unittest.TestCase):
 
     def test_success_returns_stripped_stdout(self) -> None:
         completed = MagicMock()
-        completed.stdout = " hello world \n"
-        completed.stderr = ""
+        completed.stdout = b" hello world \n"
+        completed.stderr = b""
         completed.returncode = 0
 
         with patch(
@@ -41,12 +43,23 @@ class TestGitRun(unittest.TestCase):
         self.assertEqual(args[0], ["git", "rev-parse", "HEAD"])
         self.assertEqual(kwargs["cwd"], "/repo")
         self.assertTrue(kwargs["check"])
-        self.assertTrue(kwargs["text"])
         self.assertTrue(kwargs["capture_output"])
+
+    def test_a_carriage_return_in_a_file_name_survives_nul_separated_output(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            with open(os.path.join(repo, "cr\r"), "w") as handle:
+                handle.write("x")
+            run(["add", "--", "cr\r"], cwd=repo)
+            listed = run(["ls-files", "-z"], cwd=repo, scan=True)
+
+        self.assertEqual(listed.split("\0")[0], "cr\r")
 
     def test_scan_input_text_replaces_closed_stdin(self) -> None:
         completed = MagicMock()
-        completed.stdout = "abc\n"
+        completed.stdout = b"abc\n"
 
         with patch(
             "pkgmgr.core.git.run.subprocess.run", return_value=completed
@@ -55,7 +68,7 @@ class TestGitRun(unittest.TestCase):
 
         self.assertEqual(out, "abc")
         kwargs = mock_run.call_args.kwargs
-        self.assertEqual(kwargs["input"], "x\n")
+        self.assertEqual(kwargs["input"], b"x\n")
         self.assertNotIn("stdin", kwargs)
         self.assertIn("timeout", kwargs)
 
@@ -88,7 +101,7 @@ class TestGitRun(unittest.TestCase):
         self, scan: bool, strict: bool, view: str | None = None
     ) -> dict[str, str] | None:
         completed = MagicMock()
-        completed.stdout = ""
+        completed.stdout = b""
         planted = {
             **dict.fromkeys(self.OVERRIDES, "/elsewhere"),
             "HOME": "/elsewhere",
@@ -158,13 +171,9 @@ class TestGitRun(unittest.TestCase):
         exc = sp.CalledProcessError(
             returncode=128,
             cmd=["git", "status"],
-            output="OUT!",
-            stderr="ERR!",
+            output=b"OUT!",
+            stderr=b"ERR!",
         )
-        # Your implementation reads exc.stdout, but CalledProcessError stores it as .output
-        # in some cases. Ensure .stdout exists for deterministic behavior.
-        exc.stdout = "OUT!"
-        exc.stderr = "ERR!"
 
         with (
             patch("pkgmgr.core.git.run.subprocess.run", side_effect=exc),

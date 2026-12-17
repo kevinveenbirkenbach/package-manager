@@ -73,6 +73,21 @@ _STRICT_ENV: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 
 
+def _decode(output: bytes | None) -> str:
+    """
+    Args:
+        output: git's captured output.
+
+    Returns:
+        It decoded as strict UTF-8 without newline translation, so a carriage
+        return in a file name stays one.
+
+    Raises:
+        UnicodeDecodeError: The output is not UTF-8, as text mode raised it.
+    """
+    return (output or b"").decode("utf-8")
+
+
 def _is_not_repo_error(stderr: str) -> bool:
     msg = (stderr or "").lower()
     return "not a git repository" in msg
@@ -186,14 +201,13 @@ def run(
     )
     if input_text is not None:
         hardened.pop("stdin", None)
-        hardened["input"] = input_text
+        hardened["input"] = input_text.encode("utf-8")
     try:
         result = subprocess.run(
             cmd,
             cwd=cwd,
             check=True,
             capture_output=True,
-            text=True,
             **hardened,
         )
     except subprocess.TimeoutExpired as exc:
@@ -202,8 +216,8 @@ def run(
         err.stdout, err.stderr = "", ""
         raise err from exc
     except subprocess.CalledProcessError as exc:
-        stderr = exc.stderr or ""
-        stdout = exc.stdout or ""
+        stderr = _decode(exc.stderr)
+        stdout = _decode(exc.stdout)
 
         if _is_not_repo_error(stderr):
             err = GitNotRepositoryError(
@@ -233,4 +247,4 @@ def run(
         err.stderr = stderr
         raise err from exc
 
-    return result.stdout.strip()
+    return _decode(result.stdout).strip()

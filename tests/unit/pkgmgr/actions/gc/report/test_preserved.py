@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -35,6 +36,43 @@ class TestPreservedParsing(unittest.TestCase):
             hashes,
             {"fifo": module.SPECIAL, "gone": module.DELETED, "sub": module.DIRECTORY},
         )
+
+    def test_carriage_return_and_quote_paths_hash_their_own_content(self) -> None:
+        files = {"cr\r": "one", '"q': "two", "plain": "three"}
+        with tempfile.TemporaryDirectory() as tree:
+            subprocess.run(["git", "init", "-q", tree], check=True)
+            for name, text in files.items():
+                with open(os.path.join(tree, name), "w") as handle:
+                    handle.write(text)
+
+            hashes = module._hashes(tree, list(files))
+            expected = {
+                name: module.run(["hash-object", "--stdin"], cwd=tree, input_text=text)
+                for name, text in files.items()
+            }
+
+        self.assertEqual(hashes, expected)
+
+    def test_a_carriage_return_path_is_not_found_under_its_plain_twin(self) -> None:
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            with open(os.path.join(repo, "foo"), "w") as handle:
+                handle.write("x")
+            module.run(["add", "foo"], cwd=repo)
+            module.run(
+                ["-c", "user.name=t", "-c", "user.email=t@t"]
+                + ["-c", "commit.gpgsign=false", "commit", "-qm", "c"],
+                cwd=repo,
+            )
+            blob = module.run(["rev-parse", "HEAD:foo"], cwd=repo)
+
+            absent = module._absent(
+                repo, ["HEAD"], [("foo\r", {blob}), ("foo", {blob})]
+            )
+            plain = module._absent(repo, ["HEAD"], [("foo", {blob})])
+
+        self.assertEqual(absent, ["foo\r"])
+        self.assertEqual(plain, [])
 
     def test_no_tips_means_nothing_is_preserved(self) -> None:
         with patch.object(module, "run") as run:

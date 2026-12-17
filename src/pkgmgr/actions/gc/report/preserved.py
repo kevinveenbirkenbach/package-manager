@@ -147,9 +147,19 @@ def _changes(tree: str, head: str | None) -> list[tuple[str, str | None]]:
 
 
 def _stdin_path(path: str) -> str:
-    if not path.startswith('"'):
+    """
+    Args:
+        path: a work tree path without a newline.
+
+    Returns:
+        The line hash-object --stdin-paths reads back as path: C-quoted when
+        it starts with a quote or holds a carriage return, which git's line
+        reader would otherwise strip before the newline.
+    """
+    if not path.startswith('"') and "\r" not in path:
         return path
-    return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    quoted = path.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r")
+    return f'"{quoted}"'
 
 
 def _hashes(tree: str, paths: list[str]) -> dict[str, str]:
@@ -187,11 +197,13 @@ def _hashes(tree: str, paths: list[str]) -> dict[str, str]:
 def _absent(
     repo: str, tips: list[str], wanted: list[tuple[str, set[str]]]
 ) -> list[str]:
-    query = "".join(f"{tip}:{path}\n" for path, _ in wanted for tip in tips)
+    nul = any(path.endswith("\r") for path, _ in wanted)
+    end = "\0" if nul else "\n"
+    query = "".join(f"{tip}:{path}{end}" for path, _ in wanted for tip in tips)
     if not query:
         return [path for path, _ in wanted]
     found = run(
-        ["cat-file", "--batch-check=%(objectname)"],
+        ["cat-file", "--batch-check=%(objectname)", *(["-z"] if nul else [])],
         cwd=repo,
         scan=True,
         input_text=query,
