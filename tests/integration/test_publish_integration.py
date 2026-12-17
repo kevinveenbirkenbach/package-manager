@@ -34,6 +34,8 @@ class TestIntegrationPublish(unittest.TestCase):
         _run(["git", "init"], cwd=self.repo_dir)
         _run(["git", "config", "user.email", "ci@example.invalid"], cwd=self.repo_dir)
         _run(["git", "config", "user.name", "CI"], cwd=self.repo_dir)
+        _run(["git", "config", "commit.gpgSign", "false"], cwd=self.repo_dir)
+        _run(["git", "config", "tag.gpgSign", "false"], cwd=self.repo_dir)
 
         with open(os.path.join(self.repo_dir, "README.md"), "w", encoding="utf-8") as f:
             f.write("test\n")

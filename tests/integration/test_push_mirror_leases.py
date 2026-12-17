@@ -60,7 +60,7 @@ class SignedRemotesCase(unittest.TestCase):
             **{
                 key: value
                 for key, value in os.environ.items()
-                if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+                if not key.startswith("GIT_")
             },
             "GIT_CONFIG_GLOBAL": str(self.gitconfig),
             "GIT_CONFIG_NOSYSTEM": "1",
