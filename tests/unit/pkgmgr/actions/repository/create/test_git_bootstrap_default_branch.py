@@ -48,12 +48,22 @@ class TestGitBootstrapperDefaultBranch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as repo:
             Path(repo, MARKER).touch()
             with failing:
-                nothing_staged = GitBootstrapper().init_repo(repo, preview=False)
+                no_commit_yet = GitBootstrapper().init_repo(repo, preview=False)
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+                + ["-c", "commit.gpgsign=false", "commit", "-q"]
+                + ["--allow-empty", "-m", "c"],
+                cwd=repo,
+                check=True,
+            )
+            with failing:
+                committed_retry = GitBootstrapper().init_repo(repo, preview=False)
             Path(repo, "README.md").write_text("x\n", encoding="utf-8")
             with failing:
                 pending = GitBootstrapper().init_repo(repo, preview=False)
 
-        self.assertTrue(nothing_staged)
+        self.assertFalse(no_commit_yet)
+        self.assertTrue(committed_retry)
         self.assertFalse(pending)
 
     def test_push_default_branch_pushes_main(self):

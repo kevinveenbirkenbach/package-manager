@@ -12,6 +12,7 @@ from pkgmgr.core.git.commands import (
     init,
     push_upstream,
 )
+from pkgmgr.core.git.queries import get_head_commit
 from pkgmgr.core.git.run import run
 
 from .marker import MARKER
@@ -55,8 +56,9 @@ class GitBootstrapper:
             preview: print instead of running git.
 
         Returns:
-            False when the commit failed and left staged changes behind, else
-            True; a retry with nothing new to commit returns True.
+            False when the commit failed and left staged changes behind or no
+            commit exists yet, else True; a retry with nothing new to commit
+            on an existing HEAD returns True.
         """
         init(initial_branch=DEFAULT_BRANCH, cwd=repo_dir, preview=preview)
         if not preview:
@@ -65,8 +67,8 @@ class GitBootstrapper:
         try:
             commit("Initial commit", cwd=repo_dir, preview=preview)
         except GitCommitError as exc:
-            if _staged(repo_dir):
-                print(f"[WARN] Initial commit failed; staged changes remain: {exc}")
+            if _staged(repo_dir) or not get_head_commit(cwd=repo_dir):
+                print(f"[WARN] Initial commit failed; nothing is committed yet: {exc}")
                 return False
             print(f"[WARN] Initial commit failed (continuing): {exc}")
         return True

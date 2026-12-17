@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from pkgmgr.actions.mirror.io import write_mirrors_file
@@ -24,6 +25,16 @@ class MirrorBootstrapper:
         name: str,
         preview: bool,
     ) -> None:
+        """
+        Args:
+            repo_dir: the new repository; a MIRRORS file in it, which only an
+                interrupted create can have written, is kept.
+            primary: its primary remote URL.
+            name: the repository name, for the PyPI mirror.
+            preview: print instead of writing.
+        """
+        if os.path.lexists(os.path.join(repo_dir, "MIRRORS")):
+            return
         mirrors = {
             primary,
             f"https://pypi.org/project/{name}/",
