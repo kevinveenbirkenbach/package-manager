@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.11.3] - 2026-12-17
+
+Fixed:
+
+- Workspace: *code* warns when a reused workspace file lacks the repository
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Workspace
+
 ## [2.11.2] - 2026-12-17
 
 Fixed:
