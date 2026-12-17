@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.11.4
+Version:        2.12.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,15 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.0-1
+- Added:
+
+- - Config: *config add --no-command* declares a repository without a command
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Config
+
 * Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.11.4-1
 - Fixed:
 

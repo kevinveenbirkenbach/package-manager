@@ -1,3 +1,15 @@
+package-manager (2.12.0-1) unstable; urgency=medium
+
+  Added:
+
+  - Config: *config add --no-command* declares a repository without a command
+
+  Contributors:
+
+  - [Kevin Veen-Birkenbach](https://veen.world): Config
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Thu, 17 Dec 2026 09:29:04 +0000
+
 package-manager (2.11.4-1) unstable; urgency=medium
 
   Fixed:

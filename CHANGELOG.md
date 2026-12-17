@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.12.0] - 2026-12-17
+
+Added:
+
+- Config: *config add --no-command* declares a repository without a command
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Config
+
 ## [2.11.4] - 2026-12-17
 
 Fixed:
