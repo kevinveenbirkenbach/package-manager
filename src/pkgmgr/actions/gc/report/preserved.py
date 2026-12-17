@@ -197,11 +197,11 @@ def _hashes(tree: str, paths: list[str]) -> dict[str, str]:
 def _absent(
     repo: str, tips: list[str], wanted: list[tuple[str, set[str]]]
 ) -> list[str]:
-    query = "".join(f"{tip}:{path}\n" for path, _ in wanted for tip in tips)
+    query = "".join(f"{tip}:{path}\0" for path, _ in wanted for tip in tips)
     if not query:
         return [path for path, _ in wanted]
     found = run(
-        ["cat-file", "--batch-check=%(objectname)"],
+        ["cat-file", "--batch-check=%(objectname)", "-z"],
         cwd=repo,
         scan=True,
         input_text=query,

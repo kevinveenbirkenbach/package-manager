@@ -21,7 +21,7 @@ class TestPreservedParsing(unittest.TestCase):
             absent = module._absent("/repo", ["t1", "t2"], wanted)
 
         self.assertEqual(absent, ["b"])
-        self.assertEqual(run.call_args.kwargs["input_text"], "t1:a\nt2:a\nt1:b\nt2:b\n")
+        self.assertEqual(run.call_args.kwargs["input_text"], "t1:a\0t2:a\0t1:b\0t2:b\0")
 
     def test_special_files_are_never_opened(self) -> None:
         with tempfile.TemporaryDirectory() as tree:
@@ -52,6 +52,24 @@ class TestPreservedParsing(unittest.TestCase):
             }
 
         self.assertEqual(hashes, expected)
+
+    def test_a_carriage_return_path_is_not_found_under_its_plain_twin(self) -> None:
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "-q", repo], check=True)
+            with open(os.path.join(repo, "foo"), "w") as handle:
+                handle.write("x")
+            module.run(["add", "foo"], cwd=repo)
+            module.run(
+                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"],
+                cwd=repo,
+            )
+            blob = module.run(["rev-parse", "HEAD:foo"], cwd=repo)
+
+            absent = module._absent(
+                repo, ["HEAD"], [("foo\r", {blob}), ("foo", {blob})]
+            )
+
+        self.assertEqual(absent, ["foo\r"])
 
     def test_no_tips_means_nothing_is_preserved(self) -> None:
         with patch.object(module, "run") as run:
