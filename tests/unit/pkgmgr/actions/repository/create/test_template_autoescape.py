@@ -91,6 +91,39 @@ class TestTemplateAutoescape(unittest.TestCase):
             with open(os.path.join(out, "README.md"), encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "whole")
 
+    def test_a_failed_write_without_hard_links_leaves_no_output(self) -> None:
+        real_open = open
+
+        def full_disk(path, mode, *args, **kwargs):
+            handle = real_open(path, mode, *args, **kwargs)
+            if mode == "x":
+                handle.write = Mock(side_effect=OSError(28, "No space left"))
+            return handle
+
+        with tempfile.TemporaryDirectory() as tpl, tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(tpl, "README.md.j2"), "w", encoding="utf-8") as fh:
+                fh.write("{{ value }}")
+            with (
+                patch.object(
+                    TemplateRenderer, "_resolve_templates_dir", return_value=tpl
+                ),
+                patch(
+                    "pkgmgr.actions.repository.create.templates.os.link",
+                    side_effect=OSError(1, "Operation not permitted"),
+                ),
+                patch(
+                    "pkgmgr.actions.repository.create.templates.open",
+                    side_effect=full_disk,
+                    create=True,
+                ),
+                self.assertRaises(OSError),
+            ):
+                TemplateRenderer().render(
+                    repo_dir=out, context={"value": "v"}, preview=False, resume=True
+                )
+
+            self.assertEqual(os.listdir(out), [])
+
     def test_a_resume_replaces_an_abandoned_partial_output(self) -> None:
         with tempfile.TemporaryDirectory() as tpl, tempfile.TemporaryDirectory() as out:
             with open(os.path.join(tpl, "README.md.j2"), "w", encoding="utf-8") as fh:
