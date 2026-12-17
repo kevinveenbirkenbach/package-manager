@@ -27,7 +27,7 @@ class RemoteProvider(ABC):
         """
         Return current repo privacy, or None if repo not found / inaccessible.
 
-        IMPORTANT:
+        Important:
         - Must NOT create repositories.
         - Should return None on 404 (not found) or when the repo cannot be accessed.
         """

@@ -1,7 +1,7 @@
-"""Archive fully-checked Markdown files into a README index, then delete them.
+r"""Archive fully-checked Markdown files into a README index, then delete them.
 
 The archive action walks a directory for numbered ``NNN-topic.md`` files
-(default pattern ``^\\d{3}-[^/]+\\.md$``), promotes every file with zero
+(default pattern ``^\d{3}-[^/]+\.md$``), promotes every file with zero
 unchecked ``- [ ]`` task-list markers into a ``## Archive`` index inside
 the directory README, and deletes the per-file source. Useful for
 keeping ``docs/requirements/`` (or any other task-tracked spec folder)

@@ -18,7 +18,7 @@ class TestMirrorVisibilityE2ESmoke(unittest.TestCase):
       - CLI exposes the new subcommands / flags via --help
       - Python public API surface is wired and importable
 
-    IMPORTANT:
+    Important:
       - `python -m pkgmgr.cli` is NOT valid unless pkgmgr/cli/__main__.py exists.
       - In this repo, `from pkgmgr.cli import main` is the stable entrypoint.
     """
