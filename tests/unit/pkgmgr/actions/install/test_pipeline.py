@@ -63,6 +63,12 @@ def _minimal_context() -> RepoContext:
     )
 
 
+def _resolve_like_the_config(repo: dict, **_: object) -> str | None:
+    if "command" in repo:
+        return repo["command"]
+    return "/opt/bin/tool"
+
+
 class TestInstallationPipeline(unittest.TestCase):
     @patch("pkgmgr.actions.install.pipeline.create_ink")
     @patch("pkgmgr.actions.install.pipeline.resolve_command_for_repo")
@@ -245,6 +251,37 @@ class TestInstallationPipeline(unittest.TestCase):
         pipeline = InstallationPipeline([first, second])
         with self.assertRaises(SystemExit):
             pipeline.run(ctx)
+
+    def _install_with_declared_command(
+        self, command: str | None
+    ) -> tuple[RepoContext, MagicMock]:
+        ctx = _minimal_context()
+        ctx.repo["command"] = command
+        installer = DummyInstaller("python-installer", layer=CliLayer.PYTHON.value)
+        with (
+            patch(
+                "pkgmgr.actions.install.pipeline.resolve_command_for_repo",
+                side_effect=_resolve_like_the_config,
+            ),
+            patch("pkgmgr.actions.install.pipeline.create_ink") as create_ink,
+            patch(
+                "pkgmgr.actions.install.pipeline.classify_command_layer",
+                return_value=CliLayer.PYTHON,
+            ),
+        ):
+            InstallationPipeline([installer]).run(ctx)
+        self.assertTrue(installer.ran)
+        return ctx, create_ink
+
+    def test_an_explicit_null_command_stays_null_after_the_installer(self) -> None:
+        ctx, create_ink = self._install_with_declared_command(None)
+        create_ink.assert_not_called()
+        self.assertIsNone(ctx.repo["command"])
+
+    def test_an_empty_command_is_auto_detected_after_the_installer(self) -> None:
+        ctx, create_ink = self._install_with_declared_command("")
+        create_ink.assert_called_once()
+        self.assertEqual(ctx.repo["command"], "/opt/bin/tool")
 
 
 if __name__ == "__main__":

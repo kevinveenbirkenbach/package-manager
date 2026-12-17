@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import yaml
 
-from pkgmgr.actions.config.add import config_add
+from pkgmgr.actions.config.add import config_add, interactive_add
 from pkgmgr.cli.parser import create_parser
 
 FULL_FLAGS = [
@@ -159,11 +159,44 @@ class ConfigAddTests(unittest.TestCase):
 
         self.assertEqual((args.command, args.subcommand), ("config", "add"))
 
-    def test_empty_optional_flags_are_kept_to_clear_a_lower_layer(self):
+    def test_empty_optional_flags_are_kept_but_an_empty_command_is_auto_detected(
+        self,
+    ):
         self._add([*FULL_FLAGS, "--replacement", "", "--command", ""])
 
         entry = self._repositories()[0]
-        self.assertEqual((entry["replacement"], entry["command"]), ("", ""))
+        self.assertEqual(entry["replacement"], "")
+        self.assertNotIn("command", entry)
+
+    def test_no_command_flag_writes_command_null(self):
+        self._add([*FULL_FLAGS, "--no-command"])
+
+        self.assertIsNone(self._repositories()[0]["command"])
+
+    def test_command_and_no_command_together_exit_2_and_write_nothing(self):
+        with self.assertRaises(SystemExit) as raised:
+            self._add([*FULL_FLAGS, "--command", "tool-cli", "--no-command"])
+
+        self.assertEqual(raised.exception.code, 2)
+        self.assertFalse(os.path.exists(self.path))
+
+    def _interactive(self, *command_answers: str) -> dict:
+        answers = ["github.com", "alice", "tool", *command_answers]
+        with (
+            patch("builtins.input", side_effect=[*answers, "", "", "", "n", "y"]),
+            redirect_stdout(io.StringIO()),
+        ):
+            interactive_add({}, self.path)
+        return self._repositories()[0]
+
+    def test_interactive_blank_command_declared_absent_writes_null(self):
+        self.assertIsNone(self._interactive("", "y")["command"])
+
+    def test_interactive_blank_command_otherwise_stays_auto_detected(self):
+        self.assertNotIn("command", self._interactive("", "n"))
+
+    def test_interactive_typed_command_skips_the_no_command_question(self):
+        self.assertEqual(self._interactive("tool-cli")["command"], "tool-cli")
 
 
 if __name__ == "__main__":
