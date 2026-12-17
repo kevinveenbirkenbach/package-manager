@@ -8,10 +8,10 @@ from pkgmgr.core.git.run import strict_env
 
 from ..held import _common_dir
 from ..nofollow import canonical
+from .changes import worktree_status
 from .model import (
     GITLINK,
     NOT_UTF8,
-    STATUS_PATH_FIELD,
     TRACK,
     Item,
     Registrations,
@@ -245,31 +245,6 @@ def _has_submodules(path: str) -> bool:
     )
 
 
-def _status(path: str) -> tuple[list[str], int, int, int]:
-    records: list[str] = []
-    paths: list[str] = []
-    fields = iter(
-        _git(["status", "--porcelain=v2", "-z", "--untracked-files=all"], path).split(
-            "\0"
-        )
-    )
-    for record in fields:
-        kind = record[:1]
-        if kind not in STATUS_PATH_FIELD:
-            continue
-        records.append(record)
-        paths.append(record.split(" ", STATUS_PATH_FIELD[kind])[-1])
-        if kind == "2":
-            next(fields, None)
-    codes = [record.split(" ", 2)[1] for record in records if record[:1] in "12u"]
-    return (
-        paths,
-        sum(code[0] != "." for code in codes),
-        sum(code[1] != "." for code in codes),
-        sum(record.startswith("? ") for record in records),
-    )
-
-
 def _read_worktree(item: Item, checkout: bool) -> tuple[int, str | None, list[str]]:
     if item.worktree is None:
         return 0, None, []
@@ -292,7 +267,9 @@ def _read_worktree(item: Item, checkout: bool) -> tuple[int, str | None, list[st
                 f"status skipped: {', '.join(unsafe)} in the repository config",
                 [],
             )
-        paths, item.staged, item.unstaged, item.untracked = _status(item.worktree)
+        paths, item.staged, item.unstaged, item.untracked = worktree_status(
+            item.worktree
+        )
     except GitRunError as exc:
         item.worktree_state = "changed"
         return -1, f"status failed: {_describe(exc)}", []

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from pkgmgr.actions.branch.sweep import changes
 from pkgmgr.actions.gc.report import preserved as module
 
 HEAD_BLOB = "1" * 40
@@ -28,13 +29,17 @@ class TestPreservedParsing(unittest.TestCase):
             os.mkfifo(os.path.join(tree, "fifo"))
             os.mkdir(os.path.join(tree, "sub"))
 
-            with patch.object(module, "run") as run:
-                hashes = module._hashes(tree, ["fifo", "gone", "sub"])
+            with patch.object(changes, "run") as run:
+                found = changes.hashes(tree, ["fifo", "gone", "sub"])
 
         run.assert_not_called()
         self.assertEqual(
-            hashes,
-            {"fifo": module.SPECIAL, "gone": module.DELETED, "sub": module.DIRECTORY},
+            found,
+            {
+                "fifo": changes.SPECIAL,
+                "gone": changes.DELETED,
+                "sub": changes.DIRECTORY,
+            },
         )
 
     def test_carriage_return_and_quote_paths_hash_their_own_content(self) -> None:
@@ -45,13 +50,13 @@ class TestPreservedParsing(unittest.TestCase):
                 with open(os.path.join(tree, name), "w") as handle:
                     handle.write(text)
 
-            hashes = module._hashes(tree, list(files))
+            found = changes.hashes(tree, list(files))
             expected = {
-                name: module.run(["hash-object", "--stdin"], cwd=tree, input_text=text)
+                name: changes.run(["hash-object", "--stdin"], cwd=tree, input_text=text)
                 for name, text in files.items()
             }
 
-        self.assertEqual(hashes, expected)
+        self.assertEqual(found, expected)
 
     def test_a_carriage_return_path_is_not_found_under_its_plain_twin(self) -> None:
         with tempfile.TemporaryDirectory() as repo:
