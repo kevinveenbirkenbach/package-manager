@@ -116,11 +116,11 @@ class TestBuildImagePublish(unittest.TestCase):
                 + BASE.format(distro="debian"),
                 (
                     "run --rm --platform linux/arm64 --entrypoint bash "
-                    "pkgmgr-debian:probe -lc id -un; dpkg-query -W"
+                    "pkgmgr-debian:probe -lc id -un; id -u; id -g; dpkg-query -W"
                 ),
                 (
                     "run --rm --pull always --platform linux/arm64 --entrypoint bash "
-                    "ghcr.io/o/pkgmgr-debian:2.1.2-arm64 -lc id -un; dpkg-query -W"
+                    "ghcr.io/o/pkgmgr-debian:2.1.2-arm64 -lc id -un; id -u; id -g; dpkg-query -W"
                 ),
                 (
                     "buildx build --push -t ghcr.io/o/pkgmgr-debian:2.1.2-arm64 "
@@ -174,7 +174,7 @@ class TestBuildImagePublish(unittest.TestCase):
         self.assertIn(
             (
                 "run --rm --pull always --platform linux/arm64 --entrypoint bash "
-                "ghcr.io/o/pkgmgr-debian:2.4.0-arm64 -lc id -un; dpkg-query -W"
+                "ghcr.io/o/pkgmgr-debian:2.4.0-arm64 -lc id -un; id -u; id -g; dpkg-query -W"
             ),
             calls,
         )

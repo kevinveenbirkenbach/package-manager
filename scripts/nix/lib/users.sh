@@ -5,6 +5,9 @@ if [[ -n "${PKGMGR_NIX_USERS_SH:-}" ]]; then
 fi
 PKGMGR_NIX_USERS_SH=1
 
+NIX_UID=30000
+NIX_GID=30000
+
 # Ensure Nix build group and users exist (build-users-group = nixbld) - root only
 ensure_nix_build_group() {
   if ! getent group nixbld >/dev/null 2>&1; then
@@ -27,6 +30,32 @@ ensure_nix_user() {
 
   echo "[init-nix] Creating user 'nix'..."
   useradd -m -r -g nixbld -s "$BASH" nix
+}
+
+align_nix_ids() {
+  local old_gid old_uid
+  old_gid="$(getent group nixbld | cut -d: -f3)"
+  if [[ "${old_gid}" != "${NIX_GID}" ]]; then
+    echo "[init-nix] Moving group 'nixbld' from GID ${old_gid} to ${NIX_GID}..."
+    groupmod -g "${NIX_GID}" nixbld
+    find / -xdev -gid "${old_gid}" -exec chgrp -h nixbld {} +
+  fi
+  old_uid="$(id -u nix)"
+  if [[ "${old_uid}" != "${NIX_UID}" ]]; then
+    echo "[init-nix] Moving user 'nix' from UID ${old_uid} to ${NIX_UID}..."
+    usermod -u "${NIX_UID}" nix
+    find / -xdev -uid "${old_uid}" -exec chown -h nix {} +
+  fi
+}
+
+require_fixed_nix_ids() {
+  local uid gid
+  uid="$(id -u nix)"
+  gid="$(getent group nixbld | cut -d: -f3)"
+  if [[ "${uid}" != "${NIX_UID}" || "${gid}" != "${NIX_GID}" ]]; then
+    echo "[init-nix] ERROR: nix is UID ${uid}, nixbld is GID ${gid}; the image needs ${NIX_UID}:${NIX_GID}." >&2
+    return 1
+  fi
 }
 
 # Container-only helper: /nix ownership + perms for single-user install as 'nix'
