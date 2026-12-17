@@ -32,6 +32,22 @@ ensure_nix_user() {
   useradd -m -u "${NIX_UID}" -g nixbld -s "$BASH" nix
 }
 
+align_nix_ids() {
+  local old_gid old_uid
+  old_gid="$(getent group nixbld | cut -d: -f3)"
+  if [[ "${old_gid}" != "${NIX_GID}" ]]; then
+    echo "[init-nix] Moving group 'nixbld' from GID ${old_gid} to ${NIX_GID}..."
+    groupmod -g "${NIX_GID}" nixbld
+    find / -xdev -gid "${old_gid}" -exec chgrp -h nixbld {} +
+  fi
+  old_uid="$(id -u nix)"
+  if [[ "${old_uid}" != "${NIX_UID}" ]]; then
+    echo "[init-nix] Moving user 'nix' from UID ${old_uid} to ${NIX_UID}..."
+    usermod -u "${NIX_UID}" nix
+    find / -xdev -uid "${old_uid}" -exec chown -h nix {} +
+  fi
+}
+
 require_fixed_nix_ids() {
   local uid gid
   uid="$(id -u nix)"
