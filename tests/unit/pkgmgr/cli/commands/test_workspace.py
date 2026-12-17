@@ -453,6 +453,30 @@ class TestWorkspaceCommand(WorkspaceFixture):
             (listed[0], listed[1].splitlines()[-1]), (1, "restart: needed")
         )
 
+    def code_with_existing_workspace(self, folder: Path) -> str:
+        workspace_file = self.home / "Workspaces" / "new.code-workspace"
+        workspace_file.write_text(
+            json.dumps({"folders": [{"path": str(folder)}]}), encoding="utf-8"
+        )
+        before = workspace_file.read_bytes()
+        with (
+            patch("pkgmgr.cli.tools.vscode.shutil.which", return_value="/usr/bin/code"),
+            patch("pkgmgr.cli.tools.vscode.run_command"),
+        ):
+            code, _, err = self.run_cli("code", "new")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(workspace_file.read_bytes(), before)
+        return err
+
+    def test_code_warns_on_a_stale_folder_and_keeps_the_file(self) -> None:
+        err = self.code_with_existing_workspace(self.old)
+        self.assertEqual(len(err.splitlines()), 1)
+        self.assertIn("new.code-workspace", err)
+        self.assertIn(str(self.new), err)
+
+    def test_code_stays_silent_when_the_existing_workspace_matches(self) -> None:
+        self.assertEqual(self.code_with_existing_workspace(self.new), "")
+
     def test_code_is_an_alias_of_workspace_open(self) -> None:
         calls = []
         for argv in (("code", "new"), ("workspace", "open", "new")):
