@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.11.3
+Version:        2.11.4
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,17 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.11.4-1
+- Fixed:
+
+- - Config: the user config is written atomically, so a crash keeps it whole
+- - Config: concurrent pkgmgr runs no longer drop each other's config entries
+- - Config: a dangling config dir link is refused, never created as a folder
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Config
+
 * Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.11.3-1
 - Fixed:
 

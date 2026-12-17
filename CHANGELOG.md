@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.11.4] - 2026-12-17
+
+Fixed:
+
+- Config: the user config is written atomically, so a crash keeps it whole
+- Config: concurrent pkgmgr runs no longer drop each other's config entries
+- Config: a dangling config dir link is refused, never created as a folder
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Config
+
 ## [2.11.3] - 2026-12-17
 
 Fixed:
