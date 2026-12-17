@@ -14,7 +14,7 @@ from pkgmgr.actions.config.init import config_init
 from pkgmgr.actions.config.show import show_config
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.config.load import load_user_config
-from pkgmgr.core.config.save import save_user_config
+from pkgmgr.core.config.save import save_user_config, user_config_lock
 from pkgmgr.core.repository.resolve import resolve_repos
 
 
@@ -31,6 +31,42 @@ def _load_user_config(user_config_path: str) -> dict[str, Any]:
         load_user_config raises them for an unusable or invalid config.
     """
     return load_user_config(user_config_path) or {"repositories": []}
+
+
+def _delete_entries(identifiers: list[str], user_config_path: str) -> None:
+    """
+    Args:
+        identifiers: the repositories to drop from the user config.
+        user_config_path: the user config, loaded and saved here while the
+            caller holds its lock.
+    """
+    user_config = _load_user_config(user_config_path)
+    repos = user_config.get("repositories", [])
+    to_delete = resolve_repos(identifiers, repos)
+    user_config["repositories"] = [entry for entry in repos if entry not in to_delete]
+    save_user_config(user_config, user_config_path)
+    print(f"Deleted {len(to_delete)} entries from user config.")
+
+
+def _set_ignore(identifiers: list[str], ignore: bool, user_config_path: str) -> None:
+    """
+    Args:
+        identifiers: the repositories whose ignore flag is set.
+        ignore: the new value of the flag.
+        user_config_path: the user config, loaded and saved here while the
+            caller holds its lock.
+    """
+    user_config = _load_user_config(user_config_path)
+    keys = {
+        (mod.get("provider"), mod.get("account"), mod.get("repository"))
+        for mod in resolve_repos(identifiers, user_config.get("repositories", []))
+    }
+    for entry in user_config["repositories"]:
+        key = (entry.get("provider"), entry.get("account"), entry.get("repository"))
+        if key in keys:
+            entry["ignore"] = ignore
+            print(f"Set ignore for {key} to {entry['ignore']}")
+    save_user_config(user_config, user_config_path)
 
 
 def _find_defaults_source_dir() -> str | None:
@@ -120,61 +156,35 @@ def handle_config(args, ctx: CLIContext) -> None:
         return
 
     if args.subcommand == "init":
-        user_config = _load_user_config(user_config_path)
-        config_init(
-            user_config,
-            ctx.config_merged,
-            ctx.binaries_dir,
-            user_config_path,
-        )
+        with user_config_lock(user_config_path):
+            config_init(
+                _load_user_config(user_config_path),
+                ctx.config_merged,
+                ctx.binaries_dir,
+                user_config_path,
+            )
         return
 
     if args.subcommand == "delete":
-        user_config = _load_user_config(user_config_path)
-
         if args.all or not args.identifiers:
             print(
                 "[ERROR] 'config delete' requires explicit identifiers. "
                 "Use 'config show' to inspect entries."
             )
             return
-
-        to_delete = resolve_repos(args.identifiers, user_config.get("repositories", []))
-        new_repos = [
-            entry
-            for entry in user_config.get("repositories", [])
-            if entry not in to_delete
-        ]
-        user_config["repositories"] = new_repos
-        save_user_config(user_config, user_config_path)
-        print(f"Deleted {len(to_delete)} entries from user config.")
+        with user_config_lock(user_config_path):
+            _delete_entries(args.identifiers, user_config_path)
         return
 
     if args.subcommand == "ignore":
-        user_config = _load_user_config(user_config_path)
-
         if args.all or not args.identifiers:
             print(
                 "[ERROR] 'config ignore' requires explicit identifiers. "
                 "Use 'config show' to inspect entries."
             )
             return
-
-        to_modify = resolve_repos(args.identifiers, user_config.get("repositories", []))
-
-        for entry in user_config["repositories"]:
-            key = (entry.get("provider"), entry.get("account"), entry.get("repository"))
-            for mod in to_modify:
-                mod_key = (
-                    mod.get("provider"),
-                    mod.get("account"),
-                    mod.get("repository"),
-                )
-                if key == mod_key:
-                    entry["ignore"] = args.set == "true"
-                    print(f"Set ignore for {key} to {entry['ignore']}")
-
-        save_user_config(user_config, user_config_path)
+        with user_config_lock(user_config_path):
+            _set_ignore(args.identifiers, args.set == "true", user_config_path)
         return
 
     if args.subcommand == "update":
