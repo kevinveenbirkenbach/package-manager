@@ -18,7 +18,10 @@ class TestTemplateAutoescape(unittest.TestCase):
                 TemplateRenderer, "_resolve_templates_dir", return_value=tpl
             ):
                 TemplateRenderer().render(
-                    repo_dir=out, context={"value": "<b>"}, preview=False
+                    repo_dir=out,
+                    context={"value": "<b>"},
+                    preview=False,
+                    resume=False,
                 )
             rendered = {}
             for name in names:

@@ -37,7 +37,12 @@ class TestCreateTargetGuard(unittest.TestCase):
             self.addCleanup(p.stop)
         self.addCleanup(self._tmp.cleanup)
 
-    def _run(self, identifier: str, repositories: list | None = None) -> None:
+    def _run(
+        self,
+        identifier: str,
+        repositories: list | None = None,
+        remote: bool = False,
+    ) -> None:
         config = {
             "directories": {"repositories": str(self.repos_base)},
             "repositories": repositories or [],
@@ -46,7 +51,7 @@ class TestCreateTargetGuard(unittest.TestCase):
             config_merged=config,
             user_config_path=str(self.user_cfg),
             bin_dir=str(self.tmp / "bin"),
-        ).run(identifier=identifier, preview=False, remote=False)
+        ).run(identifier=identifier, preview=False, remote=remote)
 
     def _seed_existing_checkout(self) -> Path:
         self.target.mkdir(parents=True)
@@ -141,6 +146,7 @@ class TestCreateTargetGuard(unittest.TestCase):
                 repo_dir=str(self.target),
                 context={"repository": "repo"},
                 preview=False,
+                resume=False,
             )
 
         self.assertEqual(readme.read_text(encoding="utf-8"), "uncommitted work\n")
@@ -151,15 +157,47 @@ class TestCreateTargetGuard(unittest.TestCase):
         readme = self._seed_existing_checkout()
 
         with (
-            patch.object(
-                service_mod, "_unoccupied", side_effect=lambda planner: planner
-            ),
+            patch.object(service_mod, "_resume", return_value=False),
             self.assertRaises(SystemExit) as ctx,
         ):
             self._run("github.com/acme/repo")
 
         self.assertIn("README.md", str(ctx.exception.code))
         self.assertEqual(readme.read_text(encoding="utf-8"), "uncommitted work\n")
+        with self.assertRaises(SystemExit):
+            self._run("github.com/acme/repo")
+
+    def test_an_interrupted_create_resumes_and_finishes(self) -> None:
+        with (
+            patch.object(MirrorBootstrapper, "setup", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            self._run("github.com/acme/repo")
+        readme = self.target / "README.md"
+        readme.write_text("edited after the interruption\n", encoding="utf-8")
+
+        with patch.object(
+            GitBootstrapper, "push_default_branch", return_value=True
+        ) as push:
+            self._run("github.com/acme/repo", remote=True)
+
+        push.assert_called_once()
+        self.assertEqual(
+            readme.read_text(encoding="utf-8"), "edited after the interruption\n"
+        )
+        with self.assertRaises(SystemExit):
+            self._run("github.com/acme/repo")
+
+    def test_a_failed_push_leaves_the_create_resumable(self) -> None:
+        with patch.object(GitBootstrapper, "push_default_branch", return_value=False):
+            self._run("github.com/acme/repo", remote=True)
+
+        with patch.object(
+            GitBootstrapper, "push_default_branch", return_value=True
+        ) as push:
+            self._run("github.com/acme/repo", remote=True)
+
+        push.assert_called_once()
 
 
 if __name__ == "__main__":

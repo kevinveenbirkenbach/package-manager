@@ -32,7 +32,18 @@ class TemplateRenderer:
         repo_dir: str,
         context: dict[str, Any],
         preview: bool,
+        resume: bool,
     ) -> None:
+        """
+        Args:
+            repo_dir: the directory the outputs go to.
+            context: the template variables.
+            preview: print instead of writing.
+            resume: keep outputs an interrupted create already wrote.
+
+        Raises:
+            FileExistsError: when an output exists and resume is False.
+        """
         if preview:
             self._preview()
             return
@@ -70,6 +81,8 @@ class TemplateRenderer:
                 rel_src = os.path.relpath(abs_src, self.templates_dir)
                 rel_out = rel_src[:-3]
                 abs_out = os.path.join(repo_dir, rel_out)
+                if resume and os.path.lexists(abs_out):
+                    continue
 
                 os.makedirs(os.path.dirname(abs_out), exist_ok=True)
                 template = env.get_template(rel_src)
