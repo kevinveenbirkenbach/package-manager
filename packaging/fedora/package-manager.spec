@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.12.1
+Version:        2.12.2
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,17 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.2-1
+- Fixed:
+
+- - Docker: the image runs as the fixed numeric user 30000:30000
+- - Docker: an existing *nixbld* group or *nix* user moves to the fixed IDs
+- - Nix: host installs pick the *nixbld* and *nix* IDs themselves again
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Docker, Nix
+
 * Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.1-1
 - Fixed:
 

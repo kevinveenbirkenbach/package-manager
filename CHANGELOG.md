@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.12.2] - 2026-12-17
+
+Fixed:
+
+- Docker: the image runs as the fixed numeric user 30000:30000
+- Docker: an existing *nixbld* group or *nix* user moves to the fixed IDs
+- Nix: host installs pick the *nixbld* and *nix* IDs themselves again
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Docker, Nix
+
 ## [2.12.1] - 2026-12-17
 
 Fixed:
