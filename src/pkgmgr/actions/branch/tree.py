@@ -4,7 +4,6 @@ import json
 import os
 import re
 import sys
-import tempfile
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -15,7 +14,7 @@ from pkgmgr.actions.repository._trusted import redact_urls
 from pkgmgr.actions.worktree import flow
 from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.git.errors import GitBaseError
-from pkgmgr.core.lock import locked
+from pkgmgr.core.lock import locked, write_atomic
 
 from . import default_ref, gc
 from .gc_forge import (
@@ -93,23 +92,9 @@ def _forge_access() -> tuple[str | None, str | None]:
         return None, str(exc)
 
 
-def _replace(path: str, text: str) -> None:
-    folder, name = os.path.split(os.path.abspath(path))
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-
-
 def _write(path: str, text: str) -> None:
     with locked(path):
-        _replace(path, text)
+        write_atomic(path, text)
 
 
 def _cached(path: str) -> ForgeFacts | None:
@@ -430,4 +415,4 @@ def refresh_tree_entry(repo_root: str) -> None:
             return
         fresh["known"] = data["repos"][index]["known"]
         data["repos"][index] = fresh
-        _replace(path, json.dumps(data, indent=2) + "\n")
+        write_atomic(path, json.dumps(data, indent=2) + "\n")
