@@ -11,8 +11,8 @@ NIX_GID=30000
 # Ensure Nix build group and users exist (build-users-group = nixbld) - root only
 ensure_nix_build_group() {
   if ! getent group nixbld >/dev/null 2>&1; then
-    echo "[init-nix] Creating group 'nixbld' with GID ${NIX_GID}..."
-    groupadd -g "${NIX_GID}" nixbld
+    echo "[init-nix] Creating group 'nixbld'..."
+    groupadd -r nixbld
   fi
 
   for i in $(seq 1 10); do
@@ -28,8 +28,8 @@ ensure_nix_user() {
     return 0
   fi
 
-  echo "[init-nix] Creating user 'nix' with UID ${NIX_UID}..."
-  useradd -m -u "${NIX_UID}" -g nixbld -s "$BASH" nix
+  echo "[init-nix] Creating user 'nix'..."
+  useradd -m -r -g nixbld -s "$BASH" nix
 }
 
 align_nix_ids() {

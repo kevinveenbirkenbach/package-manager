@@ -69,5 +69,24 @@ class AlignNixIdsTests(unittest.TestCase):
         self.assertEqual(_call("align_nix_ids", FIXED_UID, FIXED_GID).stdout, "")
 
 
+class CreationTests(unittest.TestCase):
+    def test_creation_leaves_the_ids_to_the_system(self) -> None:
+        script = (
+            "getent() { return 2; }; id() { return 1; }; "
+            'groupadd() { echo "groupadd $*"; }; useradd() { echo "useradd $*"; }; '
+            'source "$1"; ensure_nix_build_group; ensure_nix_user'
+        )
+        calls = subprocess.run(
+            ["bash", "-c", script, "bash", str(USERS_SH)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+
+        created = [c for c in calls if c.startswith(("groupadd", "useradd"))]
+        self.assertEqual(len(created), 12)
+        self.assertFalse([c for c in created if FIXED_UID in c or FIXED_GID in c])
+
+
 if __name__ == "__main__":
     unittest.main()
