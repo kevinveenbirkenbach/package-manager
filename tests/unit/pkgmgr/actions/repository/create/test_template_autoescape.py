@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from pkgmgr.actions.repository.create.templates import TemplateRenderer
 
@@ -37,6 +37,35 @@ class TestTemplateAutoescape(unittest.TestCase):
         self.assertEqual(rendered["page.htm"], "&lt;b&gt;")
         self.assertEqual(rendered["feed.xml"], "&lt;b&gt;")
         self.assertEqual(rendered["README.md"], "<b>")
+
+    def test_a_failed_write_leaves_no_partial_output(self) -> None:
+        real_open = open
+
+        def full_disk(path, mode, *args, **kwargs):
+            handle = real_open(path, mode, *args, **kwargs)
+            if mode == "x":
+                handle.write = Mock(side_effect=OSError(28, "No space left"))
+            return handle
+
+        with tempfile.TemporaryDirectory() as tpl, tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(tpl, "README.md.j2"), "w", encoding="utf-8") as fh:
+                fh.write("{{ value }}")
+            with (
+                patch.object(
+                    TemplateRenderer, "_resolve_templates_dir", return_value=tpl
+                ),
+                patch(
+                    "pkgmgr.actions.repository.create.templates.open",
+                    side_effect=full_disk,
+                    create=True,
+                ),
+                self.assertRaises(OSError),
+            ):
+                TemplateRenderer().render(
+                    repo_dir=out, context={"value": "v"}, preview=False, resume=True
+                )
+
+            self.assertFalse(os.path.lexists(os.path.join(out, "README.md")))
 
 
 if __name__ == "__main__":

@@ -22,6 +22,26 @@ else:
     _JINJA_IMPORT_ERROR = None
 
 
+def _write_new(path: str, text: str) -> None:
+    """
+    Args:
+        path: the output file; must not exist yet.
+        text: its whole content.
+
+    Raises:
+        FileExistsError: path already exists; it is left untouched.
+    """
+    created = False
+    try:
+        with open(path, "x", encoding="utf-8") as handle:
+            created = True
+            handle.write(text)
+    except BaseException:
+        if created:
+            os.remove(path)
+        raise
+
+
 class TemplateRenderer:
     def __init__(self) -> None:
         self.templates_dir = self._resolve_templates_dir()
@@ -85,11 +105,7 @@ class TemplateRenderer:
                     continue
 
                 os.makedirs(os.path.dirname(abs_out), exist_ok=True)
-                template = env.get_template(rel_src)
-                rendered = template.render(**context)
-
-                with open(abs_out, "x", encoding="utf-8") as f:
-                    f.write(rendered)
+                _write_new(abs_out, env.get_template(rel_src).render(**context))
 
     def _preview(self) -> None:
         for root, _, files in os.walk(self.templates_dir):

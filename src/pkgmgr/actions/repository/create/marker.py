@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 
 MARKER = ".pkgmgr-create"
@@ -36,4 +37,5 @@ def finish(repo_dir: str) -> None:
     Args:
         repo_dir: the create target whose marker is removed.
     """
-    os.remove(_path(repo_dir))
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(_path(repo_dir))
