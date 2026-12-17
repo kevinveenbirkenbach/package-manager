@@ -17,6 +17,14 @@ STUBBED = (
 )
 
 
+FIXED_UID, FIXED_GID = subprocess.run(
+    ["bash", "-c", 'source "$1"; echo "$NIX_UID $NIX_GID"', "bash", str(USERS_SH)],
+    capture_output=True,
+    text=True,
+    check=True,
+).stdout.split()
+
+
 def _call(function: str, uid: str, gid: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["bash", "-c", STUBBED, "bash", uid, gid, str(USERS_SH), function],
@@ -28,35 +36,37 @@ def _call(function: str, uid: str, gid: str) -> subprocess.CompletedProcess[str]
 
 class RequireFixedNixIdsTests(unittest.TestCase):
     def test_the_fixed_ids_pass(self) -> None:
-        self.assertEqual(_call("require_fixed_nix_ids", "30000", "30000").returncode, 0)
+        result = _call("require_fixed_nix_ids", FIXED_UID, FIXED_GID)
+
+        self.assertEqual(result.returncode, 0)
 
     def test_a_dynamic_uid_fails_the_image_build(self) -> None:
-        result = _call("require_fixed_nix_ids", "998", "30000")
+        result = _call("require_fixed_nix_ids", "998", FIXED_GID)
 
         self.assertEqual(result.returncode, 1)
         self.assertIn("UID 998", result.stderr)
 
     def test_a_dynamic_gid_fails_the_image_build(self) -> None:
-        self.assertEqual(_call("require_fixed_nix_ids", "30000", "977").returncode, 1)
+        self.assertEqual(_call("require_fixed_nix_ids", FIXED_UID, "977").returncode, 1)
 
 
 class AlignNixIdsTests(unittest.TestCase):
     def test_a_preexisting_group_moves_with_its_files(self) -> None:
-        calls = _call("align_nix_ids", "30000", "967").stdout.splitlines()
+        calls = _call("align_nix_ids", FIXED_UID, "967").stdout.splitlines()
 
-        self.assertIn("groupmod -g 30000 nixbld", calls)
+        self.assertIn(f"groupmod -g {FIXED_GID} nixbld", calls)
         self.assertIn("find / -xdev -gid 967 -exec chgrp -h nixbld {} +", calls)
         self.assertFalse([c for c in calls if c.startswith("usermod")])
 
     def test_a_preexisting_user_moves_with_its_files(self) -> None:
-        calls = _call("align_nix_ids", "998", "30000").stdout.splitlines()
+        calls = _call("align_nix_ids", "998", FIXED_GID).stdout.splitlines()
 
-        self.assertIn("usermod -u 30000 nix", calls)
+        self.assertIn(f"usermod -u {FIXED_UID} nix", calls)
         self.assertIn("find / -xdev -uid 998 -exec chown -h nix {} +", calls)
         self.assertFalse([c for c in calls if c.startswith("groupmod")])
 
     def test_fixed_ids_change_nothing(self) -> None:
-        self.assertEqual(_call("align_nix_ids", "30000", "30000").stdout, "")
+        self.assertEqual(_call("align_nix_ids", FIXED_UID, FIXED_GID).stdout, "")
 
 
 if __name__ == "__main__":
