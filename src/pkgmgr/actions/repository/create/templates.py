@@ -48,7 +48,13 @@ def _write_new(path: str, text: str) -> None:
     try:
         with open(partial, "w", encoding="utf-8") as handle:
             handle.write(text)
-        os.link(partial, path)
+        try:
+            os.link(partial, path)
+        except FileExistsError:
+            raise
+        except OSError:
+            with open(path, "x", encoding="utf-8") as handle:
+                handle.write(text)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.remove(partial)

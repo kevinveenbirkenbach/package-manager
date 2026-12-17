@@ -67,6 +67,30 @@ class TestTemplateAutoescape(unittest.TestCase):
 
             self.assertEqual(os.listdir(out), [])
 
+    def test_a_filesystem_without_hard_links_still_gets_the_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tpl, tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(tpl, "README.md.j2"), "w", encoding="utf-8") as fh:
+                fh.write("{{ value }}")
+            with (
+                patch.object(
+                    TemplateRenderer, "_resolve_templates_dir", return_value=tpl
+                ),
+                patch(
+                    "pkgmgr.actions.repository.create.templates.os.link",
+                    side_effect=OSError(1, "Operation not permitted"),
+                ),
+            ):
+                TemplateRenderer().render(
+                    repo_dir=out,
+                    context={"value": "whole"},
+                    preview=False,
+                    resume=False,
+                )
+
+            self.assertEqual(os.listdir(out), ["README.md"])
+            with open(os.path.join(out, "README.md"), encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "whole")
+
     def test_a_resume_replaces_an_abandoned_partial_output(self) -> None:
         with tempfile.TemporaryDirectory() as tpl, tempfile.TemporaryDirectory() as out:
             with open(os.path.join(tpl, "README.md.j2"), "w", encoding="utf-8") as fh:
