@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.12.3] - 2026-12-17
+
+Fixed:
+
+- Tests: push and publish tests ignore the host git config, such as tag signing
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Tests
+
 ## [2.12.2] - 2026-12-17
 
 Fixed:
