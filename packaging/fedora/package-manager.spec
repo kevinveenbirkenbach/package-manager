@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.12.0
+Version:        2.12.1
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,16 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.1-1
+- Fixed:
+
+- - Git: carriage returns in git output stay; they no longer turn into newlines
+- - GC: *gc --report* checks file names with a carriage return by their own name
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Git, GC
+
 * Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.0-1
 - Added:
 

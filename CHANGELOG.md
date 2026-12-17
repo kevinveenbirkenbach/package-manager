@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.12.1] - 2026-12-17
+
+Fixed:
+
+- Git: carriage returns in git output stay; they no longer turn into newlines
+- GC: *gc --report* checks file names with a carriage return by their own name
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Git, GC
+
 ## [2.12.0] - 2026-12-17
 
 Added:

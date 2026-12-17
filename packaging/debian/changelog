@@ -1,3 +1,16 @@
+package-manager (2.12.1-1) unstable; urgency=medium
+
+  Fixed:
+
+  - Git: carriage returns in git output stay; they no longer turn into newlines
+  - GC: *gc --report* checks file names with a carriage return by their own name
+
+  Contributors:
+
+  - [Kevin Veen-Birkenbach](https://veen.world): Git, GC
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Thu, 17 Dec 2026 12:37:55 +0000
+
 package-manager (2.12.0-1) unstable; urgency=medium
 
   Added:
