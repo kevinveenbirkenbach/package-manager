@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.12.3
+Version:        2.12.4
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,16 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.4-1
+- Fixed:
+
+- - Branch: sweeps read worktree status without running a filter driver
+- - GC: a filter driver configured after the safety check never runs
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Branch, GC
+
 * Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.3-1
 - Fixed:
 

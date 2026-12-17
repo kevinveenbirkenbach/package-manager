@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.12.4] - 2026-12-17
+
+Fixed:
+
+- Branch: sweeps read worktree status without running a filter driver
+- GC: a filter driver configured after the safety check never runs
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Branch, GC
+
 ## [2.12.3] - 2026-12-17
 
 Fixed:
