@@ -9,6 +9,7 @@ from typing import Any
 from pkgmgr.actions.mirror.url_utils import parse_repo_from_git_url
 
 GITHUB_HOST = "github.com"
+GH_GET = ("gh", "api", "--hostname", GITHUB_HOST, "--method", "GET")
 _STATUS = re.compile(r"HTTP (\d{3})")
 
 
@@ -59,7 +60,7 @@ def gh_get(path: str) -> Any:
         Unreadable: GitHub answers 403.
         LiveError: Any other failure of gh.
     """
-    return _gh(["gh", "api", "--method", "GET", path])
+    return _gh(path, [])
 
 
 def gh_list(path: str, key: str | None) -> list[Any]:
@@ -76,23 +77,27 @@ def gh_list(path: str, key: str | None) -> list[Any]:
         Unreadable: GitHub answers 403.
         LiveError: GitHub answers 404 or gh fails otherwise.
     """
-    pages = _gh(["gh", "api", "--method", "GET", path, "--paginate", "--slurp"])
+    pages = _gh(path, ["--paginate", "--slurp"])
     if pages is None:
         raise LiveError(f"gh api {path} failed with HTTP 404")
     return [item for page in pages for item in (page[key] if key else page)]
 
 
-def _gh(args: list[str]) -> Any:
+def _gh(path: str, extra: list[str]) -> Any:
     proc = subprocess.run(
-        args, capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL
+        [*GH_GET, path, *extra],
+        capture_output=True,
+        text=True,
+        check=False,
+        stdin=subprocess.DEVNULL,
     )
     if proc.returncode == 0:
         return json.loads(proc.stdout)
     match = _STATUS.search(proc.stderr)
     if match is None:
-        raise LiveError(f"gh api {args[4]} failed without an HTTP status")
+        raise LiveError(f"gh api {path} failed without an HTTP status")
     if match.group(1) == "404":
         return None
     if match.group(1) == "403":
-        raise Unreadable(args[4])
-    raise LiveError(f"gh api {args[4]} failed with HTTP {match.group(1)}")
+        raise Unreadable(path)
+    raise LiveError(f"gh api {path} failed with HTTP {match.group(1)}")

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
 from .live import LiveError, Unreadable, gh_get, gh_list
 
-SECRET_NOTE = "secret values: not compared"
+NAMES_ONLY_NOTE = "secret values: not compared"
+_ACTOR_KEYS = ("login", "slug", "name")
 
 
 @dataclass
@@ -15,12 +17,13 @@ class Report:
     Attributes:
         drift: One line per declared value the live repository does not match.
         unverified: One line per declared part no API call could read.
-        secrets_declared: The declaration names at least one secret.
+        names_only: The declaration names at least one secret, which is
+            compared by name only.
     """
 
     drift: list[str] = field(default_factory=list)
     unverified: list[str] = field(default_factory=list)
-    secrets_declared: bool = False
+    names_only: bool = False
 
 
 def check(declaration: dict[str, Any], slug: str) -> Report:
@@ -59,7 +62,10 @@ def _repository(report: Report, _slug: str, repo: dict, declared: dict) -> None:
 
 
 def _security(report: Report, _slug: str, repo: dict, declared: dict) -> None:
-    _compare(report, "security", declared, repo.get("security_and_analysis"))
+    if "security_and_analysis" not in repo:
+        report.unverified.append("security: hidden from this token")
+        return
+    _compare(report, "security", declared, repo["security_and_analysis"])
 
 
 def _branches(report: Report, slug: str, repo: dict, declared: list) -> None:
@@ -84,9 +90,10 @@ def _environments(report: Report, slug: str, _repo: dict, declared: list) -> Non
     for item in declared:
         where = f"environments[{item['name']}]"
         path = f"repos/{slug}/environments/{quote(item['name'], safe='')}"
-        _guarded(report, where, _environment, path, item)
+        if _guarded(report, where, _environment, path, item) is False:
+            continue
         if "secrets" in item:
-            report.secrets_declared = True
+            report.names_only = True
             _guarded(
                 report,
                 f"{where}.secrets",
@@ -104,19 +111,21 @@ def _environments(report: Report, slug: str, _repo: dict, declared: list) -> Non
             )
 
 
-def _environment(report: Report, where: str, path: str, item: dict) -> None:
+def _environment(report: Report, where: str, path: str, item: dict) -> bool:
     live = gh_get(path)
     if live is None:
         report.drift.append(f"{where}: missing")
-        return
+        return False
     _environment_rules(report, where, item, live)
+    return True
 
 
-def _guarded(report: Report, where: str, reader: Any, *args: Any) -> None:
+def _guarded(report: Report, where: str, reader: Any, *args: Any) -> Any:
     try:
-        reader(report, where, *args)
+        return reader(report, where, *args)
     except Unreadable:
         report.unverified.append(f"{where}: the token may not read it")
+        return None
 
 
 def _environment_rules(report: Report, where: str, item: dict, live: dict) -> None:
@@ -173,11 +182,35 @@ def _labels(report: Report, slug: str, _repo: dict, declared: list) -> None:
 
 def _actions(report: Report, slug: str, _repo: dict, declared: dict) -> None:
     for key, value in declared.items():
+        where = f"actions.{key}"
         if key == "permissions":
-            live = gh_get(f"repos/{slug}/actions/permissions")
-            _compare(report, "actions.permissions", value, live)
+            _guarded(report, where, _action_permissions, slug, value)
         else:
-            report.unverified.append(f"actions.{key}: no API can read it")
+            report.unverified.append(f"{where}: no API can read it")
+
+
+def _action_permissions(report: Report, where: str, slug: str, declared: dict) -> None:
+    path = f"repos/{slug}/actions/permissions"
+    live = gh_get(path)
+    if live is None:
+        report.drift.append(f"{where}: missing")
+        return
+    _compare(report, where, {k: v for k, v in declared.items() if k in live}, live)
+    workflow = {k: v for k, v in declared.items() if k not in live}
+    if workflow:
+        _guarded(
+            report, f"{where}.workflow", _endpoint, f"{path}/workflow", workflow, where
+        )
+
+
+def _endpoint(
+    report: Report, _label: str, path: str, declared: dict, where: str
+) -> None:
+    live = gh_get(path)
+    if live is None:
+        report.drift.append(f"{where}: missing")
+        return
+    _compare(report, where, declared, live)
 
 
 def _apps(report: Report, slug: str, repo: dict, declared: list) -> None:
@@ -186,26 +219,27 @@ def _apps(report: Report, slug: str, repo: dict, declared: list) -> None:
     except LiveError:
         report.unverified.append("apps: the token may not list installations")
         return
-    by_slug = {entry["app_slug"]: entry["id"] for entry in installations}
     for item in declared:
-        where = f"apps[{item['name']}]"
-        if item["name"] not in by_slug:
-            report.drift.append(f"{where}: not installed")
-            continue
-        path = f"user/installations/{by_slug[item['name']]}/repositories"
-        try:
-            repositories = gh_list(path, "repositories")
-        except LiveError:
+        candidates = [
+            entry["id"] for entry in installations if entry["app_slug"] == item["name"]
+        ]
+        if not any(_reaches(installation, repo["id"]) for installation in candidates):
             report.unverified.append(
-                f"{where}: the token may not list its repositories"
+                f"apps[{item['name']}]: no installation this token sees reaches {slug}"
             )
-            continue
-        if repo["id"] not in {entry["id"] for entry in repositories}:
-            report.drift.append(f"{where}: no access to {slug}")
+
+
+def _reaches(installation: int, repo_id: int) -> bool:
+    path = f"user/installations/{installation}/repositories"
+    try:
+        repositories = gh_list(path, "repositories")
+    except LiveError:
+        return False
+    return repo_id in {entry["id"] for entry in repositories}
 
 
 def _repo_secrets(report: Report, slug: str, _repo: dict, declared: list) -> None:
-    report.secrets_declared = True
+    report.names_only = True
     _secrets(report, "secrets", declared, f"repos/{slug}/actions/secrets")
 
 
@@ -239,19 +273,44 @@ def _reviewers(report: Report, where: str, declared: list, live: list) -> None:
 
 
 def _compare(report: Report, where: str, declared: Any, live: Any) -> None:
-    if isinstance(live, dict) and "enabled" in live and not isinstance(declared, dict):
-        live = live["enabled"]
     if isinstance(declared, dict):
-        if not isinstance(live, dict):
-            report.drift.append(f"{where}: declared, live {_show(live)}")
-            return
-        for key, value in declared.items():
-            _compare(report, f"{where}.{key}", value, live.get(key))
+        _compare_mapping(report, where, declared, live)
         return
+    live = _unwrap(live)
     if isinstance(declared, list) and isinstance(live, list):
-        declared, live = sorted(map(str, declared)), sorted(map(str, live))
-    if declared != live:
+        _compare_list(report, where, declared, live)
+    elif declared != live:
         report.drift.append(f"{where}: declared {_show(declared)}, live {_show(live)}")
+
+
+def _compare_list(report: Report, where: str, declared: list, live: list) -> None:
+    present = {_identity(entry) for entry in live}
+    missing = [item for item in declared if _identity(item) not in present]
+    if missing:
+        report.drift.append(f"{where}: {_show(missing)} missing")
+
+
+def _identity(entry: Any) -> str:
+    if not isinstance(entry, dict):
+        return str(entry)
+    for key in _ACTOR_KEYS:
+        if key in entry:
+            return str(entry[key])
+    return json.dumps(entry, sort_keys=True)
+
+
+def _compare_mapping(report: Report, where: str, declared: dict, live: Any) -> None:
+    if not isinstance(live, dict):
+        report.drift.append(f"{where}: declared, live {_show(live)}")
+        return
+    for key, value in declared.items():
+        _compare(report, f"{where}.{key}", value, live.get(key))
+
+
+def _unwrap(live: Any) -> Any:
+    if isinstance(live, dict) and "enabled" in live:
+        return live["enabled"]
+    return live
 
 
 def _subset(wanted: dict, entry: dict) -> bool:

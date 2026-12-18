@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from pkgmgr.actions.repository.configure import DeclarationError, load
-from pkgmgr.actions.repository.configure.check import SECRET_NOTE, check
+from pkgmgr.actions.repository.configure.check import NAMES_ONLY_NOTE, check
 from pkgmgr.actions.repository.configure.live import LiveError, origin_slug
 from pkgmgr.cli.context import CLIContext
 
@@ -45,8 +45,8 @@ def _check(directory: Path, declaration: dict) -> None:
         print(f"[drift] {line}")
     for line in report.unverified:
         print(f"[unverified] {line}")
-    if report.secrets_declared:
-        print(SECRET_NOTE)
+    if report.names_only:
+        print(NAMES_ONLY_NOTE)
     print(f"[repo configure] {slug}: {len(report.drift)} drift")
     if report.drift:
         sys.exit(1)

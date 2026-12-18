@@ -4,6 +4,8 @@ import json
 import subprocess
 from typing import Any
 
+from pkgmgr.actions.repository.configure.live import GH_GET
+
 FORBIDDEN = 403
 GITHUB_ORIGIN = "https://github.com/o/r.git"
 
@@ -24,9 +26,9 @@ class FakeGh:
         self.calls.append(list(args))
         if args[:2] == ["git", "config"]:
             return subprocess.CompletedProcess(args, 0, f"{self.origin}\n", "")
-        if args[:4] != ["gh", "api", "--method", "GET"]:
-            raise AssertionError(f"not a GET request: {args}")
-        body = self.routes.get(args[4])
+        if tuple(args[:6]) != GH_GET:
+            raise AssertionError(f"not a GET request to github.com: {args}")
+        body = self.routes.get(args[6])
         if body is None:
             return subprocess.CompletedProcess(args, 1, "", "Not Found (HTTP 404)")
         if body == FORBIDDEN:

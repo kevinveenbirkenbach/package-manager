@@ -11,7 +11,7 @@ from unittest.mock import patch
 import yaml
 
 from pkgmgr.actions.repository.configure import DECLARATION_PATH, load
-from pkgmgr.actions.repository.configure.check import SECRET_NOTE
+from pkgmgr.actions.repository.configure.check import NAMES_ONLY_NOTE
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
 from tests.unit.pkgmgr.actions.repository.configure.fake_gh import (
@@ -93,7 +93,7 @@ class TestRepoConfigureCli(unittest.TestCase):
         )
         code, out, _ = self._check(fake)
         self.assertEqual(code, 0)
-        self.assertIn(SECRET_NOTE, out.splitlines())
+        self.assertIn(NAMES_ONLY_NOTE, out.splitlines())
 
     def test_check_refuses_an_origin_outside_github(self) -> None:
         self._declare("repository:\n  allow_auto_merge: true\n")
