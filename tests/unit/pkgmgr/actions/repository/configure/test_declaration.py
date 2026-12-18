@@ -13,6 +13,54 @@ from pkgmgr.actions.repository.configure import (
     profile_names,
 )
 
+_INVALID = {
+    "unknown top-level key": ("colour: red\n", "colour"),
+    "wrong type": ("repository: [a]\n", "repository"),
+    "unknown profile": ("extends: [nope]\n", "extends[0]"),
+    "secret value": (
+        "secrets:\n  - name: A\n    source: stdin\n    value: x\n",
+        "secrets[0].value",
+    ),
+    "environment secret value": (
+        (
+            "environments:\n  - name: e\n    secrets:\n"
+            "      - name: A\n        source: stdin\n        value: x\n"
+        ),
+        "environments[0].secrets[0].value",
+    ),
+    "unknown secret source": (
+        "secrets:\n  - name: A\n    source: env\n",
+        "secrets[0].source",
+    ),
+    "pass without entry": (
+        "secrets:\n  - name: A\n    source: pass\n",
+        "secrets[0].entry",
+    ),
+    "duplicate name": ("labels:\n  - name: bug\n  - name: bug\n", "labels[1]"),
+    "branch with name and default": (
+        "branches:\n  - name: main\n    default: true\n",
+        "branches[0]",
+    ),
+    "unknown item key": ("labels:\n  - name: a\n    size: 1\n", "labels[0].size"),
+    "secret source not a string": (
+        "secrets:\n  - name: A\n    source: [stdin]\n",
+        "secrets[0].source",
+    ),
+    "bool as int": (
+        "environments:\n  - name: e\n    wait_timer: true\n",
+        "environments[0].wait_timer",
+    ),
+    "not a mapping": ("- a\n", str(DECLARATION_PATH)),
+    "duplicate yaml key": (
+        "repository: {}\nrepository: {}\n",
+        "duplicate key 'repository'",
+    ),
+    "duplicate default branch": (
+        "branches:\n  - default: true\n  - default: true\n",
+        "branches[1]",
+    ),
+}
+
 
 class TestDeclaration(unittest.TestCase):
     def setUp(self) -> None:
@@ -101,56 +149,28 @@ class TestDeclaration(unittest.TestCase):
         )
         self.assertEqual(merged["environments"][0]["reviewers"], [{"id": 2}])
 
+    def test_branch_named_like_the_default_marker_stays_separate(self) -> None:
+        merged = self._load("branches:\n  - default: true\n  - name: '@default'\n")
+        self.assertEqual(len(merged["branches"]), 2)
+
+    def test_yaml_error_names_the_position_without_the_source_line(self) -> None:
+        with self.assertRaises(DeclarationError) as caught:
+            self._load("repository:\n  token: s3cr3t: broken\n")
+        self.assertIn("line 2", str(caught.exception))
+        self.assertNotIn("s3cr3t", str(caught.exception))
+
+    def test_non_utf8_file_is_refused(self) -> None:
+        path = self.repo / DECLARATION_PATH
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"repository: \xff\n")
+        with self.assertRaises(DeclarationError):
+            load(self.repo)
+
     def test_empty_file_is_an_empty_declaration(self) -> None:
         self.assertEqual(self._load(""), {})
 
     def test_invalid_declarations_name_the_key_path(self) -> None:
-        cases = {
-            "unknown top-level key": ("colour: red\n", "colour"),
-            "wrong type": ("repository: [a]\n", "repository"),
-            "unknown profile": ("extends: [nope]\n", "extends[0]"),
-            "secret value": (
-                "secrets:\n  - name: A\n    source: stdin\n    value: x\n",
-                "secrets[0].value",
-            ),
-            "environment secret value": (
-                (
-                    "environments:\n  - name: e\n    secrets:\n"
-                    "      - name: A\n        source: stdin\n        value: x\n"
-                ),
-                "environments[0].secrets[0].value",
-            ),
-            "unknown secret source": (
-                "secrets:\n  - name: A\n    source: env\n",
-                "secrets[0].source",
-            ),
-            "pass without entry": (
-                "secrets:\n  - name: A\n    source: pass\n",
-                "secrets[0].entry",
-            ),
-            "duplicate name": (
-                "labels:\n  - name: bug\n  - name: bug\n",
-                "labels[1]",
-            ),
-            "branch with name and default": (
-                "branches:\n  - name: main\n    default: true\n",
-                "branches[0]",
-            ),
-            "unknown item key": (
-                "labels:\n  - name: a\n    size: 1\n",
-                "labels[0].size",
-            ),
-            "secret source not a string": (
-                "secrets:\n  - name: A\n    source: [stdin]\n",
-                "secrets[0].source",
-            ),
-            "bool as int": (
-                "environments:\n  - name: e\n    wait_timer: true\n",
-                "environments[0].wait_timer",
-            ),
-            "not a mapping": ("- a\n", str(DECLARATION_PATH)),
-        }
-        for label, (text, key_path) in cases.items():
+        for label, (text, key_path) in _INVALID.items():
             with self.subTest(label):
                 self._refused(text, key_path)
 

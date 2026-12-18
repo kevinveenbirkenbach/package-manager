@@ -8,7 +8,7 @@ import yaml
 
 DECLARATION_PATH = Path(".github") / "repository.yml"
 SECRET_SOURCES = frozenset({"stdin", "prompt", "file", "pass"})
-DEFAULT_BRANCH = "@default"
+_NESTED = {"environments": ("secrets", "variables")}
 
 _SECTIONS: dict[str, type] = {
     "extends": list,
@@ -68,7 +68,7 @@ def load(repo_dir: Path) -> dict[str, Any] | None:
     path = repo_dir / DECLARATION_PATH
     if not path.is_file():
         return None
-    own = _parse(path.read_text(encoding="utf-8"), str(DECLARATION_PATH))
+    own = _parse(_read(path), str(DECLARATION_PATH))
     _validate(own, str(DECLARATION_PATH), allow_extends=True)
     merged: dict[str, Any] = {}
     for index, name in enumerate(own.get("extends", [])):
@@ -92,11 +92,61 @@ def _profile(name: Any, where: str) -> dict[str, Any]:
     return data
 
 
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise DeclarationError(f"{DECLARATION_PATH}: not UTF-8: {exc.reason}") from exc
+    except OSError as exc:
+        raise DeclarationError(f"{DECLARATION_PATH}: {exc.strerror}") from exc
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    pass
+
+
+def _construct_unique_mapping(loader: _UniqueKeyLoader, node: yaml.MappingNode):
+    seen: set[tuple[str, str]] = set()
+    for key_node, _ in node.value:
+        if not isinstance(key_node, yaml.ScalarNode):
+            continue
+        key = (key_node.tag, key_node.value)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                f"found duplicate key {key_node.value!r}",
+                key_node.start_mark,
+            )
+        seen.add(key)
+    return loader.construct_mapping(node)
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping
+)
+
+
+def _load_unique(text: str) -> Any:
+    loader = _UniqueKeyLoader(text)
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
 def _parse(text: str, source: str) -> dict[str, Any]:
     try:
-        data = yaml.safe_load(text)
+        data = _load_unique(text)
+    except yaml.MarkedYAMLError as exc:
+        mark = exc.problem_mark
+        raise DeclarationError(
+            f"{source}: line {mark.line + 1}, column {mark.column + 1}: {exc.problem}"
+        ) from exc
     except yaml.YAMLError as exc:
-        raise DeclarationError(f"{source}: not valid YAML: {exc}") from exc
+        raise DeclarationError(
+            f"{source}: not valid YAML ({type(exc).__name__})"
+        ) from exc
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -114,32 +164,37 @@ def _validate(data: dict[str, Any], source: str, *, allow_extends: bool) -> None
 
 
 def _validate_items(items: list[Any], kind: str, source: str, where: str) -> None:
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for index, item in enumerate(items):
         path = f"{where}[{index}]"
         identity = _validate_item(item, kind, source, path)
         if identity in seen:
-            raise DeclarationError(f"{source}: {path}: duplicate {identity!r}")
+            raise DeclarationError(f"{source}: {path}: duplicate {identity[1]!r}")
         seen.add(identity)
 
 
-def _validate_item(item: Any, kind: str, source: str, path: str) -> str:
+def _validate_item(item: Any, kind: str, source: str, path: str) -> tuple[str, str]:
     _expect(item, dict, source, path)
     if kind == "secrets":
         _validate_secret(item, source, path)
-    allowed = _ITEM_KEYS[kind]
-    for key, value in item.items():
-        if key not in allowed:
-            raise DeclarationError(f"{source}: {path}.{key}: unknown key")
-        _expect(value, allowed[key], source, f"{path}.{key}")
-    for nested in ("secrets", "variables"):
-        if kind == "environments" and nested in item:
+    _validate_keys(item, _ITEM_KEYS[kind], source, path)
+    for nested in _NESTED.get(kind, ()):
+        if nested in item:
             _validate_items(item[nested], nested, source, f"{path}.{nested}")
     identity = _identity(item)
     if identity is None:
         wanted = "either a name or default: true" if kind == "branches" else "a name"
         raise DeclarationError(f"{source}: {path}: needs {wanted}")
     return identity
+
+
+def _validate_keys(
+    item: dict[str, Any], allowed: dict[str, type], source: str, path: str
+) -> None:
+    for key, value in item.items():
+        if key not in allowed:
+            raise DeclarationError(f"{source}: {path}.{key}: unknown key")
+        _expect(value, allowed[key], source, f"{path}.{key}")
 
 
 def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
@@ -162,11 +217,11 @@ def _expect(value: Any, kind: type, source: str, path: str) -> None:
         raise DeclarationError(f"{source}: {path}: must be a {kind.__name__}")
 
 
-def _identity(item: dict[str, Any]) -> str | None:
+def _identity(item: dict[str, Any]) -> tuple[str, str] | None:
     if item.get("default") is True:
-        return None if "name" in item else DEFAULT_BRANCH
+        return None if "name" in item else ("default", "default: true")
     name = item.get("name")
-    return name if isinstance(name, str) and name else None
+    return ("name", name) if isinstance(name, str) and name else None
 
 
 def _merge(base: Any, override: Any) -> Any:
@@ -176,12 +231,16 @@ def _merge(base: Any, override: Any) -> Any:
             merged[key] = _merge(base[key], value) if key in base else value
         return merged
     if override and _named(base) and _named(override):
-        merged_items = {_identity(item): item for item in base}
-        for item in override:
-            key = _identity(item)
-            merged_items[key] = _merge(merged_items.get(key, {}), item)
-        return list(merged_items.values())
+        return _merge_named(base, override)
     return override
+
+
+def _merge_named(base: list[dict], override: list[dict]) -> list[dict]:
+    merged = {_identity(item): item for item in base}
+    for item in override:
+        key = _identity(item)
+        merged[key] = _merge(merged.get(key, {}), item)
+    return list(merged.values())
 
 
 def _named(value: Any) -> bool:

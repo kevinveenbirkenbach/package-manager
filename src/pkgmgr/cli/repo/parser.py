@@ -21,15 +21,15 @@ def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
     mode.add_argument(
         "--check",
         action="store_true",
-        help="Report drift without writing; exit 1 on drift.",
+        help="Report drift against GitHub (not available yet; exits 2).",
     )
     mode.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print the merged declaration and every call --apply would make.",
+        help="Validate the declaration and print it merged over its profiles.",
     )
     mode.add_argument(
         "--apply",
         action="store_true",
-        help="Write the declaration to GitHub, then run guided steps.",
+        help="Write the declaration to GitHub (not available yet; exits 2).",
     )
