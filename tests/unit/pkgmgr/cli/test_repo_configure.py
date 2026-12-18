@@ -11,8 +11,13 @@ from unittest.mock import patch
 import yaml
 
 from pkgmgr.actions.repository.configure import DECLARATION_PATH, load
+from pkgmgr.actions.repository.configure.check import SECRET_NOTE
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
+from tests.unit.pkgmgr.actions.repository.configure.fake_gh import (
+    GITHUB_ORIGIN,
+    FakeGh,
+)
 
 
 class TestRepoConfigureCli(unittest.TestCase):
@@ -62,6 +67,40 @@ class TestRepoConfigureCli(unittest.TestCase):
         code, _, err = self._run("repo", "configure", str(self.repo), "--check")
         self.assertEqual(code, 2)
         self.assertIn("secrets[0].value", err)
+
+    def _check(self, fake: FakeGh) -> tuple[int, str, str]:
+        with patch("subprocess.run", fake):
+            return self._run("repo", "configure", str(self.repo), "--check")
+
+    def test_check_exit_code_follows_the_drift(self) -> None:
+        self._declare("repository:\n  allow_auto_merge: true\n")
+        for live, expected in ((True, 0), (False, 1)):
+            with self.subTest(live=live):
+                fake = FakeGh(
+                    {"repos/o/r": {"id": 1, "allow_auto_merge": live}}, GITHUB_ORIGIN
+                )
+                code, _, _ = self._check(fake)
+                self.assertEqual(code, expected)
+
+    def test_check_names_that_secret_values_are_not_compared(self) -> None:
+        self._declare("secrets:\n  - name: TOKEN\n    source: prompt\n")
+        fake = FakeGh(
+            {
+                "repos/o/r": {"id": 1},
+                "repos/o/r/actions/secrets": {"secrets": [{"name": "TOKEN"}]},
+            },
+            GITHUB_ORIGIN,
+        )
+        code, out, _ = self._check(fake)
+        self.assertEqual(code, 0)
+        self.assertIn(SECRET_NOTE, out.splitlines())
+
+    def test_check_refuses_an_origin_outside_github(self) -> None:
+        self._declare("repository:\n  allow_auto_merge: true\n")
+        fake = FakeGh({}, "https://gitlab.com/o/r.git")
+        code, _, _ = self._check(fake)
+        self.assertEqual(code, 2)
+        self.assertFalse(any(call[0] == "gh" for call in fake.calls))
 
     def test_dry_run_prints_the_merged_declaration(self) -> None:
         self._declare("extends: [scorecard]\nrepository:\n  has_wiki: false\n")

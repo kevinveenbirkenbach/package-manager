@@ -21,7 +21,10 @@ def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
     mode.add_argument(
         "--check",
         action="store_true",
-        help="Report drift against GitHub (not available yet; exits 2).",
+        help=(
+            "Compare the declaration with the GitHub repository behind "
+            "DIRECTORY's origin remote, read-only; exits 1 on drift."
+        ),
     )
     mode.add_argument(
         "--dry-run",

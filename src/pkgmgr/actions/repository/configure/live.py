@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from pkgmgr.actions.mirror.url_utils import parse_repo_from_git_url
+
+GITHUB_HOST = "github.com"
+_STATUS = re.compile(r"HTTP (\d{3})")
+
+
+class LiveError(RuntimeError):
+    pass
+
+
+class Unreadable(LiveError):
+    pass
+
+
+def origin_slug(repo_dir: Path) -> str:
+    """
+    Args:
+        repo_dir: Root of the local repository clone.
+
+    Returns:
+        owner/name of the GitHub repository behind the clone's origin remote.
+
+    Raises:
+        LiveError: No origin remote, or it does not point at github.com.
+    """
+    proc = subprocess.run(
+        ["git", "config", "--get", "remote.origin.url"],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    url = proc.stdout.strip()
+    if proc.returncode != 0 or not url:
+        raise LiveError(f"{repo_dir}: no origin remote")
+    host, owner, name = parse_repo_from_git_url(url)
+    if host.lower() != GITHUB_HOST or not owner or not name:
+        raise LiveError(f"{repo_dir}: origin is not a GitHub repository")
+    return f"{owner}/{name}"
+
+
+def gh_get(path: str) -> Any:
+    """
+    Args:
+        path: REST path below api.github.com, without a leading slash.
+
+    Returns:
+        The decoded JSON body, or None when GitHub answers 404.
+
+    Raises:
+        Unreadable: GitHub answers 403.
+        LiveError: Any other failure of gh.
+    """
+    return _gh(["gh", "api", "--method", "GET", path])
+
+
+def gh_list(path: str, key: str | None) -> list[Any]:
+    """
+    Args:
+        path: REST path of a list endpoint below api.github.com.
+        key: Field holding the items when each page is an object, such as
+            "secrets"; None when each page is a JSON array.
+
+    Returns:
+        Every item of every page.
+
+    Raises:
+        Unreadable: GitHub answers 403.
+        LiveError: GitHub answers 404 or gh fails otherwise.
+    """
+    pages = _gh(["gh", "api", "--method", "GET", path, "--paginate", "--slurp"])
+    if pages is None:
+        raise LiveError(f"gh api {path} failed with HTTP 404")
+    return [item for page in pages for item in (page[key] if key else page)]
+
+
+def _gh(args: list[str]) -> Any:
+    proc = subprocess.run(
+        args, capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL
+    )
+    if proc.returncode == 0:
+        return json.loads(proc.stdout)
+    match = _STATUS.search(proc.stderr)
+    if match is None:
+        raise LiveError(f"gh api {args[4]} failed without an HTTP status")
+    if match.group(1) == "404":
+        return None
+    if match.group(1) == "403":
+        raise Unreadable(args[4])
+    raise LiveError(f"gh api {args[4]} failed with HTTP {match.group(1)}")
