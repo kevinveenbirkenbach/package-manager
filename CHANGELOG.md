@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.13.0] - 2026-12-18
+
+Added:
+
+- Repository: *.github/repository.yml* declares a repository's settings
+- Repository: profiles *automerge-ci* and *scorecard*, merged via *extends*
+- CLI: *pkgmgr repo configure DIR --dry-run* prints the merged declaration
+- CLI: an invalid declaration exits 2 and names the key path, no values
+- CLI: *--check* and *--apply* are reserved and exit 2 for now
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): CLI, Repository
+
 ## [2.12.5] - 2026-12-17
 
 Fixed:

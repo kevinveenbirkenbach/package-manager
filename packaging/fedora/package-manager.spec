@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.12.5
+Version:        2.13.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,19 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Fri Dec 18 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.13.0-1
+- Added:
+
+- - Repository: *.github/repository.yml* declares a repository's settings
+- - Repository: profiles *automerge-ci* and *scorecard*, merged via *extends*
+- - CLI: *pkgmgr repo configure DIR --dry-run* prints the merged declaration
+- - CLI: an invalid declaration exits 2 and names the key path, no values
+- - CLI: *--check* and *--apply* are reserved and exit 2 for now
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): CLI, Repository
+
 * Thu Dec 17 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.12.5-1
 - Fixed:
 
