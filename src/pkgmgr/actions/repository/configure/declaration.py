@@ -65,10 +65,10 @@ def load(repo_dir: Path) -> dict[str, Any] | None:
     Raises:
         DeclarationError: The file or a profile it extends is invalid.
     """
-    path = repo_dir / DECLARATION_PATH
-    if not path.is_file():
+    text = _read(repo_dir / DECLARATION_PATH)
+    if text is None:
         return None
-    own = _parse(_read(path), str(DECLARATION_PATH))
+    own = _parse(text, str(DECLARATION_PATH))
     _validate(own, str(DECLARATION_PATH), allow_extends=True)
     merged: dict[str, Any] = {}
     for index, name in enumerate(own.get("extends", [])):
@@ -92,9 +92,11 @@ def _profile(name: Any, where: str) -> dict[str, Any]:
     return data
 
 
-def _read(path: Path) -> str:
+def _read(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
     except UnicodeDecodeError as exc:
         raise DeclarationError(f"{DECLARATION_PATH}: not UTF-8: {exc.reason}") from exc
     except OSError as exc:

@@ -166,6 +166,15 @@ class TestDeclaration(unittest.TestCase):
         with self.assertRaises(DeclarationError):
             load(self.repo)
 
+    def test_unreadable_declaration_path_is_refused(self) -> None:
+        denied = PermissionError(13, "Permission denied")
+        with (
+            patch("pathlib.Path.read_text", side_effect=denied),
+            self.assertRaises(DeclarationError) as caught,
+        ):
+            load(self.repo)
+        self.assertIn("Permission denied", str(caught.exception))
+
     def test_empty_file_is_an_empty_declaration(self) -> None:
         self.assertEqual(self._load(""), {})
 
