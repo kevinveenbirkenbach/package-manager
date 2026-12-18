@@ -23,6 +23,10 @@ _SECTIONS: dict[str, type] = {
     "apps": list,
 }
 
+_MAPPING_KEYS: dict[str, dict[str, type]] = {
+    "actions": {"permissions": dict},
+}
+
 _ITEM_KEYS: dict[str, dict[str, type]] = {
     "branches": {"name": str, "default": bool, "protection": dict},
     "environments": {
@@ -166,6 +170,16 @@ def _validate(data: dict[str, Any], source: str, *, allow_extends: bool) -> None
         _expect(value, _SECTIONS[key], source, key)
         if key in _ITEM_KEYS:
             _validate_items(value, key, source, key)
+        if key in _MAPPING_KEYS:
+            _validate_mapping(value, _MAPPING_KEYS[key], source, key)
+
+
+def _validate_mapping(
+    mapping: dict[str, Any], types: dict[str, type], source: str, where: str
+) -> None:
+    for key, expected in types.items():
+        if key in mapping:
+            _expect(mapping[key], expected, source, f"{where}.{key}")
 
 
 def _validate_items(items: list[Any], kind: str, source: str, where: str) -> None:

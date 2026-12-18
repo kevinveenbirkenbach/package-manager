@@ -6,6 +6,8 @@ from pathlib import Path
 import yaml
 
 from pkgmgr.actions.repository.configure import DeclarationError, load
+from pkgmgr.actions.repository.configure.check import NAMES_ONLY_NOTE, check
+from pkgmgr.actions.repository.configure.live import LiveError, origin_slug
 from pkgmgr.cli.context import CLIContext
 
 
@@ -22,9 +24,29 @@ def handle_repo(args, _ctx: CLIContext) -> None:
     if args.dry_run:
         print(yaml.safe_dump(declaration, sort_keys=False), end="")
         return
-    mode = "--check" if args.check else "--apply"
+    if args.check:
+        _check(directory, declaration)
+        return
     print(
-        f"[ERROR] {mode} is not available yet; the declaration is valid",
+        "[ERROR] --apply is not available yet; the declaration is valid",
         file=sys.stderr,
     )
     sys.exit(2)
+
+
+def _check(directory: Path, declaration: dict) -> None:
+    try:
+        slug = origin_slug(directory)
+        report = check(declaration, slug)
+    except LiveError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        sys.exit(2)
+    for line in report.drift:
+        print(f"[drift] {line}")
+    for line in report.unverified:
+        print(f"[unverified] {line}")
+    if report.names_only:
+        print(NAMES_ONLY_NOTE)
+    print(f"[repo configure] {slug}: {len(report.drift)} drift")
+    if report.drift:
+        sys.exit(1)
