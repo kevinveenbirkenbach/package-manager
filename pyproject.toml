@@ -53,6 +53,7 @@ include = ["pkgmgr*"]
 [tool.setuptools.package-data]
 "pkgmgr.config" = ["*.yml", "*.yaml"]
 "pkgmgr.actions.review" = ["*.j2", "*.LICENSE"]
+"pkgmgr.actions.repository.configure" =["profiles/*.yml"]
 
 # Docstrings hold only Args/Returns/Raises sections, without a summary line.
 [tool.ruff.lint]

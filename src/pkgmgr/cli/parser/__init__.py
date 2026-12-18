@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 
 from pkgmgr.cli.proxy import register_proxy_commands
+from pkgmgr.cli.repo import add_repo_subparsers
 
 from .archive_cmd import add_archive_subparser
 from .branch_cmd import add_branch_subparsers
@@ -77,6 +78,7 @@ def create_parser(description_text: str) -> argparse.ArgumentParser:
     add_mirror_subparsers(subparsers)
     add_archive_subparser(subparsers)
     add_code_scanning_subparser(subparsers)
+    add_repo_subparsers(subparsers)
 
     register_proxy_commands(subparsers)
     return parser

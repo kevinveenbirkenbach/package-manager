@@ -1,0 +1,29 @@
+repository:
+  allow_auto_merge: true
+
+branches:
+  - default: true
+    protection:
+      required_status_checks:
+        strict: true
+        contexts: []
+      enforce_admins: true
+      required_pull_request_reviews: null
+      restrictions: null
+
+environments:
+  - name: updater
+    secrets:
+      - name: BOT_APP_CLIENT_ID
+        source: prompt
+      - name: BOT_APP_PRIVATE_KEY
+        source: file
+
+actions:
+  policies:
+    pull_request_target:
+      workflows:
+        - .github/workflows/automerge.yml
+
+apps:
+  - name: merge

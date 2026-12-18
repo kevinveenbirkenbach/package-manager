@@ -23,6 +23,7 @@ from pkgmgr.cli.commands import (
 )
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.proxy import maybe_handle_proxy
+from pkgmgr.cli.repo import handle_repo
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
 
@@ -37,6 +38,16 @@ COMMANDS_WITH_SELECTION = (
         {"update", "make", "release", "publish", "version", "changelog", "mirror"}
     )
 )
+_HANDLERS_WITHOUT_SELECTION = {
+    "archive": handle_archive,
+    "branch": handle_branch,
+    "code-scanning": handle_code_scanning,
+    "config": handle_config,
+    "gc": handle_gc,
+    "repo": handle_repo,
+    "review": handle_review,
+    "worktree": handle_worktree,
+}
 
 
 def _select_repo_for_current_directory(ctx: CLIContext) -> list[dict[str, Any]]:
@@ -66,16 +77,9 @@ def dispatch_command(args, ctx: CLIContext) -> None:
     if maybe_handle_proxy(args, ctx):
         return
 
-    if args.command == "archive":
-        handle_archive(args, ctx)
-        return
-
-    if args.command == "code-scanning":
-        handle_code_scanning(args, ctx)
-        return
-
-    if args.command == "review":
-        handle_review(args, ctx)
+    direct = _HANDLERS_WITHOUT_SELECTION.get(args.command)
+    if direct is not None:
+        direct(args, ctx)
         return
 
     if args.command in COMMANDS_WITH_SELECTION:
@@ -130,24 +134,8 @@ def dispatch_command(args, ctx: CLIContext) -> None:
         handle_changelog(args, ctx, selected)
         return
 
-    if args.command == "config":
-        handle_config(args, ctx)
-        return
-
     if args.command == "make":
         handle_make(args, ctx, selected)
-        return
-
-    if args.command == "branch":
-        handle_branch(args, ctx)
-        return
-
-    if args.command == "worktree":
-        handle_worktree(args, ctx)
-        return
-
-    if args.command == "gc":
-        handle_gc(args, ctx)
         return
 
     if args.command == "mirror":
