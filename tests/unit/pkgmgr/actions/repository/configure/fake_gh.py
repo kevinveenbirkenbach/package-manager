@@ -14,7 +14,7 @@ class FakeGh:
     """
     Args:
         routes: REST path -> JSON body, or FORBIDDEN; a missing path is a 404.
-        origin: URL that `git config --get remote.origin.url` prints.
+        origin: URL that `git remote get-url origin` prints.
     """
 
     def __init__(self, routes: dict[str, Any], origin: str) -> None:
@@ -24,7 +24,9 @@ class FakeGh:
 
     def __call__(self, args: list[str], **_kwargs: Any) -> subprocess.CompletedProcess:
         self.calls.append(list(args))
-        if args[:2] == ["git", "config"]:
+        if args[:2] == ["git", "rev-parse"]:
+            return subprocess.CompletedProcess(args, 0, "GIT_DIR\n", "")
+        if args[:2] == ["git", "remote"]:
             return subprocess.CompletedProcess(args, 0, f"{self.origin}\n", "")
         if tuple(args[:6]) != GH_GET:
             raise AssertionError(f"not a GET request to github.com: {args}")

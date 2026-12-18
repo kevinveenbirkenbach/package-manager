@@ -138,7 +138,7 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
             {"type": entry["type"], **entry["reviewer"]}
             for entry in _required_reviewers(rules)
         ]
-        _reviewers(report, f"{where}.reviewers", item["reviewers"], live_reviewers)
+        _compare_list(report, f"{where}.reviewers", item["reviewers"], live_reviewers)
     if "deployment_branch_policy" in item:
         _compare(
             report,
@@ -191,7 +191,11 @@ def _actions(report: Report, slug: str, _repo: dict, declared: dict) -> None:
 
 def _action_permissions(report: Report, where: str, slug: str, declared: dict) -> None:
     path = f"repos/{slug}/actions/permissions"
-    live = gh_get(path)
+    try:
+        live = gh_get(path)
+    except Unreadable:
+        _workflow_only(report, where, f"{path}/workflow", declared)
+        return
     if live is None:
         report.drift.append(f"{where}: missing")
         return
@@ -201,6 +205,24 @@ def _action_permissions(report: Report, where: str, slug: str, declared: dict) -
         _guarded(
             report, f"{where}.workflow", _endpoint, f"{path}/workflow", workflow, where
         )
+
+
+def _workflow_only(report: Report, where: str, path: str, declared: dict) -> None:
+    live = _readable(path)
+    _compare(report, where, {k: v for k, v in declared.items() if k in live}, live)
+    for key in declared:
+        if key not in live:
+            report.unverified.append(f"{where}.{key}: the token may not read it")
+
+
+def _readable(path: str) -> dict:
+    try:
+        live = gh_get(path)
+    except Unreadable:
+        return {}
+    if live is None:
+        return {}
+    return live
 
 
 def _endpoint(
@@ -264,12 +286,6 @@ def _variables(report: Report, where: str, declared: list, path: str) -> None:
             report.drift.append(f"{where}[{item['name']}]: missing")
         elif "value" in item:
             _compare(report, f"{where}[{item['name']}]", item["value"], live[key])
-
-
-def _reviewers(report: Report, where: str, declared: list, live: list) -> None:
-    for wanted in declared:
-        if not any(_subset(wanted, entry) for entry in live):
-            report.drift.append(f"{where}: {_show(wanted)} missing")
 
 
 def _compare(report: Report, where: str, declared: Any, live: Any) -> None:

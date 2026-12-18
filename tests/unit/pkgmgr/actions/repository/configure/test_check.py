@@ -234,6 +234,43 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(report.drift, [])
         self.assertTrue(report.unverified[0].startswith("apps[merge]"))
 
+    def test_forbidden_permissions_still_read_the_workflow_endpoint(self) -> None:
+        declaration = {
+            "actions": {
+                "permissions": {"enabled": True, "default_workflow_permissions": "read"}
+            }
+        }
+        cases = (
+            ("read", []),
+            ("write", ["actions.permissions.default_workflow_permissions"]),
+        )
+        for value, drift in cases:
+            with self.subTest(value):
+                report = self._check_only(
+                    declaration,
+                    **{
+                        "repos/o/r/actions/permissions": FORBIDDEN,
+                        "repos/o/r/actions/permissions/workflow": {
+                            "default_workflow_permissions": value
+                        },
+                    },
+                )
+                self.assertEqual([line.split(":")[0] for line in report.drift], drift)
+                self.assertEqual(
+                    [line.split(":")[0] for line in report.unverified],
+                    ["actions.permissions.enabled"],
+                )
+
+    def test_scalar_reviewer_matches_by_login(self) -> None:
+        cases = (("k", []), ("nobody", ["environments[updater].reviewers"]))
+        for reviewer, drift in cases:
+            with self.subTest(reviewer):
+                declaration = {
+                    "environments": [{"name": "updater", "reviewers": [reviewer]}]
+                }
+                report = self._check_only(declaration)
+                self.assertEqual([line.split(":")[0] for line in report.drift], drift)
+
     def test_reviewer_missing_from_environment_is_drift(self) -> None:
         report, _ = self._check(**{"repos/o/r/environments/updater": {}})
         self.assertEqual(len(report.drift), 1)

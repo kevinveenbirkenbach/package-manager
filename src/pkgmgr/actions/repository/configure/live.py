@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -27,13 +28,18 @@ def origin_slug(repo_dir: Path) -> str:
         repo_dir: Root of the local repository clone.
 
     Returns:
-        owner/name of the GitHub repository behind the clone's origin remote.
+        owner/name of the GitHub repository behind the clone's origin remote,
+        after git's insteadOf rewrites; inherited GIT_DIR and the other
+        repository-location variables are dropped so repo_dir decides.
 
     Raises:
         LiveError: git cannot start, no origin remote, or it does not point
             at github.com.
     """
-    proc = _start(["git", "config", "--get", "remote.origin.url"], repo_dir)
+    listed = _start(["git", "rev-parse", "--local-env-vars"], repo_dir, None)
+    local = set(listed.stdout.split())
+    env = {key: value for key, value in os.environ.items() if key not in local}
+    proc = _start(["git", "remote", "get-url", "origin"], repo_dir, env)
     url = proc.stdout.strip()
     if proc.returncode != 0 or not url:
         raise LiveError(f"{repo_dir}: no origin remote")
@@ -78,11 +84,14 @@ def gh_list(path: str, key: str | None) -> list[Any]:
     return [item for page in pages for item in (page[key] if key else page)]
 
 
-def _start(args: list[str], cwd: Path | None) -> subprocess.CompletedProcess:
+def _start(
+    args: list[str], cwd: Path | None, env: dict[str, str] | None
+) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(
             args,
             cwd=cwd,
+            env=env,
             capture_output=True,
             text=True,
             check=False,
@@ -93,7 +102,7 @@ def _start(args: list[str], cwd: Path | None) -> subprocess.CompletedProcess:
 
 
 def _gh(path: str, extra: list[str]) -> Any:
-    proc = _start([*GH_GET, path, *extra], None)
+    proc = _start([*GH_GET, path, *extra], None, None)
     if proc.returncode == 0:
         return json.loads(proc.stdout)
     match = _STATUS.search(proc.stderr)
