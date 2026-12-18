@@ -103,16 +103,19 @@ def _read(path: Path) -> str | None:
         raise DeclarationError(f"{DECLARATION_PATH}: {exc.strerror}") from exc
 
 
+_MERGE_TAG = "tag:yaml.org,2002:merge"
+
+
 class _UniqueKeyLoader(yaml.SafeLoader):
     pass
 
 
 def _construct_unique_mapping(loader: _UniqueKeyLoader, node: yaml.MappingNode):
-    seen: set[tuple[str, str]] = set()
+    seen: set[Any] = set()
     for key_node, _ in node.value:
-        if not isinstance(key_node, yaml.ScalarNode):
+        if not isinstance(key_node, yaml.ScalarNode) or key_node.tag == _MERGE_TAG:
             continue
-        key = (key_node.tag, key_node.value)
+        key = loader.construct_object(key_node, deep=True)
         if key in seen:
             raise yaml.constructor.ConstructorError(
                 "while constructing a mapping",

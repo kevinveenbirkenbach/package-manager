@@ -55,6 +55,10 @@ _INVALID = {
         "repository: {}\nrepository: {}\n",
         "duplicate key 'repository'",
     ),
+    "duplicate yaml key, other spelling": (
+        "repository:\n  true: 1\n  yes: 2\n",
+        "duplicate key 'yes'",
+    ),
     "duplicate default branch": (
         "branches:\n  - default: true\n  - default: true\n",
         "branches[1]",
@@ -152,6 +156,12 @@ class TestDeclaration(unittest.TestCase):
     def test_branch_named_like_the_default_marker_stays_separate(self) -> None:
         merged = self._load("branches:\n  - default: true\n  - name: '@default'\n")
         self.assertEqual(len(merged["branches"]), 2)
+
+    def test_merge_key_overrides_its_anchor(self) -> None:
+        merged = self._load(
+            "labels:\n  - &bug {name: bug, color: red}\n  - {<<: *bug, name: crash}\n"
+        )
+        self.assertEqual(merged["labels"][1], {"name": "crash", "color": "red"})
 
     def test_yaml_error_names_the_position_without_the_source_line(self) -> None:
         with self.assertRaises(DeclarationError) as caught:
