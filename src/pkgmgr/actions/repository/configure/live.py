@@ -35,22 +35,35 @@ def origin_slug(repo_dir: Path) -> str:
 
     Raises:
         LiveError: git cannot start, no origin remote, or it does not point
-            at github.com.
+            at github.com; a URL git reads as a local path, such as
+            github.com/o/r.git, does not.
     """
+    proc = _start(["git", "remote", "get-url", "origin"], repo_dir, _git_env(repo_dir))
+    url = proc.stdout.strip()
+    if proc.returncode != 0 or not url:
+        raise LiveError(f"{repo_dir}: no origin remote")
+    slug = _github_slug(url)
+    if slug is None:
+        raise LiveError(f"{repo_dir}: origin is not a GitHub repository")
+    return slug
+
+
+def _git_env(repo_dir: Path) -> dict[str, str]:
     listed = _start(["git", "rev-parse", "--local-env-vars"], repo_dir, None)
     local = set(listed.stdout.split())
-    env = {
+    return {
         key: value
         for key, value in os.environ.items()
         if key not in local or key.startswith("GIT_CONFIG")
     }
-    proc = _start(["git", "remote", "get-url", "origin"], repo_dir, env)
-    url = proc.stdout.strip()
-    if proc.returncode != 0 or not url:
-        raise LiveError(f"{repo_dir}: no origin remote")
+
+
+def _github_slug(url: str) -> str | None:
+    if "://" not in url and "/" in url.split(":", 1)[0]:
+        return None
     host, owner, name = parse_repo_from_git_url(url)
     if host.lower() != GITHUB_HOST or not owner or not name:
-        raise LiveError(f"{repo_dir}: origin is not a GitHub repository")
+        return None
     return f"{owner}/{name}"
 
 
