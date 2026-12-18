@@ -29,8 +29,9 @@ def origin_slug(repo_dir: Path) -> str:
 
     Returns:
         owner/name of the GitHub repository behind the clone's origin remote,
-        after git's insteadOf rewrites; inherited GIT_DIR and the other
-        repository-location variables are dropped so repo_dir decides.
+        after git's insteadOf rewrites, inherited GIT_CONFIG_* ones included;
+        inherited GIT_DIR and the other repository-location variables are
+        dropped so repo_dir decides.
 
     Raises:
         LiveError: git cannot start, no origin remote, or it does not point
@@ -38,7 +39,11 @@ def origin_slug(repo_dir: Path) -> str:
     """
     listed = _start(["git", "rev-parse", "--local-env-vars"], repo_dir, None)
     local = set(listed.stdout.split())
-    env = {key: value for key, value in os.environ.items() if key not in local}
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in local or key.startswith("GIT_CONFIG")
+    }
     proc = _start(["git", "remote", "get-url", "origin"], repo_dir, env)
     url = proc.stdout.strip()
     if proc.returncode != 0 or not url:

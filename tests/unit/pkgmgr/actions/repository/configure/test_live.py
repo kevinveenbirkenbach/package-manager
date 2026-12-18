@@ -30,6 +30,16 @@ class TestOriginSlug(unittest.TestCase):
         git(repo, "config", "url.https://github.com/.insteadOf", "gh:")
         self.assertEqual(origin_slug(Path(repo)), "o/r")
 
+    def test_inherited_config_insteadof_decides_the_repository(self) -> None:
+        repo = self._clone("repo", "gh:o/r")
+        inherited = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "url.https://github.com/.insteadOf",
+            "GIT_CONFIG_VALUE_0": "gh:",
+        }
+        with patch.dict(os.environ, inherited):
+            self.assertEqual(origin_slug(Path(repo)), "o/r")
+
 
 if __name__ == "__main__":
     unittest.main()
