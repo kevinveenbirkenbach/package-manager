@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.13.0
+Version:        2.14.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,23 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Fri Dec 18 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.14.0-1
+- Added:
+
+- - CLI: *pkgmgr repo configure DIR --check* compares the declaration with GitHub
+- - CLI: *--check* is read-only, exits 1 on drift and 2 on a non-GitHub origin
+- - CLI: *--check* lists settings this token cannot read as unverified
+- - CLI: *--check* compares secret and variable names only, never their values
+
+- Fixed:
+
+- - Repository: *actions.permissions* must be a mapping; else exit 2 with its path
+- - CI: GitHub Actions in Docker lint, Scorecard and CodeQL workflows updated
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): CLI, Repository
+
 * Fri Dec 18 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.13.0-1
 - Added:
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.14.0] - 2026-12-18
+
+Added:
+
+- CLI: *pkgmgr repo configure DIR --check* compares the declaration with GitHub
+- CLI: *--check* is read-only, exits 1 on drift and 2 on a non-GitHub origin
+- CLI: *--check* lists settings this token cannot read as unverified
+- CLI: *--check* compares secret and variable names only, never their values
+
+Fixed:
+
+- Repository: *actions.permissions* must be a mapping; else exit 2 with its path
+- CI: GitHub Actions in Docker lint, Scorecard and CodeQL workflows updated
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): CLI, Repository
+
 ## [2.13.0] - 2026-12-18
 
 Added:
