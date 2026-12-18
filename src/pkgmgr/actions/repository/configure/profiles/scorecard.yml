@@ -1,0 +1,11 @@
+branches:
+  - default: true
+    protection:
+      required_status_checks:
+        strict: true
+        contexts: []
+      enforce_admins: true
+      required_pull_request_reviews:
+        required_approving_review_count: 1
+      restrictions: null
+      allow_force_pushes: false
