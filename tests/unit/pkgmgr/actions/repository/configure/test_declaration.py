@@ -16,6 +16,7 @@ from pkgmgr.actions.repository.configure import (
 _INVALID = {
     "unknown top-level key": ("colour: red\n", "colour"),
     "wrong type": ("repository: [a]\n", "repository"),
+    "wrong nested type": ("actions:\n  permissions: true\n", "actions.permissions"),
     "unknown profile": ("extends: [nope]\n", "extends[0]"),
     "secret value": (
         "secrets:\n  - name: A\n    source: stdin\n    value: x\n",

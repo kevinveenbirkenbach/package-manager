@@ -285,9 +285,15 @@ def _compare(report: Report, where: str, declared: Any, live: Any) -> None:
 
 def _compare_list(report: Report, where: str, declared: list, live: list) -> None:
     present = {_identity(entry) for entry in live}
-    missing = [item for item in declared if _identity(item) not in present]
+    missing = [item for item in declared if not _listed(item, present, live)]
     if missing:
         report.drift.append(f"{where}: {_show(missing)} missing")
+
+
+def _listed(item: Any, present: set[str], live: list) -> bool:
+    if isinstance(item, dict):
+        return any(isinstance(entry, dict) and _subset(item, entry) for entry in live)
+    return _identity(item) in present
 
 
 def _identity(entry: Any) -> str:

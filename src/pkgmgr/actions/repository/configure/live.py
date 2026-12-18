@@ -30,15 +30,10 @@ def origin_slug(repo_dir: Path) -> str:
         owner/name of the GitHub repository behind the clone's origin remote.
 
     Raises:
-        LiveError: No origin remote, or it does not point at github.com.
+        LiveError: git cannot start, no origin remote, or it does not point
+            at github.com.
     """
-    proc = subprocess.run(
-        ["git", "config", "--get", "remote.origin.url"],
-        cwd=repo_dir,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = _start(["git", "config", "--get", "remote.origin.url"], repo_dir)
     url = proc.stdout.strip()
     if proc.returncode != 0 or not url:
         raise LiveError(f"{repo_dir}: no origin remote")
@@ -83,14 +78,22 @@ def gh_list(path: str, key: str | None) -> list[Any]:
     return [item for page in pages for item in (page[key] if key else page)]
 
 
+def _start(args: list[str], cwd: Path | None) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(
+            args,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        raise LiveError(f"{args[0]} cannot start: {exc.strerror}") from exc
+
+
 def _gh(path: str, extra: list[str]) -> Any:
-    proc = subprocess.run(
-        [*GH_GET, path, *extra],
-        capture_output=True,
-        text=True,
-        check=False,
-        stdin=subprocess.DEVNULL,
-    )
+    proc = _start([*GH_GET, path, *extra], None)
     if proc.returncode == 0:
         return json.loads(proc.stdout)
     match = _STATUS.search(proc.stderr)

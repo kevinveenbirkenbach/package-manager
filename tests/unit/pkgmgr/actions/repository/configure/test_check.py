@@ -150,6 +150,32 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(len(drift), 1)
         self.assertTrue(drift[0].startswith("repository.topics"))
 
+    def test_declared_actor_mapping_checks_every_key(self) -> None:
+        declaration = {
+            "branches": [
+                {
+                    "name": "main",
+                    "protection": {
+                        "restrictions": {"users": [{"login": "kim", "type": "Bot"}]}
+                    },
+                }
+            ]
+        }
+        protection = {"restrictions": {"users": [{"login": "kim", "type": "User"}]}}
+        drift = self._check_only(
+            declaration, **{"repos/o/r/branches/main/protection": protection}
+        ).drift
+        self.assertEqual(len(drift), 1)
+        self.assertTrue(drift[0].startswith("branches[main].protection.restrictions"))
+
+    def test_missing_gh_is_a_live_error(self) -> None:
+        missing = FileNotFoundError(2, "No such file or directory")
+        with (
+            patch("subprocess.run", side_effect=missing),
+            self.assertRaises(LiveError),
+        ):
+            check(DECLARATION, SLUG)
+
     def test_hidden_security_settings_are_unverified(self) -> None:
         report = self._check_only({"security": {"x": 1}})
         self.assertEqual(report.drift, [])
