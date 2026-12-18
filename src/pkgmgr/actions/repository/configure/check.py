@@ -320,7 +320,7 @@ def _unwrap(live: Any) -> Any:
 
 
 def _subset(wanted: dict, entry: dict) -> bool:
-    return all(entry.get(key) == value for key, value in wanted.items())
+    return all(key in entry and entry[key] == value for key, value in wanted.items())
 
 
 def _show(value: Any) -> str:

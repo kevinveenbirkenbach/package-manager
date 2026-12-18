@@ -151,22 +151,28 @@ class TestCheck(unittest.TestCase):
         self.assertTrue(drift[0].startswith("repository.topics"))
 
     def test_declared_actor_mapping_checks_every_key(self) -> None:
-        declaration = {
-            "branches": [
-                {
-                    "name": "main",
-                    "protection": {
-                        "restrictions": {"users": [{"login": "kim", "type": "Bot"}]}
-                    },
-                }
-            ]
+        cases = {
+            "other value": {"login": "kim", "type": "Bot"},
+            "null for an absent key": {"login": "kim", "name": None},
         }
         protection = {"restrictions": {"users": [{"login": "kim", "type": "User"}]}}
-        drift = self._check_only(
-            declaration, **{"repos/o/r/branches/main/protection": protection}
-        ).drift
-        self.assertEqual(len(drift), 1)
-        self.assertTrue(drift[0].startswith("branches[main].protection.restrictions"))
+        for label, user in cases.items():
+            with self.subTest(label):
+                declaration = {
+                    "branches": [
+                        {
+                            "name": "main",
+                            "protection": {"restrictions": {"users": [user]}},
+                        }
+                    ]
+                }
+                drift = self._check_only(
+                    declaration, **{"repos/o/r/branches/main/protection": protection}
+                ).drift
+                self.assertEqual(len(drift), 1)
+                self.assertTrue(
+                    drift[0].startswith("branches[main].protection.restrictions")
+                )
 
     def test_missing_gh_is_a_live_error(self) -> None:
         missing = FileNotFoundError(2, "No such file or directory")
