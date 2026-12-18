@@ -82,65 +82,49 @@ def dispatch_command(args, ctx: CLIContext) -> None:
         direct(args, ctx)
         return
 
-    if args.command in COMMANDS_WITH_SELECTION:
-        selected = (
-            get_selected_repos(args, ctx.all_repositories)
-            if has_explicit_selection(args)
-            else _select_repo_for_current_directory(ctx)
-        )
-    else:
-        selected = []
+    handler = _HANDLERS_WITH_SELECTION.get(args.command)
+    if handler is None:
+        print(f"Unknown command: {args.command}")
+        sys.exit(2)
+    selected = (
+        get_selected_repos(args, ctx.all_repositories)
+        if has_explicit_selection(args)
+        else _select_repo_for_current_directory(ctx)
+    )
+    handler(args, ctx, selected)
 
-    if args.command in REPOS_COMMANDS:
-        handle_repos_command(args, ctx, selected)
-        return
 
-    if args.command == "update":
-        from pkgmgr.actions.update import UpdateManager
+def _run_update(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
+    from pkgmgr.actions.update import UpdateManager
 
-        UpdateManager().run(
-            selected_repos=selected,
-            repositories_base_dir=ctx.repositories_base_dir,
-            bin_dir=ctx.binaries_dir,
-            all_repos=ctx.all_repositories,
-            no_verification=args.no_verification,
-            system_update=args.system,
-            preview=args.preview,
-            quiet=args.quiet,
-            update_dependencies=args.dependencies,
-            clone_mode=args.clone_mode,
-            silent=getattr(args, "silent", False),
-            force_update=True,
-        )
-        return
+    UpdateManager().run(
+        selected_repos=selected,
+        repositories_base_dir=ctx.repositories_base_dir,
+        bin_dir=ctx.binaries_dir,
+        all_repos=ctx.all_repositories,
+        no_verification=args.no_verification,
+        system_update=args.system,
+        preview=args.preview,
+        quiet=args.quiet,
+        update_dependencies=args.dependencies,
+        clone_mode=args.clone_mode,
+        silent=getattr(args, "silent", False),
+        force_update=True,
+    )
 
-    if args.command in TOOLS_COMMANDS:
-        handle_tools_command(args, ctx, selected)
-        return
 
-    if args.command == "release":
-        release_at_cwd(args, ctx, selected)
-        return
+def _handle_mirror(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
+    handle_mirror_command(ctx, args, selected)
 
-    if args.command == "publish":
-        handle_publish(args, ctx, selected)
-        return
 
-    if args.command == "version":
-        handle_version(args, ctx, selected)
-        return
-
-    if args.command == "changelog":
-        handle_changelog(args, ctx, selected)
-        return
-
-    if args.command == "make":
-        handle_make(args, ctx, selected)
-        return
-
-    if args.command == "mirror":
-        handle_mirror_command(ctx, args, selected)
-        return
-
-    print(f"Unknown command: {args.command}")
-    sys.exit(2)
+_HANDLERS_WITH_SELECTION = {
+    **dict.fromkeys(REPOS_COMMANDS, handle_repos_command),
+    **dict.fromkeys(TOOLS_COMMANDS, handle_tools_command),
+    "changelog": handle_changelog,
+    "make": handle_make,
+    "mirror": _handle_mirror,
+    "publish": handle_publish,
+    "release": release_at_cwd,
+    "update": _run_update,
+    "version": handle_version,
+}

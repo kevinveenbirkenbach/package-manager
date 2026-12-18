@@ -4,6 +4,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure import (
     DECLARATION_PATH,
@@ -38,42 +39,67 @@ class TestDeclaration(unittest.TestCase):
             with self.subTest(profile=name):
                 self.assertTrue(self._load(f"extends: [{name}]\n"))
 
+    def _with_profiles(self, text: str, profiles: dict[str, dict]) -> dict:
+        with patch(
+            "pkgmgr.actions.repository.configure.declaration._profile",
+            side_effect=lambda name, _where: profiles[name],
+        ):
+            return self._load(text)
+
     def test_override_wins_key_by_key(self) -> None:
-        merged = self._load(
+        base = {
+            "repository": {"a": 1, "b": 2},
+            "environments": [
+                {"name": "env", "secrets": [{"name": "S", "source": "stdin"}]}
+            ],
+        }
+        merged = self._with_profiles(
             """
-            extends: [automerge-ci]
+            extends: [base]
             repository:
-              allow_auto_merge: false
-              has_wiki: false
+              b: 3
             environments:
-              - name: updater
+              - name: env
                 wait_timer: 5
-            """
+            """,
+            {"base": base},
         )
+        self.assertEqual(merged["repository"], {"a": 1, "b": 3})
         self.assertEqual(
-            merged["repository"], {"allow_auto_merge": False, "has_wiki": False}
-        )
-        (updater,) = merged["environments"]
-        self.assertEqual(updater["wait_timer"], 5)
-        self.assertEqual(
-            [secret["name"] for secret in updater["secrets"]],
-            ["BOT_APP_CLIENT_ID", "BOT_APP_PRIVATE_KEY"],
+            merged["environments"],
+            [
+                {
+                    "name": "env",
+                    "secrets": [{"name": "S", "source": "stdin"}],
+                    "wait_timer": 5,
+                }
+            ],
         )
         self.assertNotIn("extends", merged)
 
     def test_later_profile_merges_into_the_same_default_branch(self) -> None:
-        merged = self._load("extends: [automerge-ci, scorecard]\n")
-        (branch,) = merged["branches"]
-        protection = branch["protection"]
-        self.assertEqual(
-            protection["required_pull_request_reviews"],
-            {"required_approving_review_count": 1},
+        first = {"branches": [{"default": True, "protection": {"x": 1, "y": 1}}]}
+        second = {"branches": [{"default": True, "protection": {"y": 2}}]}
+        merged = self._with_profiles(
+            "extends: [first, second]\n", {"first": first, "second": second}
         )
-        self.assertFalse(protection["allow_force_pushes"])
+        self.assertEqual(
+            merged["branches"], [{"default": True, "protection": {"x": 1, "y": 2}}]
+        )
 
     def test_empty_list_clears_the_profile_list(self) -> None:
-        merged = self._load("extends: [automerge-ci]\napps: []\n")
+        merged = self._with_profiles(
+            "extends: [base]\napps: []\n", {"base": {"apps": [{"name": "a"}]}}
+        )
         self.assertEqual(merged["apps"], [])
+
+    def test_list_without_names_is_replaced(self) -> None:
+        base = {"environments": [{"name": "e", "reviewers": [{"id": 1}]}]}
+        merged = self._with_profiles(
+            "extends: [base]\nenvironments:\n  - name: e\n    reviewers: [{id: 2}]\n",
+            {"base": base},
+        )
+        self.assertEqual(merged["environments"][0]["reviewers"], [{"id": 2}])
 
     def test_empty_file_is_an_empty_declaration(self) -> None:
         self.assertEqual(self._load(""), {})

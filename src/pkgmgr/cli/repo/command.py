@@ -9,7 +9,7 @@ from pkgmgr.actions.repository.configure import DeclarationError, load
 from pkgmgr.cli.context import CLIContext
 
 
-def handle_repo(args, ctx: CLIContext) -> None:
+def handle_repo(args, _ctx: CLIContext) -> None:
     directory = Path(args.directory)
     try:
         declaration = load(directory)

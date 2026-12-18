@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import yaml
 
-from pkgmgr.actions.repository.configure import DECLARATION_PATH
+from pkgmgr.actions.repository.configure import DECLARATION_PATH, load
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
 
@@ -67,9 +67,7 @@ class TestRepoConfigureCli(unittest.TestCase):
         self._declare("extends: [scorecard]\nrepository:\n  has_wiki: false\n")
         code, out, _ = self._run("repo", "configure", str(self.repo), "--dry-run")
         self.assertEqual(code, 0)
-        printed = yaml.safe_load(out)
-        self.assertEqual(printed["repository"], {"has_wiki": False})
-        self.assertTrue(printed["branches"][0]["default"])
+        self.assertEqual(yaml.safe_load(out), load(self.repo))
 
 
 if __name__ == "__main__":
