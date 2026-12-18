@@ -102,11 +102,40 @@ class TestRepoConfigureCli(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(any(call[0] == "gh" for call in fake.calls))
 
-    def test_dry_run_prints_the_merged_declaration(self) -> None:
+    def test_dry_run_prints_the_merged_declaration_and_each_write(self) -> None:
         self._declare("extends: [scorecard]\nrepository:\n  has_wiki: false\n")
-        code, out, _ = self._run("repo", "configure", str(self.repo), "--dry-run")
+        live = {"id": 1, "default_branch": "main", "has_wiki": True}
+        with patch("subprocess.run", FakeGh({"repos/o/r": live}, GITHUB_ORIGIN)):
+            code, out, _ = self._run("repo", "configure", str(self.repo), "--dry-run")
         self.assertEqual(code, 0)
         self.assertEqual(yaml.safe_load(out), load(self.repo))
+        self.assertEqual(
+            [line for line in out.splitlines() if line.startswith("# write: ")],
+            [
+                "# write: PATCH repos/o/r",
+                "# write: PUT repos/o/r/branches/main/protection",
+            ],
+        )
+
+    def test_apply_writes_the_drift_and_a_second_run_writes_nothing(self) -> None:
+        self._declare("repository:\n  allow_auto_merge: true\n")
+        for live, writes in (
+            (False, [("PATCH", "repos/o/r", {"allow_auto_merge": True})]),
+            (True, []),
+        ):
+            with self.subTest(live=live):
+                fake = FakeGh(
+                    {"repos/o/r": {"id": 1, "allow_auto_merge": live}},
+                    GITHUB_ORIGIN,
+                    writable=True,
+                )
+                with patch("subprocess.run", fake):
+                    code, out, _ = self._run(
+                        "repo", "configure", str(self.repo), "--apply"
+                    )
+                self.assertEqual(code, 0)
+                self.assertEqual(fake.writes, writes)
+                self.assertIn(f"{len(writes)} writes applied", out)
 
 
 if __name__ == "__main__":

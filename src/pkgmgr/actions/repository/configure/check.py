@@ -39,17 +39,51 @@ def check(declaration: dict[str, Any], slug: str) -> Report:
     Raises:
         LiveError: The repository cannot be read at all.
     """
+    repo = repository(slug)
+    report = Report()
+    for section in _READERS:
+        if section in declaration:
+            part = section_report(section, slug, repo, declaration[section])
+            report.drift += part.drift
+            report.unverified += part.unverified
+            report.names_only |= part.names_only
+    return report
+
+
+def repository(slug: str) -> dict:
+    """
+    Args:
+        slug: owner/name of the GitHub repository.
+
+    Returns:
+        The repository object GitHub returns for it.
+
+    Raises:
+        LiveError: The repository cannot be read at all.
+    """
     repo = gh_get(f"repos/{slug}")
     if repo is None:
         raise LiveError(f"{slug}: repository not found")
+    return repo
+
+
+def section_report(section: str, slug: str, repo: dict, declared: Any) -> Report:
+    """
+    Args:
+        section: Top-level declaration key, such as "labels".
+        slug: owner/name of the GitHub repository.
+        repo: The object repository() returned for slug.
+        declared: The section's declared value, or a part of it in the same
+            shape, such as one item of a list section.
+
+    Returns:
+        The drift of that part alone; only GET requests are made.
+    """
     report = Report()
-    for section, reader in _READERS.items():
-        if section not in declaration:
-            continue
-        try:
-            reader(report, slug, repo, declaration[section])
-        except Unreadable:
-            report.unverified.append(f"{section}: the token may not read it")
+    try:
+        _READERS[section](report, slug, repo, declared)
+    except Unreadable:
+        report.unverified.append(f"{section}: the token may not read it")
     return report
 
 
@@ -146,6 +180,18 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
             item["deployment_branch_policy"],
             live.get("deployment_branch_policy"),
         )
+
+
+def environment_reviewers(environment: dict) -> list[dict]:
+    """
+    Args:
+        environment: An environment object GitHub returned.
+
+    Returns:
+        Its required reviewers, each with type and reviewer.
+    """
+    rules = {rule["type"]: rule for rule in _protection_rules(environment)}
+    return _required_reviewers(rules)
 
 
 def _protection_rules(environment: dict) -> list[dict]:
