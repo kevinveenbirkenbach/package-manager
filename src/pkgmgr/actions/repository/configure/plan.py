@@ -202,10 +202,17 @@ def _permissions(result: Plan, slug: str, repo: dict, declared: dict) -> None:
     workflow = {k: v for k, v in declared.items() if k in WORKFLOW_KEYS}
     if general and _drifts(result, "actions", slug, repo, {"permissions": general}):
         if "enabled" not in general:
-            general = {"enabled": gh_get(path)["enabled"], **general}
+            general = {"enabled": _live_enabled(path), **general}
         result.calls.append(Call("PUT", path, general))
     if workflow and _drifts(result, "actions", slug, repo, {"permissions": workflow}):
         result.calls.append(Call("PUT", f"{path}/workflow", workflow))
+
+
+def _live_enabled(path: str) -> bool:
+    live = gh_get(path)
+    if live is None:
+        raise LiveError(f"{path}: not found; declare actions.permissions.enabled")
+    return live["enabled"]
 
 
 def _repo_variables(result: Plan, slug: str, _repo: dict, declared: list) -> None:

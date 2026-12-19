@@ -118,6 +118,11 @@ class TestPlan(unittest.TestCase):
             ],
         )
 
+    def test_unreadable_enabled_flag_is_a_live_error(self) -> None:
+        declaration = {"actions": {"permissions": {"allowed_actions": "selected"}}}
+        with self.assertRaisesRegex(LiveError, "actions.permissions.enabled"):
+            self._plan(declaration, **{"repos/o/r/actions/permissions": None})
+
     def test_workflow_permissions_go_to_their_own_endpoint(self) -> None:
         declaration = {
             "actions": {"permissions": {"default_workflow_permissions": "read"}}
