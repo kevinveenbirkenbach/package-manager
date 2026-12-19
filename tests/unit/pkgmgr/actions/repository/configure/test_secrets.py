@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import io
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from pkgmgr.actions.repository.configure.declaration import DeclarationError
+from pkgmgr.actions.repository.configure.live import LiveError, gh_secret_set
+from pkgmgr.actions.repository.configure.secrets import (
+    Rotation,
+    SecretWrite,
+    check_rotation,
+    read_value,
+    secret_writes,
+)
+
+from .fake_gh import GITHUB_ORIGIN, FakeGh
+
+ENV = "repos/o/r/environments/updater"
+DECLARATION: dict[str, Any] = {
+    "secrets": [{"name": "TOKEN", "source": "prompt"}],
+    "environments": [
+        {
+            "name": "updater",
+            "secrets": [
+                {"name": "TOKEN", "source": "prompt"},
+                {"name": "KEY", "source": "file", "path": "/k.pem"},
+            ],
+        }
+    ],
+}
+ROUTES: dict[str, Any] = {
+    "repos/o/r/actions/secrets": {"secrets": [{"name": "TOKEN"}]},
+    ENV: {},
+    f"{ENV}/secrets": {"secrets": [{"name": "token"}, {"name": "KEY"}]},
+}
+
+
+def _rotation(*selectors: str) -> Rotation:
+    return Rotation(selectors, False)
+
+
+class TestSecretWrites(unittest.TestCase):
+    def _writes(
+        self, declaration: dict, rotation: Rotation, **changes: Any
+    ) -> list[tuple[str | None, str]]:
+        routes = {**ROUTES, **changes}
+        with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
+            writes = secret_writes(declaration, "o/r", rotation)
+        return [(write.environment, write.item["name"]) for write in writes]
+
+    def test_secrets_present_by_name_are_not_sent_again(self) -> None:
+        self.assertEqual(self._writes(DECLARATION, _rotation()), [])
+
+    def test_missing_secrets_are_sent(self) -> None:
+        writes = self._writes(
+            DECLARATION,
+            _rotation(),
+            **{f"{ENV}/secrets": {"secrets": [{"name": "KEY"}]}},
+        )
+        self.assertEqual(writes, [("updater", "TOKEN")])
+
+    def test_environment_not_created_yet_sends_all_its_secrets(self) -> None:
+        writes = self._writes(DECLARATION, _rotation(), **{ENV: None})
+        self.assertEqual(writes, [("updater", "TOKEN"), ("updater", "KEY")])
+
+    def test_rotate_selects_by_name_and_scope(self) -> None:
+        cases = (
+            (_rotation("TOKEN"), [(None, "TOKEN"), ("updater", "TOKEN")]),
+            (_rotation("updater:TOKEN"), [("updater", "TOKEN")]),
+            (_rotation(":TOKEN"), [(None, "TOKEN")]),
+            (
+                Rotation((), True),
+                [(None, "TOKEN"), ("updater", "TOKEN"), ("updater", "KEY")],
+            ),
+        )
+        for rotation, expected in cases:
+            with self.subTest(rotation):
+                self.assertEqual(self._writes(DECLARATION, rotation), expected)
+
+    def test_unknown_rotate_selector_is_a_declaration_error(self) -> None:
+        for selector in ("OTHER", "other:TOKEN", ":KEY"):
+            with self.subTest(selector), self.assertRaises(DeclarationError):
+                check_rotation(DECLARATION, _rotation(selector))
+
+    def test_two_stdin_secrets_in_one_run_raise(self) -> None:
+        declaration = {
+            "secrets": [
+                {"name": "A", "source": "stdin"},
+                {"name": "B", "source": "stdin"},
+            ]
+        }
+        with self.assertRaisesRegex(LiveError, "only one secret per run"):
+            self._writes(declaration, _rotation())
+
+
+class TestReadValue(unittest.TestCase):
+    def _write(self, **item: Any) -> SecretWrite:
+        return SecretWrite(None, {"name": "S", **item})
+
+    def test_prompt_reads_hidden(self) -> None:
+        with patch("getpass.getpass", return_value="v1") as prompt:
+            self.assertEqual(read_value(self._write(source="prompt")), "v1")
+        prompt.assert_called_once()
+
+    def test_stdin_keeps_inner_newlines(self) -> None:
+        with patch("sys.stdin", io.StringIO("line1\nline2\n")):
+            self.assertEqual(read_value(self._write(source="stdin")), "line1\nline2")
+
+    def test_file_reads_the_declared_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / "k.pem"
+            key.write_text("pem\n", encoding="utf-8")
+            write = self._write(source="file", path=str(key))
+            self.assertEqual(read_value(write), "pem")
+
+    def test_pass_reads_the_entry(self) -> None:
+        done = subprocess.CompletedProcess([], 0, "secret\n", "")
+        with patch("subprocess.run", return_value=done) as run:
+            self.assertEqual(
+                read_value(self._write(source="pass", entry="e")), "secret"
+            )
+        self.assertEqual(run.call_args.args[0], ["pass", "show", "e"])
+
+    def test_failing_pass_raises_without_its_output(self) -> None:
+        failed = subprocess.CompletedProcess([], 1, "", "not in the store")
+        with (
+            patch("subprocess.run", return_value=failed),
+            self.assertRaisesRegex(LiveError, "exit 1"),
+        ):
+            read_value(self._write(source="pass", entry="e"))
+
+
+class TestGhSecretSet(unittest.TestCase):
+    def test_value_reaches_gh_through_stdin_only(self) -> None:
+        fake = FakeGh({}, GITHUB_ORIGIN, writable=True)
+        with patch("subprocess.run", fake):
+            gh_secret_set("o/r", "updater", "TOKEN", "unique-secret-value")
+        self.assertEqual(fake.secrets, [("TOKEN", "updater", "unique-secret-value")])
+        self.assertFalse(any("unique-secret-value" in arg for arg in fake.calls[0]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -137,6 +137,30 @@ class TestRepoConfigureCli(unittest.TestCase):
                 self.assertEqual(fake.writes, writes)
                 self.assertIn(f"{len(writes)} writes applied", out)
 
+    def test_apply_sends_a_stdin_secret_through_stdin_only(self) -> None:
+        self._declare("secrets:\n  - name: TOKEN\n    source: stdin\n")
+        fake = FakeGh(
+            {"repos/o/r": {"id": 1}, "repos/o/r/actions/secrets": {"secrets": []}},
+            GITHUB_ORIGIN,
+            writable=True,
+        )
+        with (
+            patch("subprocess.run", fake),
+            patch("sys.stdin", io.StringIO("unique-secret-value\n")),
+        ):
+            code, out, err = self._run("repo", "configure", str(self.repo), "--apply")
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.secrets, [("TOKEN", None, "unique-secret-value")])
+        leaks = [arg for call in fake.calls for arg in call] + [out, err]
+        self.assertFalse(any("unique-secret-value" in text for text in leaks))
+
+    def test_rotate_is_refused_before_any_call(self) -> None:
+        self._declare("secrets:\n  - name: TOKEN\n    source: prompt\n")
+        for argv in (("--check", "--rotate", "TOKEN"), ("--apply", "--rotate", "X")):
+            with self.subTest(argv):
+                code, _, _ = self._run("repo", "configure", str(self.repo), *argv)
+                self.assertEqual(code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

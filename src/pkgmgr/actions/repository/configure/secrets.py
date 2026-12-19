@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import getpass
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from .declaration import DeclarationError
+from .live import LiveError, gh_get, gh_list
+
+
+@dataclass(frozen=True)
+class SecretWrite:
+    """
+    Attributes:
+        environment: Environment the secret belongs to, or None for the
+            repository scope.
+        item: The declared secret entry: name, source and its keys.
+    """
+
+    environment: str | None
+    item: dict
+
+    def __str__(self) -> str:
+        scope = (
+            "repository"
+            if self.environment is None
+            else f"environment {self.environment}"
+        )
+        return f"secret {self.item['name']} ({scope})"
+
+
+@dataclass(frozen=True)
+class Rotation:
+    """
+    Attributes:
+        selectors: --rotate values: NAME, ENV:NAME, or :NAME for the
+            repository scope.
+        everything: --rotate-all was given.
+    """
+
+    selectors: tuple[str, ...]
+    everything: bool
+
+    def picks(self, environment: str | None, name: str) -> bool:
+        scoped = f"{environment or ''}:{name}".upper()
+        return self.everything or any(
+            selector.upper() in (name.upper(), scoped) for selector in self.selectors
+        )
+
+
+def check_rotation(declaration: dict[str, Any], rotation: Rotation) -> None:
+    """
+    Args:
+        declaration: The merged declaration that load() returned.
+        rotation: The --rotate selectors to validate.
+
+    Raises:
+        DeclarationError: A selector names a secret or scope the
+            declaration does not declare.
+    """
+    declared = _declared(declaration)
+    for selector in rotation.selectors:
+        only = Rotation((selector,), False)
+        if not any(only.picks(environment, name) for environment, name in declared):
+            raise DeclarationError(f"--rotate {selector}: no such declared secret")
+
+
+def _declared(declaration: dict[str, Any]) -> list[tuple[str | None, str]]:
+    found = [(None, item["name"]) for item in _list(declaration, "secrets")]
+    for environment in _list(declaration, "environments"):
+        found += [
+            (environment["name"], item["name"])
+            for item in _list(environment, "secrets")
+        ]
+    return found
+
+
+def _list(mapping: dict[str, Any], key: str) -> list[dict]:
+    if key not in mapping:
+        return []
+    return mapping[key]
+
+
+def secret_writes(
+    declaration: dict[str, Any], slug: str, rotation: Rotation
+) -> list[SecretWrite]:
+    """
+    Args:
+        declaration: The merged declaration that load() returned.
+        slug: owner/name of the GitHub repository.
+        rotation: Which existing secrets to send again.
+
+    Returns:
+        One write per declared secret that is missing by name or picked
+        by rotation; only GET requests are made.
+
+    Raises:
+        LiveError: More than one write would read its value from stdin.
+    """
+    writes = _scope(
+        None, f"repos/{slug}/actions", _list(declaration, "secrets"), rotation
+    )
+    for environment in _list(declaration, "environments"):
+        name = environment["name"]
+        path = f"repos/{slug}/environments/{quote(name, safe='')}"
+        writes += _scope(name, path, _list(environment, "secrets"), rotation)
+    readers = [write for write in writes if write.item["source"] == "stdin"]
+    if len(readers) > 1:
+        names = ", ".join(str(write) for write in readers)
+        raise LiveError(f"only one secret per run may read stdin: {names}")
+    return writes
+
+
+def _scope(
+    environment: str | None, path: str, declared: list[dict], rotation: Rotation
+) -> list[SecretWrite]:
+    if not declared:
+        return []
+    live = (
+        {entry["name"].upper() for entry in gh_list(f"{path}/secrets", "secrets")}
+        if environment is None or gh_get(path) is not None
+        else set()
+    )
+    return [
+        SecretWrite(environment, item)
+        for item in declared
+        if item["name"].upper() not in live or rotation.picks(environment, item["name"])
+    ]
+
+
+def read_value(write: SecretWrite) -> str:
+    """
+    Args:
+        write: The secret whose value to read from its declared source.
+
+    Returns:
+        The value; a trailing newline of stdin, a file or pass is dropped.
+
+    Raises:
+        LiveError: The source cannot be read.
+    """
+    item = write.item
+    source = item["source"]
+    if source == "prompt":
+        return getpass.getpass(f"{write}: ")
+    if source == "stdin":
+        return sys.stdin.read().rstrip("\n")
+    if source == "file":
+        return _file(write)
+    return _pass(item["entry"])
+
+
+def _file(write: SecretWrite) -> str:
+    path = write.item["path"] if "path" in write.item else input(f"{write} file: ")
+    try:
+        return Path(path).expanduser().read_text(encoding="utf-8").rstrip("\n")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise LiveError(f"{write}: cannot read {path}: {type(exc).__name__}") from exc
+
+
+def _pass(entry: str) -> str:
+    try:
+        proc = subprocess.run(
+            ["pass", "show", entry],
+            capture_output=True,
+            text=True,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        raise LiveError(f"pass cannot start: {exc.strerror}") from exc
+    if proc.returncode != 0:
+        raise LiveError(f"pass show {entry} failed with exit {proc.returncode}")
+    return proc.stdout.rstrip("\n")

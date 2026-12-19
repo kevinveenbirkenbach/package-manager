@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure.live import LiveError, gh_write
 from pkgmgr.actions.repository.configure.plan import Plan, plan
+from pkgmgr.actions.repository.configure.secrets import Rotation
 
 from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh
 from .test_check import DECLARATION, ROUTES, SLUG
@@ -20,7 +21,7 @@ class TestPlan(unittest.TestCase):
         routes = copy.deepcopy(ROUTES)
         routes.update(changes)
         with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
-            return plan(declaration, SLUG)
+            return plan(declaration, SLUG, Rotation((), False))
 
     def _writes(self, declaration: dict[str, Any], **changes: Any) -> list[tuple]:
         return [
@@ -29,7 +30,8 @@ class TestPlan(unittest.TestCase):
         ]
 
     def test_matching_repository_plans_no_write(self) -> None:
-        self.assertEqual(self._plan(DECLARATION).calls, [])
+        result = self._plan(DECLARATION)
+        self.assertEqual((result.calls, result.secrets), ([], []))
 
     def test_repository_patch_carries_only_the_drifted_keys(self) -> None:
         declaration = {"repository": {"allow_auto_merge": True, "has_wiki": False}}

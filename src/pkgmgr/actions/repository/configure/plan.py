@@ -11,6 +11,7 @@ from .check import (
     section_report,
 )
 from .live import LiveError, Unreadable, gh_get, gh_list
+from .secrets import Rotation, SecretWrite, secret_writes
 
 NOT_APPLIED = "not applied by this pkgmgr version"
 PROTECTION_KEYS = (
@@ -47,10 +48,12 @@ class Plan:
     """
     Attributes:
         calls: The writes that make the live repository match, in order.
+        secrets: The secrets to send after the calls, in order.
         skipped: One line per declared part no write is planned for, and why.
     """
 
     calls: list[Call] = field(default_factory=list)
+    secrets: list[SecretWrite] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
 
     def skip(self, line: str) -> None:
@@ -58,19 +61,21 @@ class Plan:
             self.skipped.append(line)
 
 
-def plan(declaration: dict[str, Any], slug: str) -> Plan:
+def plan(declaration: dict[str, Any], slug: str, rotation: Rotation) -> Plan:
     """
     Args:
         declaration: The merged declaration that load() returned.
         slug: owner/name of the GitHub repository to write to.
+        rotation: Which secrets that exist by name to send again.
 
     Returns:
         The writes for every part --check reports as drift, none for a part
-        that matches; only GET requests are made.
+        that matches, and every missing or rotated secret; only GET
+        requests are made.
 
     Raises:
-        LiveError: The repository cannot be read, or a declared reviewer
-            does not exist.
+        LiveError: The repository cannot be read, a declared reviewer
+            does not exist, or more than one secret would read stdin.
     """
     repo = repository(slug)
     result = Plan()
@@ -81,6 +86,10 @@ def plan(declaration: dict[str, Any], slug: str) -> Plan:
             planner(result, slug, repo, declaration[section])
         except Unreadable:
             result.skip(f"{section}: the token may not read it")
+    try:
+        result.secrets = secret_writes(declaration, slug, rotation)
+    except Unreadable:
+        result.skip("secrets: the token may not read them")
     return result
 
 
@@ -152,8 +161,6 @@ def _environments(result: Plan, slug: str, repo: dict, declared: list) -> None:
             where = f"environments[{name}].variables"
             live = _live_variables(f"{path}/variables") if exists else {}
             _variables(result, where, f"{path}/variables", item["variables"], live)
-        if "secrets" in item:
-            result.skip(f"environments[{name}].secrets: {NOT_APPLIED}")
 
 
 def _environment_body(slug: str, rules: dict, live: dict) -> dict:
@@ -287,7 +294,6 @@ _PLANNERS = {
     "environments": _environments,
     "labels": _labels,
     "actions": _actions,
-    "secrets": _later("secrets"),
     "variables": _repo_variables,
     "apps": _later("apps"),
 }

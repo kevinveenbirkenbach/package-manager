@@ -125,6 +125,25 @@ def gh_write(method: str, path: str, body: Any) -> None:
         raise LiveError(f"gh api --method {method} {path} failed with {reason}")
 
 
+def gh_secret_set(slug: str, environment: str | None, name: str, value: str) -> None:
+    """
+    Args:
+        slug: owner/name of the GitHub repository.
+        environment: Environment of the secret, or None for the repository.
+        name: Secret name.
+        value: Secret value; it reaches gh through stdin only.
+
+    Raises:
+        LiveError: gh cannot start or refuses the secret.
+    """
+    args = ["gh", "secret", "set", name, "--repo", f"{GITHUB_HOST}/{slug}"]
+    if environment is not None:
+        args += ["--env", environment]
+    proc = _start(args, None, None, value)
+    if proc.returncode != 0:
+        raise LiveError(f"gh secret set {name} failed with exit {proc.returncode}")
+
+
 def _start(
     args: list[str],
     cwd: Path | None,

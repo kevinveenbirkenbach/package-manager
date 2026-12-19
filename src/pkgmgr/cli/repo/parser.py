@@ -17,6 +17,11 @@ def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
         "directory",
         help="Local clone holding .github/repository.yml.",
     )
+    _add_modes(configure)
+    _add_rotation(configure)
+
+
+def _add_modes(configure: argparse.ArgumentParser) -> None:
     mode = configure.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         "--check",
@@ -38,7 +43,26 @@ def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
         "--apply",
         action="store_true",
         help=(
-            "Write every drifted setting to GitHub; secrets, actions policies "
-            "and apps are listed as skipped for now."
+            "Write every drifted setting and every missing secret to GitHub; "
+            "actions policies and apps are listed as skipped for now."
         ),
+    )
+
+
+def _add_rotation(configure: argparse.ArgumentParser) -> None:
+    configure.add_argument(
+        "--rotate",
+        action="append",
+        default=[],
+        metavar="SECRET",
+        help=(
+            "Send this declared secret again, read anew from its source: NAME "
+            "in every scope, ENV:NAME in environment ENV, :NAME in the "
+            "repository scope. Repeatable."
+        ),
+    )
+    configure.add_argument(
+        "--rotate-all",
+        action="store_true",
+        help="Send every declared secret again, read anew from its source.",
     )
