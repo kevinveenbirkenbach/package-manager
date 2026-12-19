@@ -33,6 +33,40 @@ class TestPlan(unittest.TestCase):
         result = self._plan(DECLARATION)
         self.assertEqual((result.calls, result.secrets), ([], []))
 
+    def test_declared_policies_become_a_guided_step(self) -> None:
+        result = self._plan(DECLARATION)
+        self.assertEqual([str(step) for step in result.guided], ["actions.policies"])
+        step = result.guided[0]
+        self.assertTrue(step.url.endswith("/o/r/settings/actions"))
+        self.assertNotIn("https://", str(step))
+        self.assertFalse(any("policies" in line for line in result.skipped))
+
+    def test_no_policies_declared_plans_no_guided_step(self) -> None:
+        declaration = {"actions": {"permissions": {"enabled": True}}}
+        self.assertEqual(self._plan(declaration).guided, [])
+
+    def test_app_without_access_becomes_a_guided_step(self) -> None:
+        declaration = {"apps": [{"name": "merge"}]}
+        other = {"user/installations/5/repositories": {"repositories": [{"id": 9}]}}
+        cases = (
+            ({"installations": []}, {}),
+            ({"installations": [{"app_slug": "merge", "id": 5}]}, other),
+        )
+        for installations, extra in cases:
+            with self.subTest(installations):
+                routes = {"user/installations": installations, **extra}
+                result = self._plan(declaration, **routes)
+                self.assertEqual([str(step) for step in result.guided], ["apps[merge]"])
+                self.assertEqual(result.calls, [])
+
+    def test_app_with_access_plans_no_guided_step(self) -> None:
+        declaration = {"apps": [{"name": "merge"}]}
+        routes = {
+            "user/installations": {"installations": [{"app_slug": "merge", "id": 5}]},
+            "user/installations/5/repositories": {"repositories": [{"id": 42}]},
+        }
+        self.assertEqual(self._plan(declaration, **routes).guided, [])
+
     def test_repository_patch_carries_only_the_drifted_keys(self) -> None:
         declaration = {"repository": {"allow_auto_merge": True, "has_wiki": False}}
         live = {"id": 42, "allow_auto_merge": False, "has_wiki": False}

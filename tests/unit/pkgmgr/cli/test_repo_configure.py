@@ -154,6 +154,78 @@ class TestRepoConfigureCli(unittest.TestCase):
         leaks = [arg for call in fake.calls for arg in call] + [out, err]
         self.assertFalse(any("unique-secret-value" in text for text in leaks))
 
+    def _guided_run(self, mode: str, installations: list) -> tuple[int, str, FakeGh]:
+        self._declare("apps:\n  - name: merge\n")
+        routes = {
+            "repos/o/r": {"id": 42},
+            "user/installations": {"installations": installations},
+            "user/installations/5/repositories": {"repositories": [{"id": 42}]},
+        }
+        fake = FakeGh(routes, GITHUB_ORIGIN, writable=True)
+        with patch("subprocess.run", fake):
+            code, out, _ = self._run("repo", "configure", str(self.repo), mode)
+        return code, out, fake
+
+    def test_apply_prints_the_url_and_exits_one_while_a_step_is_pending(self) -> None:
+        code, out, fake = self._guided_run("--apply", [])
+        self.assertEqual(code, 1)
+        self.assertIn("https://", out)
+        self.assertIn("apps[merge]", out)
+        self.assertEqual(fake.writes, [])
+
+    def test_apply_exits_zero_when_no_step_is_pending(self) -> None:
+        installed = [{"app_slug": "merge", "id": 5}]
+        code, out, _ = self._guided_run("--apply", installed)
+        self.assertEqual(code, 0)
+        self.assertNotIn("https://", out)
+
+    def test_apply_keeps_the_api_writes_when_a_step_is_pending(self) -> None:
+        self._declare("repository:\n  has_wiki: false\napps:\n  - name: merge\n")
+        routes = {
+            "repos/o/r": {"id": 42, "has_wiki": True},
+            "user/installations": {"installations": []},
+        }
+        fake = FakeGh(routes, GITHUB_ORIGIN, writable=True)
+        with patch("subprocess.run", fake):
+            code, _, _ = self._run("repo", "configure", str(self.repo), "--apply")
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.writes, [("PATCH", "repos/o/r", {"has_wiki": False})])
+
+    def _exit_for(self, declaration: str, installations: list) -> tuple[int, str]:
+        self._declare(declaration)
+        routes = {
+            "repos/o/r": {"id": 42},
+            "user/installations": {"installations": installations},
+        }
+        with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN, writable=True)):
+            code, out, _ = self._run("repo", "configure", str(self.repo), "--apply")
+        return code, out
+
+    def test_policies_only_exits_zero_and_prints_the_url_to_check_by_hand(
+        self,
+    ) -> None:
+        code, out = self._exit_for("actions:\n  policies:\n    x: 1\n", [])
+        self.assertEqual(code, 0)
+        self.assertIn("https://github.com/o/r/settings/actions", out)
+        self.assertIn("check by hand", out)
+
+    def test_pending_app_exits_one_and_policies_do_not_change_it(self) -> None:
+        apps = "apps:\n  - name: merge\n"
+        policies = "actions:\n  policies:\n    x: 1\n"
+        for declaration in (apps, apps + policies):
+            with self.subTest(declaration):
+                code, out = self._exit_for(declaration, [])
+                self.assertEqual(code, 1)
+                self.assertIn("apps[merge]", out)
+
+    def test_dry_run_and_check_list_steps_by_name_without_a_url(self) -> None:
+        for mode in ("--dry-run", "--check"):
+            with self.subTest(mode):
+                code, out, _ = self._guided_run(mode, [])
+                self.assertEqual(code, 0)
+                self.assertIn("apps[merge]", out)
+                self.assertNotIn("https://", out)
+
     def test_rotate_is_refused_before_any_call(self) -> None:
         self._declare("secrets:\n  - name: TOKEN\n    source: prompt\n")
         for argv in (("--check", "--rotate", "TOKEN"), ("--apply", "--rotate", "X")):

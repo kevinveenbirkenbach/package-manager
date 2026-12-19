@@ -10,10 +10,10 @@ from .check import (
     repository,
     section_report,
 )
+from .guided import Step
 from .live import LiveError, Unreadable, gh_get, gh_list
 from .secrets import Rotation, SecretWrite, secret_writes
 
-NOT_APPLIED = "not applied by this pkgmgr version"
 PROTECTION_KEYS = (
     "required_status_checks",
     "enforce_admins",
@@ -50,11 +50,13 @@ class Plan:
         calls: The writes that make the live repository match, in order.
         secrets: The secrets to send after the calls, in order.
         skipped: One line per declared part no write is planned for, and why.
+        guided: The settings no API can write that are not in place yet.
     """
 
     calls: list[Call] = field(default_factory=list)
     secrets: list[SecretWrite] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    guided: list[Step] = field(default_factory=list)
 
     def skip(self, line: str) -> None:
         if line not in self.skipped:
@@ -97,6 +99,7 @@ def _drifts(result: Plan, section: str, slug: str, repo: dict, declared: Any) ->
     report = section_report(section, slug, repo, declared)
     for line in report.unverified:
         result.skip(line)
+    result.guided += report.guided
     return bool(report.drift)
 
 
@@ -230,7 +233,7 @@ def _actions(result: Plan, slug: str, repo: dict, declared: dict) -> None:
         if key == "permissions":
             _permissions(result, slug, repo, value)
         else:
-            result.skip(f"actions.{key}: {NOT_APPLIED}")
+            _drifts(result, "actions", slug, repo, {key: value})
 
 
 def _permissions(result: Plan, slug: str, repo: dict, declared: dict) -> None:
@@ -280,11 +283,8 @@ def _variables(
             result.calls.append(Call("PATCH", target, body))
 
 
-def _later(section: str) -> Any:
-    def planner(result: Plan, _slug: str, _repo: dict, _declared: Any) -> None:
-        result.skip(f"{section}: {NOT_APPLIED}")
-
-    return planner
+def _apps(result: Plan, slug: str, repo: dict, declared: list) -> None:
+    _drifts(result, "apps", slug, repo, declared)
 
 
 _PLANNERS = {
@@ -295,5 +295,5 @@ _PLANNERS = {
     "labels": _labels,
     "actions": _actions,
     "variables": _repo_variables,
-    "apps": _later("apps"),
+    "apps": _apps,
 }

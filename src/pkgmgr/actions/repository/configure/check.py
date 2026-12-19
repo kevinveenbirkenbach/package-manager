@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
+from .guided import Step, app_step, policies_step
 from .live import LiveError, Unreadable, gh_get, gh_list
 
 NAMES_ONLY_NOTE = "secret values: not compared"
@@ -17,12 +18,15 @@ class Report:
     Attributes:
         drift: One line per declared value the live repository does not match.
         unverified: One line per declared part no API call could read.
+        guided: One step per declared setting no API can write and that is
+            not in place.
         names_only: The declaration names at least one secret, which is
             compared by name only.
     """
 
     drift: list[str] = field(default_factory=list)
     unverified: list[str] = field(default_factory=list)
+    guided: list[Step] = field(default_factory=list)
     names_only: bool = False
 
 
@@ -46,6 +50,7 @@ def check(declaration: dict[str, Any], slug: str) -> Report:
             part = section_report(section, slug, repo, declaration[section])
             report.drift += part.drift
             report.unverified += part.unverified
+            report.guided += part.guided
             report.names_only |= part.names_only
     return report
 
@@ -240,11 +245,10 @@ def _labels(report: Report, slug: str, _repo: dict, declared: list) -> None:
 
 def _actions(report: Report, slug: str, _repo: dict, declared: dict) -> None:
     for key, value in declared.items():
-        where = f"actions.{key}"
         if key == "permissions":
-            _guarded(report, where, _action_permissions, slug, value)
+            _guarded(report, "actions.permissions", _action_permissions, slug, value)
         else:
-            report.unverified.append(f"{where}: no API can read it")
+            report.guided.append(policies_step(slug, key, value))
 
 
 def _action_permissions(report: Report, where: str, slug: str, declared: dict) -> None:
@@ -304,9 +308,7 @@ def _apps(report: Report, slug: str, repo: dict, declared: list) -> None:
             entry["id"] for entry in installations if entry["app_slug"] == item["name"]
         ]
         if not any(_reaches(installation, repo["id"]) for installation in candidates):
-            report.unverified.append(
-                f"apps[{item['name']}]: no installation this token sees reaches {slug}"
-            )
+            report.guided.append(app_step(slug, item["name"]))
 
 
 def _reaches(installation: int, repo_id: int) -> bool:

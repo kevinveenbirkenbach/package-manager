@@ -91,10 +91,11 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(report.drift, [])
         self.assertTrue(report.names_only)
 
-    def test_policies_without_api_are_unverified_not_drift(self) -> None:
+    def test_policies_without_api_are_a_guided_step_not_drift(self) -> None:
         report, _ = self._check()
-        self.assertEqual(len(report.unverified), 1)
-        self.assertIn("actions.policies", report.unverified[0])
+        self.assertEqual([str(step) for step in report.guided], ["actions.policies"])
+        self.assertEqual(report.unverified, [])
+        self.assertEqual(report.drift, [])
 
     def test_each_mismatch_is_one_drift_line_naming_its_key_path(self) -> None:
         cases = {
@@ -227,13 +228,13 @@ class TestCheck(unittest.TestCase):
         self.assertEqual(report.drift, [])
         self.assertEqual(report.unverified, [])
 
-    def test_app_absent_from_the_users_view_is_unverified_not_drift(self) -> None:
+    def test_app_without_access_is_a_guided_step_not_drift(self) -> None:
         report = self._check_only(
             {"apps": [{"name": "merge"}]},
             **{"user/installations": {"installations": []}},
         )
         self.assertEqual(report.drift, [])
-        self.assertTrue(report.unverified[0].startswith("apps[merge]"))
+        self.assertEqual([str(step) for step in report.guided], ["apps[merge]"])
 
     def test_forbidden_permissions_still_read_the_workflow_endpoint(self) -> None:
         declaration = {

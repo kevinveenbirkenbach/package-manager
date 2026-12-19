@@ -17,7 +17,7 @@ reproducible and checked for drift.
 2. **Modes**: *--check* reads the live state, prints the drift and exits 1
    on drift, without writes; agents may run it. *--dry-run* prints every
    API call *--apply* would make. *--apply* runs as an operator row with
-   the operator's token: API steps first, then guided browser steps.
+   the operator's token: API steps first, then the printed guided steps.
 3. **Declaration**: one file per repository, *.github/repository.yml*. Its
    schema is a subset of Probot's settings.yml (*repository*,
    *branches[].protection*, *environments*, *labels*) plus the keys
@@ -43,11 +43,20 @@ reproducible and checked for drift.
    digest of each value in a repository variable (leaks guessable
    information about weak secrets and adds a second artefact to keep in
    sync).
-6. **Guided steps**: a setting no API can set is a numbered step of the
-   *--apply* run: the script itself opens the URL at that step, waits for
-   Enter, verifies the result through the API and repeats or aborts. A
-   settings URL never appears in chat or in a radio message. Cosmos's
-   guided script for its updater secrets is the pattern to generalize.
+6. **Guided steps**: a setting no API can set (an App without access to
+   the repository, the actions policies) is a numbered step when it is
+   not in place. *--apply* never prompts, never waits for Enter and never
+   opens a browser, because it runs in non-interactive operator rows: it
+   applies every API write and secret, then prints each pending step with
+   what to set, the declared value and its settings URL, and exits 1
+   while a verifiable step is pending. An App step is verifiable: the
+   operator sets it by hand and a later *--check* confirms it. The
+   actions policies are not: no API reads them back, so every *--apply*
+   prints them under "check by hand" with URL and value and still exits
+   0 when only such steps remain. *--check* and *--dry-run* name the
+   steps (hand-check ones marked) and never print a URL. A settings URL
+   never appears in chat or in a radio message. Rejected: an opener plus
+   an Enter prompt (blocks a row whose stdin is /dev/null).
 7. **Drift loop**: the PKGMGR loop runs *--check* on every configured
    repository and reports drift; it never applies.
 
@@ -116,15 +125,15 @@ flowchart TD
 ### Check and apply
 
 - [ ] Every section (repository, branch protection, environments with
-      reviewers and branch policies, labels, actions permissions and
-      policies, security features, secrets and variables by name, App
-      repository access) has a reader and a writer; *--dry-run* prints one
-      line per write call with method and path.
-- [ ] The actions policy of *automerge-ci* is written through
-      POST repos/{owner}/{repo}/actions/policies with the API version
-      header 2026-03-10 and read back by *--check*; its event allowlist
-      names every event the targeted workflow uses, and *--check* reports
-      a workflow event missing from it as drift.
+      reviewers and branch policies, labels, actions permissions, security
+      features, secrets and variables by name) has a reader and a writer;
+      *--dry-run* prints one line per write call with method and path.
+      The actions policies and App repository access have no writer and
+      are guided steps.
+- [ ] The actions policy of *automerge-ci* is a guided step whose detail
+      names every event the targeted workflow uses in its allowlist; it
+      is a "check by hand" step while declared, because no API reads it
+      back, and never makes *--apply* exit 1.
 - [ ] A second *--apply* on an unchanged repository makes no write call.
 - [ ] A secret value reaches gh only through stdin: the fake gh's recorded
       argv and the run's output contain no secret value.
@@ -144,14 +153,20 @@ flowchart TD
 
 ### Guided steps
 
-- [ ] A browser-only setting (first App install on an account, third-party
-      app enablement) runs as a numbered step: the URL opens through the
-      configured opener only at that step, the run waits for Enter, then
-      verifies through the API and offers repeat or abort.
-- [ ] Abort exits 1 and leaves the already applied API steps in place;
-      the summary lists what is done and what is not.
+- [ ] A browser-only setting (an App without access to the repository,
+      the actions policies) that is not in place is a numbered step of
+      *--apply*: it prints what to set, the exact declared value and the
+      settings URL of that step. No step is listed when the live state
+      already matches. *--apply* never prompts and never opens a
+      browser.
+- [ ] *--apply* exits 1 while a verifiable guided step (an App) is
+      pending and exits 0 otherwise, also when only the actions policies
+      remain; those print under "check by hand" on every run. The
+      already applied API writes stay in place and the summary lists
+      what is done, which steps are not and what to check by hand.
 - [ ] No settings URL is printed in *--check* or *--dry-run* output; only
-      the step names.
+      the step names. A later *--check* no longer lists an App step once
+      the App reaches the repository.
 
 ### Profiles
 
@@ -177,6 +192,7 @@ flowchart TD
   dry-run call list, stdin-only secret hand-over, idempotence; all against
   a fake gh that records argv, stdin and requests.
 - Integration: the CLI end to end against the fake gh: exit codes 0, 1
-  and 2, no write call in *--check*, the guided step's abort path.
+  and 2, no write call in *--check*, exit 1 for a pending App step and
+  exit 0 for policies only.
 - E2E: *--check* against a real test repository with a read-only token in
   CI; *--apply* stays an operator row and is not run in CI.
