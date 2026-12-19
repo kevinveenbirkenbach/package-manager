@@ -80,6 +80,10 @@ def plan(declaration: dict[str, Any], slug: str) -> Plan:
             continue
         seen = _seen_by(section, repo, declaration)
         _guarded(result, section, planner, (result, slug, seen, declaration[section]))
+    archive = Call("PATCH", f"repos/{slug}", {"archived": True})
+    if archive in result.calls:
+        result.calls.remove(archive)
+        result.calls.append(archive)
     return result
 
 
@@ -120,6 +124,10 @@ def _changed(result: Plan, section: str, slug: str, repo: dict, declared: dict) 
 def _repository(result: Plan, slug: str, repo: dict, declared: dict) -> None:
     changed = _changed(result, "repository", slug, repo, declared)
     topics = changed.pop("topics", None)
+    if changed.get("archived") is True:
+        result.calls.append(
+            Call("PATCH", f"repos/{slug}", {"archived": changed.pop("archived")})
+        )
     if changed:
         result.calls.append(Call("PATCH", f"repos/{slug}", changed))
     if topics is not None:

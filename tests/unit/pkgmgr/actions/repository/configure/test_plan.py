@@ -47,6 +47,26 @@ class TestPlan(unittest.TestCase):
             [("PUT", "repos/o/r/topics", {"names": ["linux", "cli", "nix"]})],
         )
 
+    def test_archiving_is_the_last_write(self) -> None:
+        declaration = {
+            "repository": {"archived": True, "has_wiki": False},
+            "labels": [{"name": "bug", "color": "d73a4a"}],
+        }
+        live = {"id": 42, "archived": False, "has_wiki": True}
+        writes = self._writes(
+            declaration, **{"repos/o/r": live, "repos/o/r/labels": []}
+        )
+        self.assertEqual(
+            [(method, path) for method, path, _ in writes],
+            [
+                ("PATCH", "repos/o/r"),
+                ("POST", "repos/o/r/labels"),
+                ("PATCH", "repos/o/r"),
+            ],
+        )
+        self.assertEqual(writes[0][2], {"has_wiki": False})
+        self.assertEqual(writes[-1][2], {"archived": True})
+
     def test_missing_items_are_created(self) -> None:
         routes = {path: None for path in ROUTES if path.startswith(ENV)}
         routes["repos/o/r/branches/main/protection"] = None
