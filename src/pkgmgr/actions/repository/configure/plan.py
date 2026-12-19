@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
@@ -77,15 +78,20 @@ def plan(declaration: dict[str, Any], slug: str) -> Plan:
     for section, planner in _PLANNERS.items():
         if section not in declaration:
             continue
-        planned = len(result.calls)
-        try:
-            planner(
-                result, slug, _seen_by(section, repo, declaration), declaration[section]
-            )
-        except Unreadable:
-            done = "partly planned; " if len(result.calls) > planned else ""
-            result.skip(f"{section}: {done}the token may not read the rest")
+        seen = _seen_by(section, repo, declaration)
+        _guarded(result, section, planner, (result, slug, seen, declaration[section]))
     return result
+
+
+def _guarded(result: Plan, where: str, step: Callable, args: tuple) -> None:
+    planned = len(result.calls)
+    try:
+        step(*args)
+    except Unreadable:
+        if len(result.calls) > planned:
+            result.skip(f"{where}: partly planned; the token may not read the rest")
+        else:
+            result.skip(f"{where}: the token may not read it")
 
 
 def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:
@@ -154,19 +160,22 @@ def _protection_call(slug: str, name: str, protection: dict | None) -> Call:
 
 def _environments(result: Plan, slug: str, repo: dict, declared: list) -> None:
     for item in declared:
-        name = item["name"]
-        path = f"repos/{slug}/environments/{quote(name, safe='')}"
-        rules = {k: v for k, v in item.items() if k not in ("secrets", "variables")}
-        live_environment = gh_get(path)
-        if live_environment is None or _drifts(
-            result, "environments", slug, repo, [rules]
-        ):
-            body = _environment_body(slug, rules, live_environment or {})
-            result.calls.append(Call("PUT", path, body))
-        if "variables" in item:
-            _environment_variables(result, item, path, live_environment is not None)
-        if "secrets" in item:
-            result.skip(f"environments[{name}].secrets: {NOT_APPLIED}")
+        where = f"environments[{item['name']}]"
+        _guarded(result, where, _environment, (result, slug, repo, item))
+
+
+def _environment(result: Plan, slug: str, repo: dict, item: dict) -> None:
+    name = item["name"]
+    path = f"repos/{slug}/environments/{quote(name, safe='')}"
+    rules = {k: v for k, v in item.items() if k not in ("secrets", "variables")}
+    live_environment = gh_get(path)
+    if live_environment is None or _drifts(result, "environments", slug, repo, [rules]):
+        body = _environment_body(slug, rules, live_environment or {})
+        result.calls.append(Call("PUT", path, body))
+    if "variables" in item:
+        _environment_variables(result, item, path, live_environment is not None)
+    if "secrets" in item:
+        result.skip(f"environments[{name}].secrets: {NOT_APPLIED}")
 
 
 def _environment_variables(result: Plan, item: dict, path: str, exists: bool) -> None:

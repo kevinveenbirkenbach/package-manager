@@ -181,12 +181,7 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
         timer = rules["wait_timer"]["wait_timer"] if "wait_timer" in rules else 0
         _compare(report, f"{where}.wait_timer", item["wait_timer"], timer)
     if "reviewers" in item:
-        live_reviewers = [
-            _fold_actor({"type": entry["type"], **entry["reviewer"]})
-            for entry in _required_reviewers(rules)
-        ]
-        declared = [_fold_actor(reviewer) for reviewer in item["reviewers"]]
-        _compare_list(report, f"{where}.reviewers", declared, live_reviewers)
+        _compare_reviewers(report, f"{where}.reviewers", item["reviewers"], rules)
     if "deployment_branch_policy" in item:
         _compare(
             report,
@@ -194,6 +189,21 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
             item["deployment_branch_policy"],
             live.get("deployment_branch_policy"),
         )
+
+
+def _compare_reviewers(report: Report, where: str, declared: list, rules: dict) -> None:
+    live = [
+        _fold_actor({"type": entry["type"], **entry["reviewer"]})
+        for entry in _required_reviewers(rules)
+    ]
+    present = {_identity(entry) for entry in live}
+    missing = [
+        reviewer
+        for reviewer in declared
+        if not _listed(_fold_actor(reviewer), present, live)
+    ]
+    if missing:
+        report.drift.append(f"{where}: {_show(missing)} missing")
 
 
 def environment_reviewers(environment: dict) -> list[dict]:

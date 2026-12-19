@@ -276,6 +276,11 @@ class TestCheck(unittest.TestCase):
                 report = self._check_only(declaration)
                 self.assertEqual([line.split(":")[0] for line in report.drift], drift)
 
+    def test_reviewer_drift_names_the_reviewer_as_declared(self) -> None:
+        declaration = {"environments": [{"name": "updater", "reviewers": ["Nobody"]}]}
+        report = self._check_only(declaration)
+        self.assertIn("Nobody", report.drift[0])
+
     def test_reviewer_missing_from_environment_is_drift(self) -> None:
         report, _ = self._check(**{"repos/o/r/environments/updater": {}})
         self.assertEqual(len(report.drift), 1)

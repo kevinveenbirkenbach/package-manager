@@ -46,7 +46,7 @@ def _dry_run(slug: str, declaration: dict) -> None:
 
 
 def _comment(text: str) -> str:
-    return "# " + text.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+    return "# " + text.encode("unicode_escape").decode("ascii")
 
 
 def _apply(slug: str, declaration: dict) -> None:
