@@ -171,15 +171,20 @@ def _reviewer(slug: str, entry: Any) -> dict:
 
 
 def _labels(result: Plan, slug: str, repo: dict, declared: list) -> None:
-    live = {label["name"] for label in gh_list(f"repos/{slug}/labels", None)}
+    live = {
+        label["name"].lower(): label["name"]
+        for label in gh_list(f"repos/{slug}/labels", None)
+    }
     for item in declared:
         body = dict(item)
         if "color" in body:
             body["color"] = body["color"].lstrip("#").lower()
-        if item["name"] not in live:
+        name = live.get(item["name"].lower())
+        if name is None:
             result.calls.append(Call("POST", f"repos/{slug}/labels", body))
         elif _drifts(result, "labels", slug, repo, [item]):
-            path = f"repos/{slug}/labels/{quote(item['name'], safe='')}"
+            path = f"repos/{slug}/labels/{quote(name, safe='')}"
+            del body["name"]
             result.calls.append(Call("PATCH", path, body))
 
 

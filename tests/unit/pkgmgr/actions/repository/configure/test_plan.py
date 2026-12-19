@@ -106,6 +106,19 @@ class TestPlan(unittest.TestCase):
             ],
         )
 
+    def test_label_names_match_without_case(self) -> None:
+        declaration = {"labels": [{"name": "Bug", "color": "#D73A4A"}]}
+        cases = (
+            ("d73a4a", []),
+            ("000000", [("PATCH", "repos/o/r/labels/bug", {"color": "d73a4a"})]),
+        )
+        for color, writes in cases:
+            with self.subTest(color):
+                live = [{"name": "bug", "color": color, "description": ""}]
+                self.assertEqual(
+                    self._writes(declaration, **{"repos/o/r/labels": live}), writes
+                )
+
     def test_workflow_permissions_go_to_their_own_endpoint(self) -> None:
         declaration = {
             "actions": {"permissions": {"default_workflow_permissions": "read"}}

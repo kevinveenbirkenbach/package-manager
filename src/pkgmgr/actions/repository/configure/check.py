@@ -207,10 +207,12 @@ def _required_reviewers(rules: dict[str, dict]) -> list[dict]:
 
 
 def _labels(report: Report, slug: str, _repo: dict, declared: list) -> None:
-    live = {label["name"]: label for label in gh_list(f"repos/{slug}/labels", None)}
+    live = {
+        label["name"].lower(): label for label in gh_list(f"repos/{slug}/labels", None)
+    }
     for item in declared:
         where = f"labels[{item['name']}]"
-        label = live.get(item["name"])
+        label = live.get(item["name"].lower())
         if label is None:
             report.drift.append(f"{where}: missing")
             continue
