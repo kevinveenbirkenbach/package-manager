@@ -161,6 +161,36 @@ class TestPlan(unittest.TestCase):
             ],
         )
 
+    def test_environment_write_keeps_undeclared_live_rules(self) -> None:
+        live = {
+            "protection_rules": [{"type": "wait_timer", "wait_timer": 30}],
+            "deployment_branch_policy": {"protected_branches": True},
+        }
+        declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
+        writes = self._writes(declaration, **{ENV: live, "users/kim": {"id": 9}})
+        self.assertEqual(
+            writes,
+            [
+                (
+                    "PUT",
+                    ENV,
+                    {
+                        "reviewers": [{"type": "User", "id": 9}],
+                        "wait_timer": 30,
+                        "deployment_branch_policy": {"protected_branches": True},
+                    },
+                )
+            ],
+        )
+
+    def test_partial_protection_stops_before_any_write(self) -> None:
+        declaration = {
+            "repository": {"allow_auto_merge": False},
+            "branches": [{"name": "main", "protection": {"enforce_admins": False}}],
+        }
+        with self.assertRaisesRegex(LiveError, "required_status_checks"):
+            self._plan(declaration)
+
     def test_unknown_reviewer_raises(self) -> None:
         declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
         with self.assertRaises(LiveError):

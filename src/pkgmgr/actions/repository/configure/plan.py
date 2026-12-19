@@ -4,10 +4,21 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
-from .check import environment_reviewers, repository, section_report
+from .check import (
+    environment_reviewers,
+    environment_rules,
+    repository,
+    section_report,
+)
 from .live import LiveError, Unreadable, gh_get, gh_list
 
 NOT_APPLIED = "not applied by this pkgmgr version"
+PROTECTION_KEYS = (
+    "required_status_checks",
+    "enforce_admins",
+    "required_pull_request_reviews",
+    "restrictions",
+)
 WORKFLOW_KEYS = frozenset(
     {"default_workflow_permissions", "can_approve_pull_request_reviews"}
 )
@@ -115,8 +126,16 @@ def _branches(result: Plan, slug: str, repo: dict, declared: list) -> None:
         name = repo["default_branch"] if item.get("default") else item["name"]
         path = f"repos/{slug}/branches/{quote(name, safe='')}/protection"
         protection = item["protection"]
-        method = "DELETE" if protection is None else "PUT"
-        result.calls.append(Call(method, path, protection))
+        if protection is None:
+            result.calls.append(Call("DELETE", path, None))
+            continue
+        missing = [key for key in PROTECTION_KEYS if key not in protection]
+        if missing:
+            raise LiveError(
+                f"branches[{name}].protection: --apply needs {', '.join(missing)}"
+                "; null turns one off"
+            )
+        result.calls.append(Call("PUT", path, protection))
 
 
 def _environments(result: Plan, slug: str, repo: dict, declared: list) -> None:
@@ -138,17 +157,28 @@ def _environments(result: Plan, slug: str, repo: dict, declared: list) -> None:
 
 
 def _environment_body(slug: str, rules: dict, live: dict) -> dict:
-    body = {k: v for k, v in rules.items() if k not in ("name", "reviewers")}
+    body = _live_environment_body(live)
+    body.update({k: v for k, v in rules.items() if k not in ("name", "reviewers")})
     if "reviewers" in rules:
-        reviewers = [
+        for entry in rules["reviewers"]:
+            wanted = _reviewer(slug, entry)
+            if wanted not in body["reviewers"]:
+                body["reviewers"].append(wanted)
+    return body
+
+
+def _live_environment_body(live: dict) -> dict:
+    body: dict[str, Any] = {
+        "reviewers": [
             {"type": entry["type"], "id": entry["reviewer"]["id"]}
             for entry in environment_reviewers(live)
         ]
-        for entry in rules["reviewers"]:
-            wanted = _reviewer(slug, entry)
-            if wanted not in reviewers:
-                reviewers.append(wanted)
-        body["reviewers"] = reviewers
+    }
+    timer = environment_rules(live).get("wait_timer")
+    if timer is not None:
+        body["wait_timer"] = timer["wait_timer"]
+    if "deployment_branch_policy" in live:
+        body["deployment_branch_policy"] = live["deployment_branch_policy"]
     return body
 
 

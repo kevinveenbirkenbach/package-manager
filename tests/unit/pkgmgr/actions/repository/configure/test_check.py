@@ -21,6 +21,7 @@ DECLARATION: dict[str, Any] = {
                 "required_status_checks": {"strict": True, "contexts": []},
                 "enforce_admins": True,
                 "required_pull_request_reviews": None,
+                "restrictions": None,
             },
         }
     ],

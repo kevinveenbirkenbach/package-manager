@@ -163,7 +163,7 @@ def _guarded(report: Report, where: str, reader: Any, *args: Any) -> Any:
 
 
 def _environment_rules(report: Report, where: str, item: dict, live: dict) -> None:
-    rules = {rule["type"]: rule for rule in _protection_rules(live)}
+    rules = environment_rules(live)
     if "wait_timer" in item:
         timer = rules["wait_timer"]["wait_timer"] if "wait_timer" in rules else 0
         _compare(report, f"{where}.wait_timer", item["wait_timer"], timer)
@@ -190,8 +190,18 @@ def environment_reviewers(environment: dict) -> list[dict]:
     Returns:
         Its required reviewers, each with type and reviewer.
     """
-    rules = {rule["type"]: rule for rule in _protection_rules(environment)}
-    return _required_reviewers(rules)
+    return _required_reviewers(environment_rules(environment))
+
+
+def environment_rules(environment: dict) -> dict[str, dict]:
+    """
+    Args:
+        environment: An environment object GitHub returned.
+
+    Returns:
+        Its protection rules by type, such as "wait_timer".
+    """
+    return {rule["type"]: rule for rule in _protection_rules(environment)}
 
 
 def _protection_rules(environment: dict) -> list[dict]:
