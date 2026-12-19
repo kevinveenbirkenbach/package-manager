@@ -77,11 +77,23 @@ def plan(declaration: dict[str, Any], slug: str) -> Plan:
     for section, planner in _PLANNERS.items():
         if section not in declaration:
             continue
+        planned = len(result.calls)
         try:
-            planner(result, slug, repo, declaration[section])
+            planner(
+                result, slug, _seen_by(section, repo, declaration), declaration[section]
+            )
         except Unreadable:
-            result.skip(f"{section}: the token may not read it")
+            done = "partly planned; " if len(result.calls) > planned else ""
+            result.skip(f"{section}: {done}the token may not read the rest")
     return result
+
+
+def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:
+    if section != "branches" or "repository" not in declaration:
+        return repo
+    if "default_branch" not in declaration["repository"]:
+        return repo
+    return {**repo, "default_branch": declaration["repository"]["default_branch"]}
 
 
 def _drifts(result: Plan, section: str, slug: str, repo: dict, declared: Any) -> bool:
@@ -124,18 +136,20 @@ def _branches(result: Plan, slug: str, repo: dict, declared: list) -> None:
         ):
             continue
         name = repo["default_branch"] if item.get("default") else item["name"]
-        path = f"repos/{slug}/branches/{quote(name, safe='')}/protection"
-        protection = item["protection"]
-        if protection is None:
-            result.calls.append(Call("DELETE", path, None))
-            continue
-        missing = [key for key in PROTECTION_KEYS if key not in protection]
-        if missing:
-            raise LiveError(
-                f"branches[{name}].protection: --apply needs {', '.join(missing)}"
-                "; null turns one off"
-            )
-        result.calls.append(Call("PUT", path, protection))
+        result.calls.append(_protection_call(slug, name, item["protection"]))
+
+
+def _protection_call(slug: str, name: str, protection: dict | None) -> Call:
+    path = f"repos/{slug}/branches/{quote(name, safe='')}/protection"
+    if protection is None:
+        return Call("DELETE", path, None)
+    missing = [key for key in PROTECTION_KEYS if key not in protection]
+    if missing:
+        raise LiveError(
+            f"branches[{name}].protection: --apply needs {', '.join(missing)}"
+            "; null turns one off"
+        )
+    return Call("PUT", path, protection)
 
 
 def _environments(result: Plan, slug: str, repo: dict, declared: list) -> None:
@@ -144,16 +158,21 @@ def _environments(result: Plan, slug: str, repo: dict, declared: list) -> None:
         path = f"repos/{slug}/environments/{quote(name, safe='')}"
         rules = {k: v for k, v in item.items() if k not in ("secrets", "variables")}
         live_environment = gh_get(path)
-        exists = live_environment is not None
-        if not exists or _drifts(result, "environments", slug, repo, [rules]):
+        if live_environment is None or _drifts(
+            result, "environments", slug, repo, [rules]
+        ):
             body = _environment_body(slug, rules, live_environment or {})
             result.calls.append(Call("PUT", path, body))
         if "variables" in item:
-            where = f"environments[{name}].variables"
-            live = _live_variables(f"{path}/variables") if exists else {}
-            _variables(result, where, f"{path}/variables", item["variables"], live)
+            _environment_variables(result, item, path, live_environment is not None)
         if "secrets" in item:
             result.skip(f"environments[{name}].secrets: {NOT_APPLIED}")
+
+
+def _environment_variables(result: Plan, item: dict, path: str, exists: bool) -> None:
+    where = f"environments[{item['name']}].variables"
+    live = _live_variables(f"{path}/variables") if exists else {}
+    _variables(result, where, f"{path}/variables", item["variables"], live)
 
 
 def _environment_body(slug: str, rules: dict, live: dict) -> dict:
@@ -230,12 +249,16 @@ def _permissions(result: Plan, slug: str, repo: dict, declared: dict) -> None:
     path = f"repos/{slug}/actions/permissions"
     general = {k: v for k, v in declared.items() if k not in WORKFLOW_KEYS}
     workflow = {k: v for k, v in declared.items() if k in WORKFLOW_KEYS}
-    if general and _drifts(result, "actions", slug, repo, {"permissions": general}):
+    if _part_drifts(result, slug, repo, general):
         if "enabled" not in general:
             general = {"enabled": _live_enabled(path), **general}
         result.calls.append(Call("PUT", path, general))
-    if workflow and _drifts(result, "actions", slug, repo, {"permissions": workflow}):
+    if _part_drifts(result, slug, repo, workflow):
         result.calls.append(Call("PUT", f"{path}/workflow", workflow))
+
+
+def _part_drifts(result: Plan, slug: str, repo: dict, part: dict) -> bool:
+    return bool(part) and _drifts(result, "actions", slug, repo, {"permissions": part})
 
 
 def _live_enabled(path: str) -> bool:

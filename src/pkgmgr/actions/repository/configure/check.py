@@ -162,6 +162,19 @@ def _guarded(report: Report, where: str, reader: Any, *args: Any) -> Any:
         return None
 
 
+def _fold_actor(actor: Any) -> Any:
+    if isinstance(actor, str):
+        return actor.lower()
+    if not isinstance(actor, dict):
+        return actor
+    return {
+        key: value.lower()
+        if key in ("login", "slug") and isinstance(value, str)
+        else value
+        for key, value in actor.items()
+    }
+
+
 def _environment_rules(report: Report, where: str, item: dict, live: dict) -> None:
     rules = environment_rules(live)
     if "wait_timer" in item:
@@ -169,10 +182,11 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
         _compare(report, f"{where}.wait_timer", item["wait_timer"], timer)
     if "reviewers" in item:
         live_reviewers = [
-            {"type": entry["type"], **entry["reviewer"]}
+            _fold_actor({"type": entry["type"], **entry["reviewer"]})
             for entry in _required_reviewers(rules)
         ]
-        _compare_list(report, f"{where}.reviewers", item["reviewers"], live_reviewers)
+        declared = [_fold_actor(reviewer) for reviewer in item["reviewers"]]
+        _compare_list(report, f"{where}.reviewers", declared, live_reviewers)
     if "deployment_branch_policy" in item:
         _compare(
             report,

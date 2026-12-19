@@ -263,7 +263,11 @@ class TestCheck(unittest.TestCase):
                 )
 
     def test_scalar_reviewer_matches_by_login(self) -> None:
-        cases = (("k", []), ("nobody", ["environments[updater].reviewers"]))
+        cases = (
+            ("k", []),
+            ("K", []),
+            ("nobody", ["environments[updater].reviewers"]),
+        )
         for reviewer, drift in cases:
             with self.subTest(reviewer):
                 declaration = {

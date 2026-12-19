@@ -27,8 +27,8 @@ _MAPPING_KEYS: dict[str, dict[str, type]] = {
     "actions": {"permissions": dict},
 }
 
-_ITEM_KEYS: dict[str, dict[str, type]] = {
-    "branches": {"name": str, "default": bool, "protection": dict},
+_ITEM_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
+    "branches": {"name": str, "default": bool, "protection": (dict, type(None))},
     "environments": {
         "name": str,
         "reviewers": list,
@@ -208,7 +208,10 @@ def _validate_item(item: Any, kind: str, source: str, path: str) -> tuple[str, s
 
 
 def _validate_keys(
-    item: dict[str, Any], allowed: dict[str, type], source: str, path: str
+    item: dict[str, Any],
+    allowed: dict[str, type | tuple[type, ...]],
+    source: str,
+    path: str,
 ) -> None:
     for key, value in item.items():
         if key not in allowed:
@@ -231,9 +234,13 @@ def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
         raise DeclarationError(f"{source}: {path}.entry: required for source pass")
 
 
-def _expect(value: Any, kind: type, source: str, path: str) -> None:
+def _expect(value: Any, kind: type | tuple[type, ...], source: str, path: str) -> None:
     if kind is int and isinstance(value, bool) or not isinstance(value, kind):
-        raise DeclarationError(f"{source}: {path}: must be a {kind.__name__}")
+        kinds = kind if isinstance(kind, tuple) else (kind,)
+        names = " or ".join(
+            "null" if entry is type(None) else entry.__name__ for entry in kinds
+        )
+        raise DeclarationError(f"{source}: {path}: must be a {names}")
 
 
 def _identity(item: dict[str, Any]) -> tuple[str, str] | None:

@@ -191,6 +191,34 @@ class TestPlan(unittest.TestCase):
         with self.assertRaisesRegex(LiveError, "required_status_checks"):
             self._plan(declaration)
 
+    def test_section_cut_short_by_a_403_says_it_was_partly_planned(self) -> None:
+        declaration = {"environments": [{"name": "updater"}, {"name": "other"}]}
+        result = self._plan(
+            declaration,
+            **{ENV: None, "repos/o/r/environments/other": FORBIDDEN},
+        )
+        self.assertEqual(
+            [(call.method, call.path) for call in result.calls], [("PUT", ENV)]
+        )
+        self.assertEqual(
+            result.skipped,
+            ["environments: partly planned; the token may not read the rest"],
+        )
+
+    def test_protection_follows_a_declared_default_branch_change(self) -> None:
+        protection = DECLARATION["branches"][0]["protection"]
+        declaration = {
+            "repository": {"default_branch": "develop"},
+            "branches": [{"default": True, "protection": protection}],
+        }
+        self.assertEqual(
+            self._writes(declaration),
+            [
+                ("PATCH", "repos/o/r", {"default_branch": "develop"}),
+                ("PUT", "repos/o/r/branches/develop/protection", protection),
+            ],
+        )
+
     def test_unknown_reviewer_raises(self) -> None:
         declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
         with self.assertRaises(LiveError):

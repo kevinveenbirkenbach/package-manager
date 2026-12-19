@@ -117,6 +117,13 @@ class TestRepoConfigureCli(unittest.TestCase):
             ],
         )
 
+    def test_dry_run_stays_yaml_when_a_written_name_holds_a_newline(self) -> None:
+        self._declare('environments:\n  - name: "a\\nrepository: x"\n')
+        with patch("subprocess.run", FakeGh({"repos/o/r": {"id": 1}}, GITHUB_ORIGIN)):
+            code, out, _ = self._run("repo", "configure", str(self.repo), "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertEqual(yaml.safe_load(out), load(self.repo))
+
     def test_apply_writes_the_drift_and_a_second_run_writes_nothing(self) -> None:
         self._declare("repository:\n  allow_auto_merge: true\n")
         for live, writes in (

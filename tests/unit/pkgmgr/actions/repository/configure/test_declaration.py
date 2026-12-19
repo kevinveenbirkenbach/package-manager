@@ -64,6 +64,10 @@ _INVALID = {
         "branches:\n  - default: true\n  - default: true\n",
         "branches[1]",
     ),
+    "protection neither dict nor null": (
+        "branches:\n  - default: true\n    protection: yes\n",
+        "branches[0].protection: must be a dict or null",
+    ),
 }
 
 
@@ -185,6 +189,10 @@ class TestDeclaration(unittest.TestCase):
         ):
             load(self.repo)
         self.assertIn("Permission denied", str(caught.exception))
+
+    def test_null_protection_loads_as_an_unprotected_branch(self) -> None:
+        loaded = self._load("branches:\n  - default: true\n    protection: null\n")
+        self.assertIsNone(loaded["branches"][0]["protection"])
 
     def test_empty_file_is_an_empty_declaration(self) -> None:
         self.assertEqual(self._load(""), {})

@@ -39,10 +39,14 @@ def _dry_run(slug: str, declaration: dict) -> None:
     writes = plan(declaration, slug)
     print(yaml.safe_dump(declaration, sort_keys=False), end="")
     for call in writes.calls:
-        print(f"# write: {call}")
+        print(_comment(f"write: {call}"))
     for line in writes.skipped:
-        print(f"# skipped: {line}")
-    print(f"# [repo configure] {slug}: {len(writes.calls)} writes planned")
+        print(_comment(f"skipped: {line}"))
+    print(_comment(f"[repo configure] {slug}: {len(writes.calls)} writes planned"))
+
+
+def _comment(text: str) -> str:
+    return "# " + text.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
 
 
 def _apply(slug: str, declaration: dict) -> None:
