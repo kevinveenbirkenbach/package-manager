@@ -10,7 +10,8 @@ from typing import Any
 from pkgmgr.actions.mirror.url_utils import parse_repo_from_git_url
 
 GITHUB_HOST = "github.com"
-GH_GET = ("gh", "api", "--hostname", GITHUB_HOST, "--method", "GET")
+GH_API = ("gh", "api", "--hostname", GITHUB_HOST)
+GH_GET = (*GH_API, "--method", "GET")
 _STATUS = re.compile(r"HTTP (\d{3})")
 
 
@@ -38,7 +39,9 @@ def origin_slug(repo_dir: Path) -> str:
             at github.com; a URL git reads as a local path, such as
             github.com/o/r.git, does not.
     """
-    proc = _start(["git", "remote", "get-url", "origin"], repo_dir, _git_env(repo_dir))
+    proc = _start(
+        ["git", "remote", "get-url", "origin"], repo_dir, _git_env(repo_dir), None
+    )
     url = proc.stdout.strip()
     if proc.returncode != 0 or not url:
         raise LiveError(f"{repo_dir}: no origin remote")
@@ -49,7 +52,7 @@ def origin_slug(repo_dir: Path) -> str:
 
 
 def _git_env(repo_dir: Path) -> dict[str, str]:
-    listed = _start(["git", "rev-parse", "--local-env-vars"], repo_dir, None)
+    listed = _start(["git", "rev-parse", "--local-env-vars"], repo_dir, None, None)
     local = set(listed.stdout.split())
     return {
         key: value
@@ -102,9 +105,35 @@ def gh_list(path: str, key: str | None) -> list[Any]:
     return [item for page in pages for item in (page[key] if key else page)]
 
 
+def gh_write(method: str, path: str, body: Any) -> None:
+    """
+    Args:
+        method: HTTP method of the write, such as PATCH.
+        path: REST path below api.github.com, without a leading slash.
+        body: JSON body handed to gh through stdin, or None for none.
+
+    Raises:
+        LiveError: gh cannot start or GitHub refuses the write.
+    """
+    args = [*GH_API, "--method", method, path]
+    if body is not None:
+        args += ["--input", "-"]
+    proc = _start(args, None, None, None if body is None else json.dumps(body))
+    if proc.returncode != 0:
+        status = _STATUS.search(proc.stderr)
+        reason = f"HTTP {status.group(1)}" if status else "no HTTP status"
+        raise LiveError(f"gh api --method {method} {path} failed with {reason}")
+
+
 def _start(
-    args: list[str], cwd: Path | None, env: dict[str, str] | None
+    args: list[str],
+    cwd: Path | None,
+    env: dict[str, str] | None,
+    stdin: str | None,
 ) -> subprocess.CompletedProcess:
+    feed: dict[str, Any] = (
+        {"stdin": subprocess.DEVNULL} if stdin is None else {"input": stdin}
+    )
     try:
         return subprocess.run(
             args,
@@ -113,14 +142,14 @@ def _start(
             capture_output=True,
             text=True,
             check=False,
-            stdin=subprocess.DEVNULL,
+            **feed,
         )
     except OSError as exc:
         raise LiveError(f"{args[0]} cannot start: {exc.strerror}") from exc
 
 
 def _gh(path: str, extra: list[str]) -> Any:
-    proc = _start([*GH_GET, path, *extra], None, None)
+    proc = _start([*GH_GET, path, *extra], None, None, None)
     if proc.returncode == 0:
         return json.loads(proc.stdout)
     match = _STATUS.search(proc.stderr)

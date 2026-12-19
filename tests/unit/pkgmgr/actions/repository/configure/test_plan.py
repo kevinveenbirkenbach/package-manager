@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+import copy
+import subprocess
+import unittest
+from typing import Any
+from unittest.mock import patch
+
+from pkgmgr.actions.repository.configure.live import LiveError, gh_write
+from pkgmgr.actions.repository.configure.plan import Plan, plan
+
+from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh
+from .test_check import DECLARATION, ROUTES, SLUG
+
+ENV = "repos/o/r/environments/updater"
+
+
+class TestPlan(unittest.TestCase):
+    def _plan(self, declaration: dict[str, Any], **changes: Any) -> Plan:
+        routes = copy.deepcopy(ROUTES)
+        routes.update(changes)
+        with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
+            return plan(declaration, SLUG)
+
+    def _writes(self, declaration: dict[str, Any], **changes: Any) -> list[tuple]:
+        return [
+            (call.method, call.path, call.body)
+            for call in self._plan(declaration, **changes).calls
+        ]
+
+    def test_matching_repository_plans_no_write(self) -> None:
+        self.assertEqual(self._plan(DECLARATION).calls, [])
+
+    def test_repository_patch_carries_only_the_drifted_keys(self) -> None:
+        declaration = {"repository": {"allow_auto_merge": True, "has_wiki": False}}
+        live = {"id": 42, "allow_auto_merge": False, "has_wiki": False}
+        self.assertEqual(
+            self._writes(declaration, **{"repos/o/r": live}),
+            [("PATCH", "repos/o/r", {"allow_auto_merge": True})],
+        )
+
+    def test_topics_are_written_through_their_own_endpoint(self) -> None:
+        declaration = {"repository": {"topics": ["cli", "nix"]}}
+        live = {"id": 42, "topics": ["linux", "cli"]}
+        self.assertEqual(
+            self._writes(declaration, **{"repos/o/r": live}),
+            [("PUT", "repos/o/r/topics", {"names": ["linux", "cli", "nix"]})],
+        )
+
+    def test_missing_items_are_created(self) -> None:
+        routes = {path: None for path in ROUTES if path.startswith(ENV)}
+        routes["repos/o/r/branches/main/protection"] = None
+        routes["repos/o/r/labels"] = []
+        writes = self._writes(DECLARATION, **routes)
+        protection = DECLARATION["branches"][0]["protection"]
+        self.assertEqual(
+            writes,
+            [
+                ("PUT", "repos/o/r/branches/main/protection", protection),
+                (
+                    "PUT",
+                    ENV,
+                    {"wait_timer": 0, "reviewers": [{"type": "User", "id": 7}]},
+                ),
+                ("POST", f"{ENV}/variables", {"name": "MODE", "value": "auto"}),
+                (
+                    "POST",
+                    "repos/o/r/labels",
+                    {"name": "bug", "color": "d73a4a", "description": "Broken"},
+                ),
+            ],
+        )
+
+    def test_changed_items_are_updated_in_place(self) -> None:
+        changes = {
+            "repos/o/r/labels": [
+                {"name": "bug", "color": "000000", "description": "Broken"}
+            ],
+            "repos/o/r/actions/variables": {
+                "variables": [{"name": "LEVEL", "value": "1"}]
+            },
+            "repos/o/r/actions/permissions": {"enabled": False},
+        }
+        writes = self._writes(DECLARATION, **changes)
+        self.assertEqual(
+            [(method, path) for method, path, _ in writes],
+            [
+                ("PATCH", "repos/o/r/labels/bug"),
+                ("PUT", "repos/o/r/actions/permissions"),
+                ("PATCH", "repos/o/r/actions/variables/LEVEL"),
+            ],
+        )
+
+    def test_label_names_match_without_case(self) -> None:
+        declaration = {"labels": [{"name": "Bug", "color": "#D73A4A"}]}
+        cases = (
+            ("d73a4a", []),
+            ("000000", [("PATCH", "repos/o/r/labels/bug", {"color": "d73a4a"})]),
+        )
+        for color, writes in cases:
+            with self.subTest(color):
+                live = [{"name": "bug", "color": color, "description": ""}]
+                self.assertEqual(
+                    self._writes(declaration, **{"repos/o/r/labels": live}), writes
+                )
+
+    def test_permissions_put_carries_the_live_enabled_flag(self) -> None:
+        declaration = {"actions": {"permissions": {"allowed_actions": "selected"}}}
+        writes = self._writes(declaration)
+        self.assertEqual(
+            writes,
+            [
+                (
+                    "PUT",
+                    "repos/o/r/actions/permissions",
+                    {"enabled": True, "allowed_actions": "selected"},
+                )
+            ],
+        )
+
+    def test_unreadable_enabled_flag_is_a_live_error(self) -> None:
+        declaration = {"actions": {"permissions": {"allowed_actions": "selected"}}}
+        with self.assertRaisesRegex(LiveError, "actions.permissions.enabled"):
+            self._plan(declaration, **{"repos/o/r/actions/permissions": None})
+
+    def test_workflow_permissions_go_to_their_own_endpoint(self) -> None:
+        declaration = {
+            "actions": {"permissions": {"default_workflow_permissions": "read"}}
+        }
+        workflow = "repos/o/r/actions/permissions/workflow"
+        writes = self._writes(
+            declaration, **{workflow: {"default_workflow_permissions": "write"}}
+        )
+        self.assertEqual(
+            writes, [("PUT", workflow, {"default_workflow_permissions": "read"})]
+        )
+
+    def test_reviewer_login_is_resolved_to_its_id(self) -> None:
+        declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
+        writes = self._writes(declaration, **{ENV: None, "users/kim": {"id": 9}})
+        self.assertEqual(
+            writes, [("PUT", ENV, {"reviewers": [{"type": "User", "id": 9}]})]
+        )
+
+    def test_added_reviewer_keeps_the_live_ones(self) -> None:
+        declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
+        writes = self._writes(declaration, **{"users/kim": {"id": 9}})
+        self.assertEqual(
+            writes,
+            [
+                (
+                    "PUT",
+                    ENV,
+                    {
+                        "reviewers": [
+                            {"type": "User", "id": 7},
+                            {"type": "User", "id": 9},
+                        ]
+                    },
+                )
+            ],
+        )
+
+    def test_environment_write_keeps_undeclared_live_rules(self) -> None:
+        live = {
+            "protection_rules": [{"type": "wait_timer", "wait_timer": 30}],
+            "deployment_branch_policy": {"protected_branches": True},
+        }
+        declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
+        writes = self._writes(declaration, **{ENV: live, "users/kim": {"id": 9}})
+        self.assertEqual(
+            writes,
+            [
+                (
+                    "PUT",
+                    ENV,
+                    {
+                        "reviewers": [{"type": "User", "id": 9}],
+                        "wait_timer": 30,
+                        "deployment_branch_policy": {"protected_branches": True},
+                    },
+                )
+            ],
+        )
+
+    def test_partial_protection_stops_before_any_write(self) -> None:
+        declaration = {
+            "repository": {"allow_auto_merge": False},
+            "branches": [{"name": "main", "protection": {"enforce_admins": False}}],
+        }
+        with self.assertRaisesRegex(LiveError, "required_status_checks"):
+            self._plan(declaration)
+
+    def test_one_unreadable_environment_leaves_the_others_planned(self) -> None:
+        declaration = {
+            "environments": [
+                {"name": "updater", "wait_timer": 5, "variables": [{"name": "V"}]},
+                {"name": "other"},
+                {"name": "last"},
+            ]
+        }
+        result = self._plan(
+            declaration,
+            **{
+                f"{ENV}/variables": FORBIDDEN,
+                "repos/o/r/environments/other": FORBIDDEN,
+                "repos/o/r/environments/last": None,
+            },
+        )
+        self.assertEqual(
+            [(call.method, call.path) for call in result.calls],
+            [("PUT", ENV), ("PUT", "repos/o/r/environments/last")],
+        )
+        self.assertEqual(
+            result.skipped,
+            [
+                (
+                    "environments[updater]: partly planned; "
+                    "the token may not read the rest"
+                ),
+                "environments[other]: the token may not read it",
+            ],
+        )
+
+    def test_protection_follows_a_declared_default_branch_change(self) -> None:
+        protection = DECLARATION["branches"][0]["protection"]
+        declaration = {
+            "repository": {"default_branch": "develop"},
+            "branches": [{"default": True, "protection": protection}],
+        }
+        self.assertEqual(
+            self._writes(declaration),
+            [
+                ("PATCH", "repos/o/r", {"default_branch": "develop"}),
+                ("PUT", "repos/o/r/branches/develop/protection", protection),
+            ],
+        )
+
+    def test_unknown_reviewer_raises(self) -> None:
+        declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
+        with self.assertRaises(LiveError):
+            self._plan(declaration, **{ENV: None})
+
+    def test_unprotecting_a_branch_is_a_delete(self) -> None:
+        declaration = {"branches": [{"name": "main", "protection": None}]}
+        self.assertEqual(
+            self._writes(declaration),
+            [("DELETE", "repos/o/r/branches/main/protection", None)],
+        )
+
+    def test_variable_without_value_is_skipped_when_missing(self) -> None:
+        declaration = {"variables": [{"name": "NEW"}]}
+        result = self._plan(declaration)
+        self.assertEqual(result.calls, [])
+        self.assertTrue(result.skipped[0].startswith("variables[NEW]"))
+
+    def test_unreadable_section_is_skipped_not_written(self) -> None:
+        result = self._plan(
+            {"labels": DECLARATION["labels"]}, **{"repos/o/r/labels": FORBIDDEN}
+        )
+        self.assertEqual(result.calls, [])
+        self.assertTrue(result.skipped[0].startswith("labels"))
+
+
+class TestGhWrite(unittest.TestCase):
+    def test_body_reaches_gh_through_stdin_only(self) -> None:
+        fake = FakeGh({}, GITHUB_ORIGIN, writable=True)
+        with patch("subprocess.run", fake):
+            gh_write("PATCH", "repos/o/r", {"description": "unique-body-value"})
+        self.assertEqual(
+            fake.writes, [("PATCH", "repos/o/r", {"description": "unique-body-value"})]
+        )
+        self.assertFalse(any("unique-body-value" in arg for arg in fake.calls[0]))
+
+    def test_refused_write_raises_with_its_status(self) -> None:
+        refused = subprocess.CompletedProcess([], 1, "", "Validation Failed (HTTP 422)")
+        with (
+            patch("subprocess.run", return_value=refused),
+            self.assertRaisesRegex(LiveError, "HTTP 422"),
+        ):
+            gh_write("DELETE", "repos/o/r/branches/main/protection", None)
+
+
+if __name__ == "__main__":
+    unittest.main()
