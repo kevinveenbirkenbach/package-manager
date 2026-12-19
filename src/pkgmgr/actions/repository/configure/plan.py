@@ -80,11 +80,19 @@ def plan(declaration: dict[str, Any], slug: str) -> Plan:
             continue
         seen = _seen_by(section, repo, declaration)
         _guarded(result, section, planner, (result, slug, seen, declaration[section]))
-    archive = Call("PATCH", f"repos/{slug}", {"archived": True})
-    if archive in result.calls:
-        result.calls.remove(archive)
-        result.calls.append(archive)
+    _archive_last(result, slug)
     return result
+
+
+def _archive_last(result: Plan, slug: str) -> None:
+    archive = Call("PATCH", f"repos/{slug}", {"archived": True})
+    if archive not in result.calls:
+        return
+    result.calls.remove(archive)
+    if result.skipped:
+        result.skip("repository.archived: not written while other parts are skipped")
+    else:
+        result.calls.append(archive)
 
 
 def _guarded(result: Plan, where: str, step: Callable, args: tuple) -> None:
@@ -124,10 +132,9 @@ def _changed(result: Plan, section: str, slug: str, repo: dict, declared: dict) 
 def _repository(result: Plan, slug: str, repo: dict, declared: dict) -> None:
     changed = _changed(result, "repository", slug, repo, declared)
     topics = changed.pop("topics", None)
-    if changed.get("archived") is True:
-        result.calls.append(
-            Call("PATCH", f"repos/{slug}", {"archived": changed.pop("archived")})
-        )
+    if "archived" in changed:
+        archived = {"archived": changed.pop("archived")}
+        result.calls.append(Call("PATCH", f"repos/{slug}", archived))
     if changed:
         result.calls.append(Call("PATCH", f"repos/{slug}", changed))
     if topics is not None:
