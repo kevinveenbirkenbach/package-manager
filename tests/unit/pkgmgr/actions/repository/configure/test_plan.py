@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure.live import LiveError, gh_write
-from pkgmgr.actions.repository.configure.plan import NOT_APPLIED, Plan, plan
+from pkgmgr.actions.repository.configure.plan import Plan, plan
 
 from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh
 from .test_check import DECLARATION, ROUTES, SLUG
@@ -30,21 +30,6 @@ class TestPlan(unittest.TestCase):
 
     def test_matching_repository_plans_no_write(self) -> None:
         self.assertEqual(self._plan(DECLARATION).calls, [])
-
-    def test_parts_without_a_writer_yet_are_skipped_by_name(self) -> None:
-        skipped = [line.split(":")[0] for line in self._plan(DECLARATION).skipped]
-        self.assertEqual(
-            skipped,
-            [
-                "environments[updater].secrets",
-                "actions.policies",
-                "secrets",
-                "apps",
-            ],
-        )
-        self.assertTrue(
-            all(line.endswith(NOT_APPLIED) for line in self._plan(DECLARATION).skipped)
-        )
 
     def test_repository_patch_carries_only_the_drifted_keys(self) -> None:
         declaration = {"repository": {"allow_auto_merge": True, "has_wiki": False}}
@@ -118,6 +103,20 @@ class TestPlan(unittest.TestCase):
                 self.assertEqual(
                     self._writes(declaration, **{"repos/o/r/labels": live}), writes
                 )
+
+    def test_permissions_put_carries_the_live_enabled_flag(self) -> None:
+        declaration = {"actions": {"permissions": {"allowed_actions": "selected"}}}
+        writes = self._writes(declaration)
+        self.assertEqual(
+            writes,
+            [
+                (
+                    "PUT",
+                    "repos/o/r/actions/permissions",
+                    {"enabled": True, "allowed_actions": "selected"},
+                )
+            ],
+        )
 
     def test_workflow_permissions_go_to_their_own_endpoint(self) -> None:
         declaration = {

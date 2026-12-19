@@ -190,15 +190,22 @@ def _labels(result: Plan, slug: str, repo: dict, declared: list) -> None:
 
 def _actions(result: Plan, slug: str, repo: dict, declared: dict) -> None:
     for key, value in declared.items():
-        if key != "permissions":
+        if key == "permissions":
+            _permissions(result, slug, repo, value)
+        else:
             result.skip(f"actions.{key}: {NOT_APPLIED}")
-            continue
-        path = f"repos/{slug}/actions/permissions"
-        general = {k: v for k, v in value.items() if k not in WORKFLOW_KEYS}
-        workflow = {k: v for k, v in value.items() if k in WORKFLOW_KEYS}
-        for part, target in ((general, path), (workflow, f"{path}/workflow")):
-            if part and _drifts(result, "actions", slug, repo, {"permissions": part}):
-                result.calls.append(Call("PUT", target, part))
+
+
+def _permissions(result: Plan, slug: str, repo: dict, declared: dict) -> None:
+    path = f"repos/{slug}/actions/permissions"
+    general = {k: v for k, v in declared.items() if k not in WORKFLOW_KEYS}
+    workflow = {k: v for k, v in declared.items() if k in WORKFLOW_KEYS}
+    if general and _drifts(result, "actions", slug, repo, {"permissions": general}):
+        if "enabled" not in general:
+            general = {"enabled": gh_get(path)["enabled"], **general}
+        result.calls.append(Call("PUT", path, general))
+    if workflow and _drifts(result, "actions", slug, repo, {"permissions": workflow}):
+        result.calls.append(Call("PUT", f"{path}/workflow", workflow))
 
 
 def _repo_variables(result: Plan, slug: str, _repo: dict, declared: list) -> None:
