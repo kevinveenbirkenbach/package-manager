@@ -103,14 +103,16 @@ class TestPlan(unittest.TestCase):
 
     def test_empty_lists_read_nothing_and_hold_nothing(self) -> None:
         forbidden = {
+            "repos/o/r/labels": FORBIDDEN,
             "repos/o/r/actions/secrets": FORBIDDEN,
+            "repos/o/r/actions/variables": FORBIDDEN,
             f"{ENV}/secrets": FORBIDDEN,
+            f"{ENV}/variables": FORBIDDEN,
         }
-        forbidden.update({"repos/o/r/actions/variables": FORBIDDEN})
         empty = {"secrets": [], "variables": []}
         result = self._archive_plan(
             True,
-            {**forbidden, "repos/o/r/labels": FORBIDDEN},
+            forbidden,
             labels=[],
             environments=[{"name": "updater", **empty}],
             **empty,
