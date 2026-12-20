@@ -39,17 +39,51 @@ def check(declaration: dict[str, Any], slug: str) -> Report:
     Raises:
         LiveError: The repository cannot be read at all.
     """
+    repo = repository(slug)
+    report = Report()
+    for section in _READERS:
+        if section in declaration:
+            part = section_report(section, slug, repo, declaration[section])
+            report.drift += part.drift
+            report.unverified += part.unverified
+            report.names_only |= part.names_only
+    return report
+
+
+def repository(slug: str) -> dict:
+    """
+    Args:
+        slug: owner/name of the GitHub repository.
+
+    Returns:
+        The repository object GitHub returns for it.
+
+    Raises:
+        LiveError: The repository cannot be read at all.
+    """
     repo = gh_get(f"repos/{slug}")
     if repo is None:
         raise LiveError(f"{slug}: repository not found")
+    return repo
+
+
+def section_report(section: str, slug: str, repo: dict, declared: Any) -> Report:
+    """
+    Args:
+        section: Top-level declaration key, such as "labels".
+        slug: owner/name of the GitHub repository.
+        repo: The object repository() returned for slug.
+        declared: The section's declared value, or a part of it in the same
+            shape, such as one item of a list section.
+
+    Returns:
+        The drift of that part alone; only GET requests are made.
+    """
     report = Report()
-    for section, reader in _READERS.items():
-        if section not in declaration:
-            continue
-        try:
-            reader(report, slug, repo, declaration[section])
-        except Unreadable:
-            report.unverified.append(f"{section}: the token may not read it")
+    try:
+        _READERS[section](report, slug, repo, declared)
+    except Unreadable:
+        report.unverified.append(f"{section}: the token may not read it")
     return report
 
 
@@ -128,17 +162,26 @@ def _guarded(report: Report, where: str, reader: Any, *args: Any) -> Any:
         return None
 
 
+def _fold_actor(actor: Any) -> Any:
+    if isinstance(actor, str):
+        return actor.lower()
+    if not isinstance(actor, dict):
+        return actor
+    return {
+        key: value.lower()
+        if key in ("login", "slug") and isinstance(value, str)
+        else value
+        for key, value in actor.items()
+    }
+
+
 def _environment_rules(report: Report, where: str, item: dict, live: dict) -> None:
-    rules = {rule["type"]: rule for rule in _protection_rules(live)}
+    rules = environment_rules(live)
     if "wait_timer" in item:
         timer = rules["wait_timer"]["wait_timer"] if "wait_timer" in rules else 0
         _compare(report, f"{where}.wait_timer", item["wait_timer"], timer)
     if "reviewers" in item:
-        live_reviewers = [
-            {"type": entry["type"], **entry["reviewer"]}
-            for entry in _required_reviewers(rules)
-        ]
-        _compare_list(report, f"{where}.reviewers", item["reviewers"], live_reviewers)
+        _compare_reviewers(report, f"{where}.reviewers", item["reviewers"], rules)
     if "deployment_branch_policy" in item:
         _compare(
             report,
@@ -146,6 +189,43 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
             item["deployment_branch_policy"],
             live.get("deployment_branch_policy"),
         )
+
+
+def _compare_reviewers(report: Report, where: str, declared: list, rules: dict) -> None:
+    live = [
+        _fold_actor({"type": entry["type"], **entry["reviewer"]})
+        for entry in _required_reviewers(rules)
+    ]
+    present = {_identity(entry) for entry in live}
+    missing = [
+        reviewer
+        for reviewer in declared
+        if not _listed(_fold_actor(reviewer), present, live)
+    ]
+    if missing:
+        report.drift.append(f"{where}: {_show(missing)} missing")
+
+
+def environment_reviewers(environment: dict) -> list[dict]:
+    """
+    Args:
+        environment: An environment object GitHub returned.
+
+    Returns:
+        Its required reviewers, each with type and reviewer.
+    """
+    return _required_reviewers(environment_rules(environment))
+
+
+def environment_rules(environment: dict) -> dict[str, dict]:
+    """
+    Args:
+        environment: An environment object GitHub returned.
+
+    Returns:
+        Its protection rules by type, such as "wait_timer".
+    """
+    return {rule["type"]: rule for rule in _protection_rules(environment)}
 
 
 def _protection_rules(environment: dict) -> list[dict]:
@@ -161,10 +241,12 @@ def _required_reviewers(rules: dict[str, dict]) -> list[dict]:
 
 
 def _labels(report: Report, slug: str, _repo: dict, declared: list) -> None:
-    live = {label["name"]: label for label in gh_list(f"repos/{slug}/labels", None)}
+    live = {
+        label["name"].lower(): label for label in gh_list(f"repos/{slug}/labels", None)
+    }
     for item in declared:
         where = f"labels[{item['name']}]"
-        label = live.get(item["name"])
+        label = live.get(item["name"].lower())
         if label is None:
             report.drift.append(f"{where}: missing")
             continue

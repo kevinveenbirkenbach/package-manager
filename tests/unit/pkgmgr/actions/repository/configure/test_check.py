@@ -21,6 +21,7 @@ DECLARATION: dict[str, Any] = {
                 "required_status_checks": {"strict": True, "contexts": []},
                 "enforce_admins": True,
                 "required_pull_request_reviews": None,
+                "restrictions": None,
             },
         }
     ],
@@ -262,7 +263,11 @@ class TestCheck(unittest.TestCase):
                 )
 
     def test_scalar_reviewer_matches_by_login(self) -> None:
-        cases = (("k", []), ("nobody", ["environments[updater].reviewers"]))
+        cases = (
+            ("k", []),
+            ("K", []),
+            ("nobody", ["environments[updater].reviewers"]),
+        )
         for reviewer, drift in cases:
             with self.subTest(reviewer):
                 declaration = {
@@ -270,6 +275,11 @@ class TestCheck(unittest.TestCase):
                 }
                 report = self._check_only(declaration)
                 self.assertEqual([line.split(":")[0] for line in report.drift], drift)
+
+    def test_reviewer_drift_names_the_reviewer_as_declared(self) -> None:
+        declaration = {"environments": [{"name": "updater", "reviewers": ["Nobody"]}]}
+        report = self._check_only(declaration)
+        self.assertIn("Nobody", report.drift[0])
 
     def test_reviewer_missing_from_environment_is_drift(self) -> None:
         report, _ = self._check(**{"repos/o/r/environments/updater": {}})

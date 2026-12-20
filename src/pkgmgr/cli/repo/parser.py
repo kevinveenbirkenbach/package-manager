@@ -29,10 +29,18 @@ def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
     mode.add_argument(
         "--dry-run",
         action="store_true",
-        help="Validate the declaration and print it merged over its profiles.",
+        help=(
+            "Print the declaration merged over its profiles, then one comment "
+            "line per write --apply would make, read-only."
+        ),
     )
     mode.add_argument(
         "--apply",
         action="store_true",
-        help="Write the declaration to GitHub (not available yet; exits 2).",
+        help=(
+            "Write every drifted setting to GitHub. Listed as skipped: parts "
+            "the token cannot read, missing secrets, missing variables that "
+            "declare no value, actions policies and apps; archiving waits for "
+            "all of them except actions policies and apps."
+        ),
     )
