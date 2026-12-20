@@ -98,6 +98,9 @@ class TestPlan(unittest.TestCase):
                 bodies = [call.body for call in result.calls]
                 self.assertNotIn({"archived": True}, bodies)
                 self.assertEqual(result.holding, [part])
+                reported = result.skipped[-1]
+                self.assertTrue(reported.startswith("repository.archived"))
+                self.assertTrue(reported.endswith(part))
 
     def test_archiving_despite_unmanaged_parts_and_present_secrets(self) -> None:
         result = self._archive_plan(
