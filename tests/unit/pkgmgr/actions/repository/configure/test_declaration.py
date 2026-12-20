@@ -41,6 +41,10 @@ _INVALID = {
         "secrets:\n  - name: --env-file=/home/u/.env\n    source: stdin\n",
         "secrets[0].name",
     ),
+    "secret name GitHub reserves": (
+        "secrets:\n  - name: github_pat\n    source: stdin\n",
+        "secrets[0].name",
+    ),
     "multiline outside pass": (
         "secrets:\n  - name: A\n    source: stdin\n    multiline: true\n",
         "secrets[0].multiline",
@@ -169,6 +173,12 @@ class TestDeclaration(unittest.TestCase):
             "extends: [base]\nenvironments:\n  - name: env\n"
             "    secrets:\n      - name: S\n        source: stdin\n"
         )
+        with self.assertRaises(DeclarationError):
+            self._with_profiles(text, {"base": base})
+
+    def test_secret_names_differing_only_in_case_are_refused(self) -> None:
+        base = {"secrets": [{"name": "BOT_ID", "source": "prompt"}]}
+        text = "extends: [base]\nsecrets:\n  - name: bot_id\n    source: stdin\n"
         with self.assertRaises(DeclarationError):
             self._with_profiles(text, {"base": base})
 

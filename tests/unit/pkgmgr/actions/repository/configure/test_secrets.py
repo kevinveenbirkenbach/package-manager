@@ -194,7 +194,17 @@ class TestReadValue(unittest.TestCase):
             write = self._write(source="file", path=str(key))
             self.assertEqual(read_value(write), "pem")
 
+    def _store(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        (Path(tmp.name) / "e.gpg").write_bytes(b"")
+        (Path(tmp.name) / "folder").mkdir()
+        env = patch.dict("os.environ", {"PASSWORD_STORE_DIR": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_pass_sends_the_first_line_unless_multiline(self) -> None:
+        self._store()
         done = Result([], 0, "line1\nline2\n", "")
         cases = (({}, "line1"), ({"multiline": True}, "line1\nline2"))
         for extra, expected in cases:
@@ -206,7 +216,18 @@ class TestReadValue(unittest.TestCase):
                 self.assertEqual(read_value(write), expected)
             self.assertEqual(run.call_args.args[0], ["pass", "show", "--", "e"])
 
+    def test_pass_folder_or_missing_entry_is_refused_unread(self) -> None:
+        self._store()
+        for entry in ("folder", "missing"):
+            with (
+                self.subTest(entry),
+                patch("subprocess.run", side_effect=AssertionError("pass ran")),
+                self.assertRaises(LiveError),
+            ):
+                read_value(self._write(source="pass", entry=entry))
+
     def test_failing_pass_raises_without_its_output(self) -> None:
+        self._store()
         failed = Result([], 1, "", "not in the store")
         with patch("subprocess.run", return_value=failed), self.assertRaises(LiveError):
             read_value(self._write(source="pass", entry="e"))

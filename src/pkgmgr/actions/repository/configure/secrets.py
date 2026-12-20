@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import getpass
+import os
 import subprocess
 import sys
 import warnings
@@ -232,7 +233,15 @@ def _file(write: SecretWrite) -> str:
         raise LiveError(f"{write}: cannot read {path}: {type(exc).__name__}") from exc
 
 
+def _store() -> Path:
+    if "PASSWORD_STORE_DIR" in os.environ:
+        return Path(os.environ["PASSWORD_STORE_DIR"]).expanduser()
+    return Path.home() / ".password-store"
+
+
 def _pass(entry: str) -> str:
+    if not (_store() / f"{entry}.gpg").is_file():
+        raise LiveError(f"pass entry {entry} is not a password file")
     try:
         proc = subprocess.run(
             ["pass", "show", "--", entry],

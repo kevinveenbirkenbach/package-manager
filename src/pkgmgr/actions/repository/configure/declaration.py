@@ -9,7 +9,7 @@ import yaml
 
 DECLARATION_PATH = Path(".github") / "repository.yml"
 SECRET_SOURCES = frozenset({"stdin", "prompt", "file", "pass"})
-_SECRET_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_SECRET_NAME = re.compile(r"(?!github_)[a-z_][a-z0-9_]*", re.IGNORECASE)
 _NESTED = {"environments": ("secrets", "variables")}
 _NULL = type(None)
 
@@ -99,8 +99,16 @@ def _validate_merged_secrets(merged: dict[str, Any]) -> None:
         for env in merged.get("environments", [])
     ]
     for path, items in scopes:
+        seen: set[str] = set()
         for item in items:
-            _validate_secret(item, "merged declaration", f"{path}[{item['name']}]")
+            where = f"{path}[{item['name']}]"
+            _validate_secret(item, "merged declaration", where)
+            if item["name"].upper() in seen:
+                raise DeclarationError(
+                    f"merged declaration: {where}: GitHub ignores case in "
+                    "secret names; declared twice"
+                )
+            seen.add(item["name"].upper())
 
 
 def _profile(name: Any, where: str) -> dict[str, Any]:
@@ -250,7 +258,8 @@ def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
     name = item.get("name")
     if not isinstance(name, str) or not _SECRET_NAME.fullmatch(name):
         raise DeclarationError(
-            f"{source}: {path}.name: letters, digits and _ only, not first a digit"
+            f"{source}: {path}.name: letters, digits and _ only, not first a "
+            "digit, no GITHUB_ prefix"
         )
     kind = item.get("source")
     if not isinstance(kind, str) or kind not in SECRET_SOURCES:
