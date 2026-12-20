@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from pkgmgr.actions.repository.configure.declaration import DeclarationError
+from pkgmgr.actions.repository.configure.live import LiveError
+from pkgmgr.actions.repository.configure.secrets import SecretWrite, check_sources
+from pkgmgr.actions.repository.configure.sources import read_allowed, source_policy
+
+
+def _write(**item: object) -> SecretWrite:
+    return SecretWrite(None, {"name": "KEY", **item})
+
+
+class TestSourcePolicy(unittest.TestCase):
+    def _policy(self, **sources: object):
+        return source_policy({"repo_configure": {"secret_sources": sources}})
+
+    def test_no_config_allows_no_pass_entry_and_no_file(self) -> None:
+        policy = source_policy({})
+        for write in (
+            _write(source="pass", entry="bots/token"),
+            _write(source="file", path="/keys/a.pem"),
+        ):
+            with self.subTest(write.item), self.assertRaises(DeclarationError):
+                check_sources([write], policy)
+
+    def test_prompt_stdin_and_a_typed_file_path_need_no_allow_list(self) -> None:
+        check_sources(
+            [_write(source="prompt"), _write(source="stdin"), _write(source="file")],
+            source_policy({}),
+        )
+
+    def test_pass_prefix_matches_whole_segments_only(self) -> None:
+        policy = self._policy(**{"pass": ["bots/"]})
+        check_sources([_write(source="pass", entry="bots/github/token")], policy)
+        for entry in (
+            "bots",
+            "botsx/token",
+            "bots/../mail/password",
+            "/bots/token",
+            "bots//token",
+            "other/token",
+        ):
+            with self.subTest(entry), self.assertRaises(DeclarationError):
+                check_sources([_write(source="pass", entry=entry)], policy)
+
+    def test_file_must_resolve_inside_an_allowed_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = Path(tmp).resolve() / "keys"
+            keys.mkdir()
+            policy = self._policy(files=[f"{keys}/"])
+            check_sources([_write(source="file", path=str(keys / "a.pem"))], policy)
+            outside = keys.parent / "secret.txt"
+            link = keys / "link.pem"
+            link.symlink_to(outside)
+            for path in (outside, keys / ".." / "secret.txt", link):
+                with self.subTest(str(path)), self.assertRaises(DeclarationError):
+                    check_sources([_write(source="file", path=str(path))], policy)
+
+    def test_read_refuses_a_file_other_than_the_allowed_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = Path(tmp).resolve() / "keys"
+            keys.mkdir()
+            (keys / "good.pem").write_text("good\n", encoding="utf-8")
+            outside = keys.parent / "outside.pem"
+            outside.write_text("outside\n", encoding="utf-8")
+            link = keys / "link.pem"
+            link.symlink_to(keys / "good.pem")
+            policy = self._policy(files=[str(keys)])
+            check_sources([_write(source="file", path=str(link))], policy)
+            self.assertEqual(read_allowed(str(link), policy), "good\n")
+            link.unlink()
+            link.symlink_to(outside)
+            with self.assertRaises(LiveError):
+                read_allowed(str(link), policy)
+
+    def test_read_refuses_a_fifo_or_folder_and_closes_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = Path(tmp).resolve()
+            os.mkfifo(keys / "pipe.pem")
+            (keys / "folder.pem").mkdir()
+            policy = self._policy(files=[str(keys)])
+            for name in ("pipe.pem", "folder.pem"):
+                open_fds = len(os.listdir("/proc/self/fd"))
+                with self.subTest(name), self.assertRaises(LiveError):
+                    read_allowed(str(keys / name), policy)
+                self.assertEqual(len(os.listdir("/proc/self/fd")), open_fds)
+
+    def test_every_refused_secret_is_named(self) -> None:
+        writes = [
+            SecretWrite(None, {"name": "A", "source": "pass", "entry": "x"}),
+            SecretWrite("prod", {"name": "B", "source": "file", "path": "/etc/y"}),
+        ]
+        with self.assertRaises(DeclarationError) as caught:
+            check_sources(writes, source_policy({}))
+        self.assertIn(str(writes[0]), str(caught.exception))
+        self.assertIn(str(writes[1]), str(caught.exception))
+
+    def test_empty_section_allows_nothing(self) -> None:
+        policy = source_policy({"repo_configure": None})
+        with self.assertRaises(DeclarationError):
+            check_sources([_write(source="pass", entry="bots/token")], policy)
+
+    def test_malformed_allow_list_is_refused(self) -> None:
+        for config in (
+            {"repo_configure": []},
+            {"repo_configure": {"secret_sources": {"pass": {"bots": True}}}},
+            {"repo_configure": {"secret_sources": {"pass": ["/"]}}},
+            {"repo_configure": {"secret_sources": {"files": [""]}}},
+            {"repo_configure": {"secret_sources": {"env": ["X"]}}},
+        ):
+            with self.subTest(config), self.assertRaises(DeclarationError):
+                source_policy(config)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -40,6 +40,7 @@ class FakeGh:
         self.writable = writable
         self.calls: list[list[str]] = []
         self.writes: list[tuple[str, str, Any]] = []
+        self.secrets: list[tuple[str, str | None, str]] = []
 
     def __call__(self, args: list[str], **kwargs: Any) -> Result:
         self.calls.append(list(args))
@@ -47,6 +48,8 @@ class FakeGh:
             return Result(args, 0, "GIT_DIR\n", "")
         if args[:2] == ["git", "remote"]:
             return Result(args, 0, f"{self.origin}\n", "")
+        if self.writable and args[:3] == ["gh", "secret", "set"]:
+            return self._secret(args, kwargs)
         if self.writable and tuple(args[:4]) == GH_API and args[5] != "GET":
             return self._write(args, kwargs)
         if tuple(args[:6]) != GH_GET:
@@ -57,6 +60,16 @@ class FakeGh:
         body = json.loads(kwargs["input"]) if "input" in kwargs else None
         self.writes.append((args[5], args[6], body))
         return Result(args, 0, "{}", "")
+
+    def _secret(self, args: list[str], kwargs: dict) -> Result:
+        options, name = args[3:-2], args[-1]
+        if args[-2] != "--":
+            raise AssertionError(f"secret name not behind --: {args}")
+        envs = [
+            opt.removeprefix("--env=") for opt in options if opt.startswith("--env=")
+        ]
+        self.secrets.append((name, envs[0] if envs else None, kwargs["input"]))
+        return Result(args, 0, "", "")
 
     def _read(self, args: list[str]) -> Result:
         body = self.routes.get(args[6])

@@ -12,6 +12,7 @@ from .check import (
     section_report,
 )
 from .live import LiveError, Unreadable, gh_get, gh_list
+from .secrets import Rotation, SecretWrite, one_stdin_reader, secret_writes
 
 NOT_APPLIED = "not applied by this pkgmgr version"
 PROTECTION_KEYS = (
@@ -48,14 +49,22 @@ class Plan:
     """
     Attributes:
         calls: The writes that make the live repository match, in order.
+        secrets: The secrets to send after the calls, in order.
+        archive: The archiving write, sent after every other write, or None.
         skipped: One line per declared part no write is planned for, and why.
         holding: Parts whose declared state this run cannot reach; archiving
             waits for them.
     """
 
     calls: list[Call] = field(default_factory=list)
+    secrets: list[SecretWrite] = field(default_factory=list)
+    archive: Call | None = None
     skipped: list[str] = field(default_factory=list)
     holding: list[str] = field(default_factory=list)
+
+    def ordered(self) -> list[Call | SecretWrite]:
+        last = [] if self.archive is None else [self.archive]
+        return [*self.calls, *self.secrets, *last]
 
     def skip(self, line: str) -> None:
         if line not in self.skipped:
@@ -67,19 +76,22 @@ class Plan:
             self.holding.append(part)
 
 
-def plan(declaration: dict[str, Any], slug: str) -> Plan:
+def plan(declaration: dict[str, Any], slug: str, rotation: Rotation) -> Plan:
     """
     Args:
         declaration: The merged declaration that load() returned.
         slug: owner/name of the GitHub repository to write to.
+        rotation: Which secrets that exist by name to send again.
 
     Returns:
         The writes for every part --check reports as drift, none for a part
-        that matches; only GET requests are made.
+        that matches, and every missing or rotated secret; only GET
+        requests are made.
 
     Raises:
-        LiveError: The repository cannot be read, or a declared reviewer
-            does not exist.
+        LiveError: The repository cannot be read, a declared reviewer
+            does not exist, more than one secret would read stdin, or a
+            secret picked by --rotate cannot be sent in this run.
     """
     repo = repository(slug)
     result = Plan()
@@ -88,8 +100,47 @@ def plan(declaration: dict[str, Any], slug: str) -> Plan:
             continue
         seen = _seen_by(section, repo, declaration)
         _guarded(result, section, planner, (result, slug, seen, declaration[section]))
+    _secrets(result, declaration, slug, repo, rotation)
     _archive_last(result, slug)
     return result
+
+
+def _secrets(
+    result: Plan,
+    declaration: dict[str, Any],
+    slug: str,
+    repo: dict,
+    rotation: Rotation,
+) -> None:
+    waiting = _waiting(result, declaration)
+    writes, held = secret_writes(declaration, slug, rotation, waiting)
+    for part, reason in held:
+        result.hold(part, f"{part}: {reason}")
+    if writes and _stays_archived(result, repo, slug):
+        _hold_archived(result, writes, rotation)
+    else:
+        one_stdin_reader(writes)
+        result.secrets = writes
+
+
+def _waiting(result: Plan, declaration: dict[str, Any]) -> frozenset[str]:
+    names = [item["name"] for item in declaration.get("environments") or []]
+    return frozenset(
+        name for name in names if f"environments[{name}]" in result.holding
+    )
+
+
+def _stays_archived(result: Plan, repo: dict, slug: str) -> bool:
+    unarchive = Call("PATCH", f"repos/{slug}", {"archived": False})
+    return bool(repo.get("archived")) and unarchive not in result.calls
+
+
+def _hold_archived(result: Plan, writes: list[SecretWrite], rotation: Rotation) -> None:
+    if any(rotation.picks(w.environment, w.item["name"]) for w in writes):
+        raise LiveError("--rotate: the repository is archived")
+    for write in writes:
+        part = write.part
+        result.hold(part, f"{part}: not written while the repository is archived")
 
 
 def _archive_last(result: Plan, slug: str) -> None:
@@ -101,7 +152,7 @@ def _archive_last(result: Plan, slug: str) -> None:
         held = "repository.archived: not written while these parts are unresolved"
         result.skip(f"{held}: {', '.join(result.holding)}")
     else:
-        result.calls.append(archive)
+        result.archive = archive
 
 
 def _guarded(result: Plan, where: str, step: Callable, args: tuple) -> None:
@@ -192,12 +243,11 @@ def _environment(result: Plan, slug: str, repo: dict, item: dict) -> None:
     if live_environment is None or _drifts(result, "environments", slug, repo, [rules]):
         body = _environment_body(slug, rules, live_environment or {})
         result.calls.append(Call("PUT", path, body))
-    exists = live_environment is not None
-    steps = (("variables", _environment_variables), ("secrets", _environment_secrets))
-    for key, step in steps:
-        if item.get(key):
-            where = f"environments[{name}].{key}"
-            _guarded(result, where, step, (result, where, item[key], path, exists))
+    if item.get("variables"):
+        where = f"environments[{name}].variables"
+        exists = live_environment is not None
+        args = (result, where, item["variables"], path, exists)
+        _guarded(result, where, _environment_variables, args)
 
 
 def _environment_variables(
@@ -205,13 +255,6 @@ def _environment_variables(
 ) -> None:
     live = _live_variables(f"{path}/variables") if exists else {}
     _variables(result, where, f"{path}/variables", declared, live)
-
-
-def _environment_secrets(
-    result: Plan, where: str, declared: list, path: str, exists: bool
-) -> None:
-    live = _live_secrets(f"{path}/secrets") if exists else set()
-    _missing_secrets(result, where, declared, live)
 
 
 def _environment_body(slug: str, rules: dict, live: dict) -> dict:
@@ -336,22 +379,6 @@ def _variables(
             result.calls.append(Call("PATCH", target, body))
 
 
-def _repo_secrets(result: Plan, slug: str, _repo: dict, declared: list) -> None:
-    live = _live_secrets(f"repos/{slug}/actions/secrets")
-    _missing_secrets(result, "secrets", declared, live)
-
-
-def _live_secrets(path: str) -> set[str]:
-    return {entry["name"].upper() for entry in gh_list(path, "secrets")}
-
-
-def _missing_secrets(result: Plan, where: str, declared: list, live: set[str]) -> None:
-    for item in declared:
-        if item["name"].upper() not in live:
-            part = f"{where}[{item['name']}]"
-            result.hold(part, f"{part}: missing; {NOT_APPLIED}")
-
-
 def _later(section: str) -> Any:
     def planner(result: Plan, _slug: str, _repo: dict, _declared: Any) -> None:
         result.skip(f"{section}: {NOT_APPLIED}")
@@ -366,7 +393,6 @@ _PLANNERS = {
     "environments": _environments,
     "labels": _labels,
     "actions": _actions,
-    "secrets": _repo_secrets,
     "variables": _repo_variables,
     "apps": _later("apps"),
 }

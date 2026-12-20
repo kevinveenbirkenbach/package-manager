@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,7 @@ import yaml
 
 DECLARATION_PATH = Path(".github") / "repository.yml"
 SECRET_SOURCES = frozenset({"stdin", "prompt", "file", "pass"})
+_SECRET_NAME = re.compile(r"(?!github_)[a-z_][a-z0-9_]*", re.IGNORECASE | re.ASCII)
 _NESTED = {"environments": ("secrets", "variables")}
 _NULL = type(None)
 
@@ -40,7 +42,13 @@ _ITEM_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
         "variables": list,
     },
     "labels": {"name": str, "color": str, "description": str},
-    "secrets": {"name": str, "source": str, "entry": str, "path": str},
+    "secrets": {
+        "name": str,
+        "source": str,
+        "entry": str,
+        "path": str,
+        "multiline": bool,
+    },
     "variables": {"name": str, "value": str},
     "apps": {"name": str},
 }
@@ -80,7 +88,33 @@ def load(repo_dir: Path) -> dict[str, Any] | None:
     for index, name in enumerate(own.get("extends", [])):
         merged = _merge(merged, _profile(name, f"extends[{index}]"))
     body = {key: value for key, value in own.items() if key != "extends"}
-    return _merge(merged, body)
+    merged = _merge(merged, body)
+    _validate_merged_secrets(merged)
+    return merged
+
+
+def _validate_merged_secrets(merged: dict[str, Any]) -> None:
+    environments = merged.get("environments", [])
+    _unique_ignoring_case("environments", environments)
+    scopes = [("secrets", merged.get("secrets", []))] + [
+        (f"environments[{env['name']}].secrets", env.get("secrets", []))
+        for env in environments
+    ]
+    for path, items in scopes:
+        for item in items:
+            _validate_secret(item, "merged declaration", f"{path}[{item['name']}]")
+        _unique_ignoring_case(path, items)
+
+
+def _unique_ignoring_case(path: str, items: list[dict[str, Any]]) -> None:
+    seen: set[str] = set()
+    for item in items:
+        if item["name"].upper() in seen:
+            raise DeclarationError(
+                f"merged declaration: {path}[{item['name']}]: GitHub ignores "
+                "case in this name; declared twice"
+            )
+        seen.add(item["name"].upper())
 
 
 def _profile(name: Any, where: str) -> dict[str, Any]:
@@ -227,6 +261,12 @@ def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
             f"{source}: {path}.value: secret values are never declared; "
             "name a source instead"
         )
+    name = item.get("name")
+    if not isinstance(name, str) or not _SECRET_NAME.fullmatch(name):
+        raise DeclarationError(
+            f"{source}: {path}.name: letters, digits and _ only, not first a "
+            "digit, no GITHUB_ prefix"
+        )
     kind = item.get("source")
     if not isinstance(kind, str) or kind not in SECRET_SOURCES:
         raise DeclarationError(
@@ -234,6 +274,8 @@ def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
         )
     if kind == "pass" and "entry" not in item:
         raise DeclarationError(f"{source}: {path}.entry: required for source pass")
+    if kind != "pass" and "multiline" in item:
+        raise DeclarationError(f"{source}: {path}.multiline: only for source pass")
 
 
 def _expect(value: Any, kind: type | tuple[type, ...], source: str, path: str) -> None:

@@ -125,6 +125,42 @@ def gh_write(method: str, path: str, body: Any) -> None:
         raise LiveError(f"gh api --method {method} {path} failed with {reason}")
 
 
+def gh_secret_set(slug: str, environment: str | None, name: str, value: str) -> None:
+    """
+    Args:
+        slug: owner/name of the GitHub repository.
+        environment: Environment of the secret, or None for the repository.
+        name: Secret name.
+        value: Secret value; it reaches gh through stdin only.
+
+    Raises:
+        LiveError: gh cannot start or refuses the secret.
+    """
+    args = ["gh", "secret", "set", f"--repo={GITHUB_HOST}/{slug}"]
+    if environment is not None:
+        args.append(f"--env={environment}")
+    proc = _start([*args, "--", name], None, None, value)
+    if proc.returncode != 0:
+        status = _STATUS.search(proc.stderr)
+        reason = f"HTTP {status.group(1)}" if status else f"exit {proc.returncode}"
+        raise LiveError(f"gh secret set {name} failed with {reason}")
+
+
+def run_tool(args: list[str]) -> subprocess.CompletedProcess:
+    """
+    Args:
+        args: argv of a local tool, run without a shell and with stdin
+            closed.
+
+    Returns:
+        The finished process with its output captured as text.
+
+    Raises:
+        LiveError: The tool cannot start.
+    """
+    return _start(args, None, None, None)
+
+
 def _start(
     args: list[str],
     cwd: Path | None,

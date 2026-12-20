@@ -7,11 +7,13 @@ from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure.live import LiveError, gh_write
 from pkgmgr.actions.repository.configure.plan import Plan, plan
+from pkgmgr.actions.repository.configure.secrets import Rotation
 
 from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh, Result
 from .test_check import DECLARATION, ROUTES, SLUG
 
 ENV = "repos/o/r/environments/updater"
+NEW_SECRET = {"name": "NEW", "source": "prompt"}
 
 
 class TestPlan(unittest.TestCase):
@@ -19,7 +21,7 @@ class TestPlan(unittest.TestCase):
         routes = copy.deepcopy(ROUTES)
         routes.update(changes)
         with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
-            return plan(declaration, SLUG)
+            return plan(declaration, SLUG, Rotation((), False))
 
     def _writes(self, declaration: dict[str, Any], **changes: Any) -> list[tuple]:
         return [
@@ -28,7 +30,8 @@ class TestPlan(unittest.TestCase):
         ]
 
     def test_matching_repository_plans_no_write(self) -> None:
-        self.assertEqual(self._plan(DECLARATION).calls, [])
+        result = self._plan(DECLARATION)
+        self.assertEqual((result.calls, result.secrets), ([], []))
 
     def test_repository_patch_carries_only_the_drifted_keys(self) -> None:
         declaration = {"repository": {"allow_auto_merge": True, "has_wiki": False}}
@@ -58,18 +61,46 @@ class TestPlan(unittest.TestCase):
         )
 
     def test_archiving_is_the_last_write(self) -> None:
-        calls = self._archive_plan(True, {}).calls
+        result = self._archive_plan(True, {}, secrets=[NEW_SECRET])
         self.assertEqual(
-            [(call.method, call.path) for call in calls],
+            [(call.method, call.path) for call in result.calls],
             [
                 ("PATCH", "repos/o/r"),
                 ("PUT", "repos/o/r/topics"),
                 ("POST", "repos/o/r/labels"),
-                ("PATCH", "repos/o/r"),
             ],
         )
-        self.assertEqual(calls[0].body, {"has_wiki": False})
-        self.assertEqual(calls[-1].body, {"archived": True})
+        self.assertEqual(result.calls[0].body, {"has_wiki": False})
+        self.assertEqual(result.ordered()[-2:], [*result.secrets, result.archive])
+        self.assertEqual(result.archive.body, {"archived": True})
+
+    def test_secrets_wait_while_the_repository_stays_archived(self) -> None:
+        declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
+        live = {"id": 42, "archived": True}
+        result = self._plan(declaration, **{"repos/o/r": live})
+        self.assertEqual((result.calls, result.secrets), ([], []))
+        self.assertEqual(result.holding, ["secrets"])
+
+    def test_stdin_readers_of_a_repository_that_stays_archived_are_held(self) -> None:
+        readers = [{"name": n, "source": "stdin"} for n in ("A", "B")]
+        declaration = {"repository": {"archived": True}, "secrets": readers}
+        result = self._plan(declaration, **{"repos/o/r": {"id": 42, "archived": True}})
+        self.assertEqual((result.secrets, result.holding), ([], ["secrets"]))
+
+    def test_rotating_on_an_archived_repository_is_a_live_error(self) -> None:
+        declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
+        routes = copy.deepcopy(ROUTES)
+        routes["repos/o/r"] = {"id": 42, "archived": True}
+        with (
+            patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)),
+            self.assertRaises(LiveError),
+        ):
+            plan(declaration, SLUG, Rotation(("NEW",), False))
+
+    def test_secrets_follow_an_unarchiving_write(self) -> None:
+        result = self._archive_plan(False, {}, secrets=[NEW_SECRET])
+        self.assertEqual(result.calls[0].body, {"archived": False})
+        self.assertEqual(len(result.secrets), 1)
 
     def test_unarchiving_is_the_first_write(self) -> None:
         calls = self._archive_plan(False, {}).calls
@@ -77,25 +108,25 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(calls[1].body, {"has_wiki": False})
 
     def test_no_archiving_while_a_part_drifts(self) -> None:
-        secrets = {"secrets": [{"name": "NEW"}]}
+        secrets = {"secrets": [NEW_SECRET]}
         environments = {"environments": [{"name": "updater", **secrets}]}
-        cases = {
-            "labels": ({}, {"repos/o/r/labels": FORBIDDEN}),
-            "security": ({"security": {"secret_scanning": {"status": "on"}}}, {}),
-            "variables[NEW]": ({"variables": [{"name": "NEW"}]}, {}),
-            "secrets[NEW]": (secrets, {}),
-            "secrets": (secrets, {"repos/o/r/actions/secrets": FORBIDDEN}),
-            "environments[updater].secrets[NEW]": (environments, {}),
-            "environments[updater].secrets": (
+        cases = [
+            ("labels", {}, {"repos/o/r/labels": FORBIDDEN}),
+            ("security", {"security": {"secret_scanning": {"status": "on"}}}, {}),
+            ("variables[NEW]", {"variables": [{"name": "NEW"}]}, {}),
+            ("secrets", secrets, {"repos/o/r/actions/secrets": FORBIDDEN}),
+            (
+                "environments[updater].secrets",
                 environments,
                 {f"{ENV}/secrets": FORBIDDEN},
             ),
-        }
-        for part, (extra, routes) in cases.items():
-            with self.subTest(part=part):
+        ]
+        for part, extra, routes in cases:
+            with self.subTest(part=part, routes=routes):
                 result = self._archive_plan(True, routes, **extra)
                 bodies = [call.body for call in result.calls]
                 self.assertNotIn({"archived": True}, bodies)
+                self.assertIsNone(result.archive)
                 self.assertEqual(result.holding, [part])
                 reported = result.skipped[-1]
                 self.assertTrue(reported.startswith("repository.archived"))
@@ -118,7 +149,7 @@ class TestPlan(unittest.TestCase):
             **empty,
         )
         self.assertEqual(result.holding, [])
-        self.assertEqual(result.calls[-1].body, {"archived": True})
+        self.assertEqual(result.archive.body, {"archived": True})
 
     def test_archiving_despite_unmanaged_parts_and_present_secrets(self) -> None:
         result = self._archive_plan(
@@ -126,9 +157,10 @@ class TestPlan(unittest.TestCase):
             {},
             apps=[{"name": "renovate"}],
             actions={"policies": {}},
-            secrets=[{"name": "token"}],
+            secrets=[{"name": "token", "source": "prompt"}],
         )
-        self.assertEqual(result.calls[-1].body, {"archived": True})
+        self.assertEqual(result.archive.body, {"archived": True})
+        self.assertEqual(result.secrets, [])
         self.assertEqual(result.holding, [])
         self.assertEqual(len(result.skipped), 2)
 
@@ -283,9 +315,8 @@ class TestPlan(unittest.TestCase):
                     "name": "updater",
                     "wait_timer": 5,
                     "variables": [{"name": "V"}],
-                    "secrets": [{"name": "NEW"}],
                 },
-                {"name": "other"},
+                {"name": "other", "secrets": [NEW_SECRET]},
                 {"name": "last"},
             ]
         }
@@ -305,8 +336,8 @@ class TestPlan(unittest.TestCase):
             result.holding,
             [
                 "environments[updater].variables",
-                "environments[updater].secrets[NEW]",
                 "environments[other]",
+                "environments[other].secrets",
             ],
         )
 
