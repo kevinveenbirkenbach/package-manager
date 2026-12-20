@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.15.0] - 2026-12-20
+
+Added:
+
+- CLI: *pkgmgr repo configure DIR --apply* writes every drifted setting
+- CLI: *--dry-run* lists the planned writes as YAML comments, writes nothing
+- CLI: *--apply* lists unreadable parts, missing secrets and apps as skipped
+- CLI: *--apply* archives last and unarchives first
+- CLI: archiving waits while a managed part is unresolved
+
+Fixed:
+
+- Repository: label names match without case, as on GitHub
+- Repository: *--apply* keeps branch protections the file does not declare
+- Repository: *repository.archived* must be a bool; *protection* may be null
+- Repository: empty lists in the declaration trigger no GitHub read
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): CLI, Repository
+
 ## [2.14.0] - 2026-12-18
 
 Added:
