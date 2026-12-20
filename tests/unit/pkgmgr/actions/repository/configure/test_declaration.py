@@ -37,6 +37,10 @@ _INVALID = {
         "secrets:\n  - name: A\n    source: pass\n",
         "secrets[0].entry",
     ),
+    "secret name read as a gh flag": (
+        "secrets:\n  - name: --env-file=/home/u/.env\n    source: stdin\n",
+        "secrets[0].name",
+    ),
     "multiline outside pass": (
         "secrets:\n  - name: A\n    source: stdin\n    multiline: true\n",
         "secrets[0].multiline",

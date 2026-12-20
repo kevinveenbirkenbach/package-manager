@@ -18,6 +18,7 @@ from pkgmgr.actions.repository.configure.secrets import (
     Rotation,
     SecretWrite,
     check_rotation,
+    declared_secrets,
     read_value,
 )
 from pkgmgr.actions.repository.configure.sources import (
@@ -35,8 +36,7 @@ def handle_repo(args, ctx: CLIContext) -> None:
     if args.check and (rotation.selectors or rotation.everything):
         _fail("--rotate and --rotate-all need --dry-run or --apply")
     try:
-        declaration = load(directory)
-        check_rotation(declaration or {}, rotation)
+        declaration = _declaration(directory, rotation, args.check, ctx)
     except DeclarationError as exc:
         _fail(str(exc))
     if declaration is None:
@@ -46,14 +46,22 @@ def handle_repo(args, ctx: CLIContext) -> None:
         slug = origin_slug(directory)
         if args.check:
             _check(slug, declaration)
-            return
-        policy = _policy(ctx.user_config_path)
-        if args.dry_run:
-            _dry_run(slug, declaration, rotation, policy)
+        elif args.dry_run:
+            _dry_run(slug, declaration, rotation)
         else:
-            _apply(slug, declaration, rotation, policy)
-    except (DeclarationError, LiveError) as exc:
+            _apply(slug, declaration, rotation)
+    except LiveError as exc:
         _fail(str(exc))
+
+
+def _declaration(
+    directory: Path, rotation: Rotation, check_only: bool, ctx: CLIContext
+) -> dict | None:
+    declaration = load(directory)
+    check_rotation(declaration or {}, rotation)
+    if declaration is not None and not check_only:
+        check_sources(declared_secrets(declaration), _policy(ctx.user_config_path))
+    return declaration
 
 
 def _policy(user_config_path: str) -> SourcePolicy:
@@ -69,11 +77,8 @@ def _fail(message: str) -> None:
     sys.exit(2)
 
 
-def _dry_run(
-    slug: str, declaration: dict, rotation: Rotation, policy: SourcePolicy
-) -> None:
+def _dry_run(slug: str, declaration: dict, rotation: Rotation) -> None:
     writes = plan(declaration, slug, rotation)
-    check_sources(writes.secrets, policy)
     print(yaml.safe_dump(declaration, sort_keys=False), end="")
     ordered = writes.ordered()
     for item in ordered:
@@ -87,11 +92,8 @@ def _comment(text: str) -> str:
     return "# " + text.encode("unicode_escape").decode("ascii")
 
 
-def _apply(
-    slug: str, declaration: dict, rotation: Rotation, policy: SourcePolicy
-) -> None:
+def _apply(slug: str, declaration: dict, rotation: Rotation) -> None:
     writes = plan(declaration, slug, rotation)
-    check_sources(writes.secrets, policy)
     values = iter([read_value(secret) for secret in writes.secrets])
     ordered = writes.ordered()
     for item in ordered:

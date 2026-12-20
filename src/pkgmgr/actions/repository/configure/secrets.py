@@ -63,18 +63,25 @@ def check_rotation(declaration: dict[str, Any], rotation: Rotation) -> None:
         DeclarationError: A selector names a secret or scope the
             declaration does not declare.
     """
-    declared = _declared(declaration)
+    declared = declared_secrets(declaration)
     for selector in rotation.selectors:
         only = Rotation((selector,), False)
-        if not any(only.picks(environment, name) for environment, name in declared):
+        if not any(only.picks(one.environment, one.item["name"]) for one in declared):
             raise DeclarationError(f"--rotate {selector}: no such declared secret")
 
 
-def _declared(declaration: dict[str, Any]) -> list[tuple[str | None, str]]:
-    found = [(None, item["name"]) for item in _list(declaration, "secrets")]
+def declared_secrets(declaration: dict[str, Any]) -> list[SecretWrite]:
+    """
+    Args:
+        declaration: The merged declaration that load() returned.
+
+    Returns:
+        Every declared secret of every scope, whether GitHub has it or not.
+    """
+    found = [SecretWrite(None, item) for item in _list(declaration, "secrets")]
     for environment in _list(declaration, "environments"):
         found += [
-            (environment["name"], item["name"])
+            SecretWrite(environment["name"], item)
             for item in _list(environment, "secrets")
         ]
     return found

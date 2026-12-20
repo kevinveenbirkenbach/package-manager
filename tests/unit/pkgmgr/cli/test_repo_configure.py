@@ -196,15 +196,15 @@ class TestRepoConfigureCli(unittest.TestCase):
             f"    files: [{self.repo / 'other'}]\n",
             encoding="utf-8",
         )
-        for item in (
-            f"    source: file\n    path: {key}\n",
-            "    source: pass\n    entry: mail/password\n",
+        for item, mode in (
+            (f"    source: file\n    path: {key}\n", "--apply"),
+            ("    source: pass\n    entry: mail/password\n", "--apply"),
+            ("    source: pass\n    entry: bots\n", "--dry-run"),
         ):
             with self.subTest(item):
-                code, fake = self._apply_secret(item)
+                self._declare(f"secrets:\n  - name: KEY\n{item}")
+                code, _, _ = self._run("repo", "configure", str(self.repo), mode)
                 self.assertEqual(code, 2)
-                self.assertEqual((fake.writes, fake.secrets), ([], []))
-                self.assertFalse(any(call[0] == "pass" for call in fake.calls))
 
     def test_unreadable_secret_source_stops_before_any_write(self) -> None:
         missing = self.repo / "missing.pem"

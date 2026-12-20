@@ -53,7 +53,7 @@ def source_policy(user_config: dict[str, Any]) -> SourcePolicy:
 
 
 def _mapping(parent: dict[str, Any], key: str, label: str) -> dict[str, Any]:
-    if key not in parent:
+    if key not in parent or parent[key] is None:
         return {}
     if not isinstance(parent[key], dict):
         raise DeclarationError(f"user config: {label}: must be a mapping")
@@ -71,10 +71,10 @@ def _strings(sources: dict[str, Any], key: str) -> list[str]:
     return value
 
 
-def check_sources(writes: list[SecretWrite], policy: SourcePolicy) -> None:
+def check_sources(secrets: list[SecretWrite], policy: SourcePolicy) -> None:
     """
     Args:
-        writes: The planned secret writes, before any value is read.
+        secrets: Every declared secret, before any value is read.
         policy: What the user config allows declared sources to read.
 
     Raises:
@@ -82,9 +82,9 @@ def check_sources(writes: list[SecretWrite], policy: SourcePolicy) -> None:
             allow-list; every such secret is named.
     """
     refused = [
-        f"{write}: {reason}"
-        for write in writes
-        if (reason := _refusal(write.item, policy)) is not None
+        f"{secret}: {reason}"
+        for secret in secrets
+        if (reason := _refusal(secret.item, policy)) is not None
     ]
     if refused:
         raise DeclarationError(
@@ -97,17 +97,21 @@ def _refusal(item: dict, policy: SourcePolicy) -> str | None:
         entry = item["entry"]
         return None if _pass_allowed(entry, policy) else f"pass entry {entry}"
     if item["source"] == "file" and "path" in item:
-        path = Path(item["path"]).expanduser().resolve()
-        allowed = any(path.is_relative_to(folder) for folder in policy.file_dirs)
+        allowed = _file_allowed(item["path"], policy)
         return None if allowed else f"file {item['path']}"
     return None
+
+
+def _file_allowed(declared: str, policy: SourcePolicy) -> bool:
+    try:
+        path = Path(declared).expanduser().resolve()
+    except (OSError, RuntimeError):
+        return False
+    return any(path.is_relative_to(folder) for folder in policy.file_dirs)
 
 
 def _pass_allowed(entry: str, policy: SourcePolicy) -> bool:
     parts = entry.split("/")
     if entry.startswith("/") or any(part in ("", ".", "..") for part in parts):
         return False
-    return any(
-        entry == prefix or entry.startswith(prefix + "/")
-        for prefix in policy.pass_prefixes
-    )
+    return any(entry.startswith(prefix + "/") for prefix in policy.pass_prefixes)

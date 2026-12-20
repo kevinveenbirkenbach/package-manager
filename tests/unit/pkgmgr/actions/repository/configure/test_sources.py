@@ -36,6 +36,7 @@ class TestSourcePolicy(unittest.TestCase):
         policy = self._policy(**{"pass": ["bots/"]})
         check_sources([_write(source="pass", entry="bots/github/token")], policy)
         for entry in (
+            "bots",
             "botsx/token",
             "bots/../mail/password",
             "/bots/token",
@@ -67,6 +68,11 @@ class TestSourcePolicy(unittest.TestCase):
             check_sources(writes, source_policy({}))
         self.assertIn(str(writes[0]), str(caught.exception))
         self.assertIn(str(writes[1]), str(caught.exception))
+
+    def test_empty_section_allows_nothing(self) -> None:
+        policy = source_policy({"repo_configure": None})
+        with self.assertRaises(DeclarationError):
+            check_sources([_write(source="pass", entry="bots/token")], policy)
 
     def test_malformed_allow_list_is_refused(self) -> None:
         for config in (

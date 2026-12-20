@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,7 @@ import yaml
 
 DECLARATION_PATH = Path(".github") / "repository.yml"
 SECRET_SOURCES = frozenset({"stdin", "prompt", "file", "pass"})
+_SECRET_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _NESTED = {"environments": ("secrets", "variables")}
 _NULL = type(None)
 
@@ -244,6 +246,11 @@ def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
         raise DeclarationError(
             f"{source}: {path}.value: secret values are never declared; "
             "name a source instead"
+        )
+    name = item.get("name")
+    if not isinstance(name, str) or not _SECRET_NAME.fullmatch(name):
+        raise DeclarationError(
+            f"{source}: {path}.name: letters, digits and _ only, not first a digit"
         )
     kind = item.get("source")
     if not isinstance(kind, str) or kind not in SECRET_SOURCES:

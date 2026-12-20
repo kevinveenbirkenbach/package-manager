@@ -62,8 +62,13 @@ class FakeGh:
         return Result(args, 0, "{}", "")
 
     def _secret(self, args: list[str], kwargs: dict) -> Result:
-        environment = args[args.index("--env") + 1] if "--env" in args else None
-        self.secrets.append((args[3], environment, kwargs["input"]))
+        options, name = args[3:-2], args[-1]
+        if args[-2] != "--":
+            raise AssertionError(f"secret name not behind --: {args}")
+        envs = [
+            opt.removeprefix("--env=") for opt in options if opt.startswith("--env=")
+        ]
+        self.secrets.append((name, envs[0] if envs else None, kwargs["input"]))
         return Result(args, 0, "", "")
 
     def _read(self, args: list[str]) -> Result:
