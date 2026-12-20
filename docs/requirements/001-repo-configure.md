@@ -29,7 +29,8 @@ reproducible and checked for drift.
    *automerge-ci* (Cosmos) and *scorecard* (Quality).
 5. **Secrets**: the file names each secret and its source (*stdin*,
    *prompt*, *file* such as an App's .pem key with its path asked at apply
-   time, or a *pass* entry), never a value. *--apply* reads values hidden
+   time, or a *pass* entry, whose first line is sent unless the secret
+   declares *multiline: true*), never a value. *--apply* reads values hidden
    and hands them to GitHub through stdin, never through argv, an
    environment dump or a log line. GitHub returns secret names, never
    values: *--check* compares names only and its report says secret values

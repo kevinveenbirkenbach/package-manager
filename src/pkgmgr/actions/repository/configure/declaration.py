@@ -40,7 +40,13 @@ _ITEM_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
         "variables": list,
     },
     "labels": {"name": str, "color": str, "description": str},
-    "secrets": {"name": str, "source": str, "entry": str, "path": str},
+    "secrets": {
+        "name": str,
+        "source": str,
+        "entry": str,
+        "path": str,
+        "multiline": bool,
+    },
     "variables": {"name": str, "value": str},
     "apps": {"name": str},
 }
@@ -234,6 +240,8 @@ def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
         )
     if kind == "pass" and "entry" not in item:
         raise DeclarationError(f"{source}: {path}.entry: required for source pass")
+    if kind != "pass" and "multiline" in item:
+        raise DeclarationError(f"{source}: {path}.multiline: only for source pass")
 
 
 def _expect(value: Any, kind: type | tuple[type, ...], source: str, path: str) -> None:

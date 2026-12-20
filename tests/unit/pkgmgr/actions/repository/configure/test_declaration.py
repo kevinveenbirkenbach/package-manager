@@ -37,6 +37,14 @@ _INVALID = {
         "secrets:\n  - name: A\n    source: pass\n",
         "secrets[0].entry",
     ),
+    "multiline outside pass": (
+        "secrets:\n  - name: A\n    source: stdin\n    multiline: true\n",
+        "secrets[0].multiline",
+    ),
+    "multiline not a bool": (
+        "secrets:\n  - name: A\n    source: pass\n    entry: e\n    multiline: maybe\n",
+        "secrets[0].multiline",
+    ),
     "duplicate name": ("labels:\n  - name: bug\n  - name: bug\n", "labels[1]"),
     "branch with name and default": (
         "branches:\n  - name: main\n    default: true\n",

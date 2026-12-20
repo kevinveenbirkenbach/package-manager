@@ -175,8 +175,10 @@ def read_value(write: SecretWrite) -> str:
         write: The secret whose value to read from its declared source.
 
     Returns:
-        The value; a trailing newline of stdin, a file or pass is dropped,
-        and a pass entry is sent whole, so a multi-line key stays intact.
+        The value; a trailing newline of stdin, a file or pass is dropped.
+        A pass entry yields its first line, as pass keeps metadata below
+        the password, or the whole entry when the secret declares
+        multiline: true.
 
     Raises:
         LiveError: The source cannot be read, ends before a value, or
@@ -202,7 +204,8 @@ def _read(write: SecretWrite) -> str:
         return sys.stdin.read().rstrip("\n")
     if source == "file":
         return _file(write)
-    return _pass(item["entry"])
+    entry = _pass(item["entry"])
+    return entry if item.get("multiline") else entry.split("\n", 1)[0]
 
 
 def _prompt(write: SecretWrite) -> str:
