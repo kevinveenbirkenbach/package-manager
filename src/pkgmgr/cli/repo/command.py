@@ -33,10 +33,8 @@ from pkgmgr.core.config.load import load_user_config
 def handle_repo(args, ctx: CLIContext) -> None:
     directory = Path(args.directory)
     rotation = Rotation(tuple(args.rotate), args.rotate_all)
-    if args.check and (rotation.selectors or rotation.everything):
-        _fail("--rotate and --rotate-all need --dry-run or --apply")
     try:
-        declaration = _declaration(directory, rotation, args.check, ctx)
+        declaration, policy = _declaration(directory, rotation, args.check, ctx)
     except DeclarationError as exc:
         _fail(str(exc))
     if declaration is None:
@@ -49,19 +47,23 @@ def handle_repo(args, ctx: CLIContext) -> None:
         elif args.dry_run:
             _dry_run(slug, declaration, rotation)
         else:
-            _apply(slug, declaration, rotation)
+            _apply(slug, declaration, rotation, policy)
     except LiveError as exc:
         _fail(str(exc))
 
 
 def _declaration(
     directory: Path, rotation: Rotation, check_only: bool, ctx: CLIContext
-) -> dict | None:
+) -> tuple[dict | None, SourcePolicy]:
+    if check_only and (rotation.selectors or rotation.everything):
+        raise DeclarationError("--rotate and --rotate-all need --dry-run or --apply")
     declaration = load(directory)
     check_rotation(declaration or {}, rotation)
-    if declaration is not None and not check_only:
-        check_sources(declared_secrets(declaration), _policy(ctx.user_config_path))
-    return declaration
+    if declaration is None or check_only:
+        return declaration, SourcePolicy((), ())
+    policy = _policy(ctx.user_config_path)
+    check_sources(declared_secrets(declaration), policy)
+    return declaration, policy
 
 
 def _policy(user_config_path: str) -> SourcePolicy:
@@ -92,9 +94,11 @@ def _comment(text: str) -> str:
     return "# " + text.encode("unicode_escape").decode("ascii")
 
 
-def _apply(slug: str, declaration: dict, rotation: Rotation) -> None:
+def _apply(
+    slug: str, declaration: dict, rotation: Rotation, policy: SourcePolicy
+) -> None:
     writes = plan(declaration, slug, rotation)
-    values = iter([read_value(secret) for secret in writes.secrets])
+    values = iter([read_value(secret, policy) for secret in writes.secrets])
     ordered = writes.ordered()
     for item in ordered:
         if isinstance(item, SecretWrite):

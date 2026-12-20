@@ -3,10 +3,16 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure.declaration import DeclarationError
+from pkgmgr.actions.repository.configure.live import LiveError
 from pkgmgr.actions.repository.configure.secrets import SecretWrite
-from pkgmgr.actions.repository.configure.sources import check_sources, source_policy
+from pkgmgr.actions.repository.configure.sources import (
+    check_sources,
+    read_allowed,
+    source_policy,
+)
 
 
 def _write(**item: object) -> SecretWrite:
@@ -59,6 +65,24 @@ class TestSourcePolicy(unittest.TestCase):
                 with self.subTest(str(path)), self.assertRaises(DeclarationError):
                     check_sources([_write(source="file", path=str(path))], policy)
 
+    def test_read_refuses_a_file_other_than_the_allowed_one(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = Path(tmp).resolve() / "keys"
+            keys.mkdir()
+            (keys / "good.pem").write_text("good\n", encoding="utf-8")
+            outside = keys.parent / "outside.pem"
+            outside.write_text("outside\n", encoding="utf-8")
+            link = keys / "link.pem"
+            link.symlink_to(keys / "good.pem")
+            policy = self._policy(files=[str(keys)])
+            self.assertEqual(read_allowed(str(link), policy), "good\n")
+            real_open = Path.open
+            swapped = patch.object(
+                Path, "open", lambda _self, **kw: real_open(outside, **kw)
+            )
+            with swapped, self.assertRaises(LiveError):
+                read_allowed(str(link), policy)
+
     def test_every_refused_secret_is_named(self) -> None:
         writes = [
             SecretWrite(None, {"name": "A", "source": "pass", "entry": "x"}),
@@ -77,7 +101,7 @@ class TestSourcePolicy(unittest.TestCase):
     def test_malformed_allow_list_is_refused(self) -> None:
         for config in (
             {"repo_configure": []},
-            {"repo_configure": {"secret_sources": {"pass": "bots/"}}},
+            {"repo_configure": {"secret_sources": {"pass": {"bots": True}}}},
             {"repo_configure": {"secret_sources": {"pass": ["/"]}}},
             {"repo_configure": {"secret_sources": {"files": [""]}}},
             {"repo_configure": {"secret_sources": {"env": ["X"]}}},

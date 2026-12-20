@@ -81,6 +81,12 @@ class TestPlan(unittest.TestCase):
         self.assertEqual((result.calls, result.secrets), ([], []))
         self.assertEqual(result.holding, ["secrets"])
 
+    def test_stdin_readers_of_a_repository_that_stays_archived_are_held(self) -> None:
+        readers = [{"name": n, "source": "stdin"} for n in ("A", "B")]
+        declaration = {"repository": {"archived": True}, "secrets": readers}
+        result = self._plan(declaration, **{"repos/o/r": {"id": 42, "archived": True}})
+        self.assertEqual((result.secrets, result.holding), ([], ["secrets"]))
+
     def test_rotating_on_an_archived_repository_is_a_live_error(self) -> None:
         declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
         routes = copy.deepcopy(ROUTES)

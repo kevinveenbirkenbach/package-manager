@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .declaration import DeclarationError
-from .secrets import SecretWrite
+from .live import LiveError
+
+if TYPE_CHECKING:
+    from .secrets import SecretWrite
 
 _KEY = "repo_configure.secret_sources"
 
@@ -102,11 +106,53 @@ def _refusal(item: dict, policy: SourcePolicy) -> str | None:
     return None
 
 
-def _file_allowed(declared: str, policy: SourcePolicy) -> bool:
+def read_allowed(declared: str, policy: SourcePolicy) -> str:
+    """
+    Args:
+        declared: The file path the declaration names.
+        policy: What the user config allows declared sources to read.
+
+    Returns:
+        The file's text, read through the handle whose file the
+        allow-list accepted.
+
+    Raises:
+        LiveError: The open file is not the allowed file the path resolves
+            to now, as when a symlink was swapped after the check.
+        OSError: The file cannot be opened or read.
+        UnicodeDecodeError: The file is not UTF-8.
+    """
+    with Path(declared).expanduser().open(encoding="utf-8") as handle:
+        opened = os.fstat(handle.fileno())
+        if _allowed_inode(declared, policy) != (opened.st_dev, opened.st_ino):
+            raise LiveError(f"file {declared} changed after the allow-list check")
+        return handle.read()
+
+
+def _allowed_inode(declared: str, policy: SourcePolicy) -> tuple[int, int] | None:
+    path = _resolved(declared)
+    if path is None or not _inside(path, policy):
+        return None
     try:
-        path = Path(declared).expanduser().resolve()
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
+def _file_allowed(declared: str, policy: SourcePolicy) -> bool:
+    path = _resolved(declared)
+    return path is not None and _inside(path, policy)
+
+
+def _resolved(declared: str) -> Path | None:
+    try:
+        return Path(declared).expanduser().resolve()
     except (OSError, RuntimeError):
-        return False
+        return None
+
+
+def _inside(path: Path, policy: SourcePolicy) -> bool:
     return any(path.is_relative_to(folder) for folder in policy.file_dirs)
 
 

@@ -12,7 +12,7 @@ from .check import (
     section_report,
 )
 from .live import LiveError, Unreadable, gh_get, gh_list
-from .secrets import Rotation, SecretWrite, secret_writes
+from .secrets import Rotation, SecretWrite, one_stdin_reader, secret_writes
 
 NOT_APPLIED = "not applied by this pkgmgr version"
 PROTECTION_KEYS = (
@@ -112,21 +112,35 @@ def _secrets(
     repo: dict,
     rotation: Rotation,
 ) -> None:
-    waiting = frozenset(
-        item["name"]
-        for item in declaration.get("environments") or []
-        if f"environments[{item['name']}]" in result.holding
-    )
+    waiting = _waiting(result, declaration)
     writes, held = secret_writes(declaration, slug, rotation, waiting)
     for part, reason in held:
         result.hold(part, f"{part}: {reason}")
-    unarchive = Call("PATCH", f"repos/{slug}", {"archived": False})
-    if writes and repo.get("archived") and unarchive not in result.calls:
-        if any(rotation.picks(w.environment, w.item["name"]) for w in writes):
-            raise LiveError("--rotate: the repository is archived")
-        result.hold("secrets", "secrets: not written while the repository is archived")
+    if writes and _stays_archived(result, repo, slug):
+        _hold_archived(result, writes, rotation)
     else:
+        one_stdin_reader(writes)
         result.secrets = writes
+
+
+def _waiting(result: Plan, declaration: dict[str, Any]) -> frozenset[str]:
+    names = [item["name"] for item in declaration.get("environments") or []]
+    return frozenset(
+        name for name in names if f"environments[{name}]" in result.holding
+    )
+
+
+def _stays_archived(result: Plan, repo: dict, slug: str) -> bool:
+    unarchive = Call("PATCH", f"repos/{slug}", {"archived": False})
+    return bool(repo.get("archived")) and unarchive not in result.calls
+
+
+def _hold_archived(result: Plan, writes: list[SecretWrite], rotation: Rotation) -> None:
+    if any(rotation.picks(w.environment, w.item["name"]) for w in writes):
+        raise LiveError("--rotate: the repository is archived")
+    for write in writes:
+        part = write.part
+        result.hold(part, f"{part}: not written while the repository is archived")
 
 
 def _archive_last(result: Plan, slug: str) -> None:

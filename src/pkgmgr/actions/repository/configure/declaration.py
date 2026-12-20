@@ -9,7 +9,7 @@ import yaml
 
 DECLARATION_PATH = Path(".github") / "repository.yml"
 SECRET_SOURCES = frozenset({"stdin", "prompt", "file", "pass"})
-_SECRET_NAME = re.compile(r"(?!github_)[a-z_][a-z0-9_]*", re.IGNORECASE)
+_SECRET_NAME = re.compile(r"(?!github_)[a-z_][a-z0-9_]*", re.IGNORECASE | re.ASCII)
 _NESTED = {"environments": ("secrets", "variables")}
 _NULL = type(None)
 
@@ -94,21 +94,27 @@ def load(repo_dir: Path) -> dict[str, Any] | None:
 
 
 def _validate_merged_secrets(merged: dict[str, Any]) -> None:
+    environments = merged.get("environments", [])
+    _unique_ignoring_case("environments", environments)
     scopes = [("secrets", merged.get("secrets", []))] + [
         (f"environments[{env['name']}].secrets", env.get("secrets", []))
-        for env in merged.get("environments", [])
+        for env in environments
     ]
     for path, items in scopes:
-        seen: set[str] = set()
         for item in items:
-            where = f"{path}[{item['name']}]"
-            _validate_secret(item, "merged declaration", where)
-            if item["name"].upper() in seen:
-                raise DeclarationError(
-                    f"merged declaration: {where}: GitHub ignores case in "
-                    "secret names; declared twice"
-                )
-            seen.add(item["name"].upper())
+            _validate_secret(item, "merged declaration", f"{path}[{item['name']}]")
+        _unique_ignoring_case(path, items)
+
+
+def _unique_ignoring_case(path: str, items: list[dict[str, Any]]) -> None:
+    seen: set[str] = set()
+    for item in items:
+        if item["name"].upper() in seen:
+            raise DeclarationError(
+                f"merged declaration: {path}[{item['name']}]: GitHub ignores "
+                "case in this name; declared twice"
+            )
+        seen.add(item["name"].upper())
 
 
 def _profile(name: Any, where: str) -> dict[str, Any]:

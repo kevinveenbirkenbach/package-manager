@@ -41,6 +41,14 @@ _INVALID = {
         "secrets:\n  - name: --env-file=/home/u/.env\n    source: stdin\n",
         "secrets[0].name",
     ),
+    "secret name with a non-ASCII letter": (
+        "secrets:\n  - name: ſECRET\n    source: stdin\n",
+        "secrets[0].name",
+    ),
+    "environment names differing only in case": (
+        "environments:\n  - name: prod\n  - name: Prod\n",
+        "environments[Prod]",
+    ),
     "secret name GitHub reserves": (
         "secrets:\n  - name: github_pat\n    source: stdin\n",
         "secrets[0].name",

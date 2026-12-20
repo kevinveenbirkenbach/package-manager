@@ -146,6 +146,21 @@ def gh_secret_set(slug: str, environment: str | None, name: str, value: str) -> 
         raise LiveError(f"gh secret set {name} failed with {reason}")
 
 
+def run_tool(args: list[str]) -> subprocess.CompletedProcess:
+    """
+    Args:
+        args: argv of a local tool, run without a shell and with stdin
+            closed.
+
+    Returns:
+        The finished process with its output captured as text.
+
+    Raises:
+        LiveError: The tool cannot start.
+    """
+    return _start(args, None, None, None)
+
+
 def _start(
     args: list[str],
     cwd: Path | None,

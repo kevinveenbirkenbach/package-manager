@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import getpass
 import os
-import subprocess
 import sys
 import warnings
 from dataclasses import dataclass
@@ -11,7 +10,8 @@ from typing import Any
 from urllib.parse import quote
 
 from .declaration import DeclarationError
-from .live import LiveError, Unreadable, gh_get, gh_list
+from .live import LiveError, Unreadable, gh_get, gh_list, run_tool
+from .sources import SourcePolicy, read_allowed
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,12 @@ class SecretWrite:
 
     environment: str | None
     item: dict
+
+    @property
+    def part(self) -> str:
+        if self.environment is None:
+            return "secrets"
+        return f"environments[{self.environment}].secrets"
 
     def __str__(self) -> str:
         scope = (
@@ -114,8 +120,8 @@ def secret_writes(
         be planned; only GET requests are made.
 
     Raises:
-        LiveError: More than one write would read stdin, or a secret
-            picked by rotation lies in a scope that cannot be planned.
+        LiveError: A secret picked by rotation lies in a scope that cannot
+            be planned.
     """
     writes: list[SecretWrite] = []
     held: list[tuple[str, str]] = []
@@ -131,7 +137,6 @@ def secret_writes(
         if any(rotation.picks(name, item["name"]) for item in declared):
             raise LiveError(f"--rotate: {part} {reason}")
         held.append((part, reason))
-    _one_stdin_reader(writes)
     return writes, held
 
 
@@ -147,7 +152,14 @@ def _scopes(
     return [scope for scope in found if scope[3]]
 
 
-def _one_stdin_reader(writes: list[SecretWrite]) -> None:
+def one_stdin_reader(writes: list[SecretWrite]) -> None:
+    """
+    Args:
+        writes: The secret writes this run sends.
+
+    Raises:
+        LiveError: More than one of them would read stdin.
+    """
     readers = [write for write in writes if _reads_stdin(write.item)]
     if len(readers) > 1:
         names = ", ".join(str(write) for write in readers)
@@ -177,10 +189,12 @@ def _scope(
     ]
 
 
-def read_value(write: SecretWrite) -> str:
+def read_value(write: SecretWrite, policy: SourcePolicy) -> str:
     """
     Args:
         write: The secret whose value to read from its declared source.
+        policy: The allow-list a declared file path is checked against
+            again on the open file.
 
     Returns:
         The value; a trailing newline of stdin, a file or pass is dropped.
@@ -193,7 +207,7 @@ def read_value(write: SecretWrite) -> str:
             yields an empty value.
     """
     try:
-        value = _read(write)
+        value = _read(write, policy)
     except EOFError as exc:
         raise LiveError(f"{write}: input ended before a value was read") from exc
     if not value:
@@ -201,7 +215,7 @@ def read_value(write: SecretWrite) -> str:
     return value
 
 
-def _read(write: SecretWrite) -> str:
+def _read(write: SecretWrite, policy: SourcePolicy) -> str:
     item = write.item
     source = item["source"]
     if source == "prompt":
@@ -211,7 +225,7 @@ def _read(write: SecretWrite) -> str:
             raise LiveError(f"{write}: stdin is a terminal; declare source: prompt")
         return sys.stdin.read().rstrip("\n")
     if source == "file":
-        return _file(write)
+        return _file(write, policy)
     entry = _pass(item["entry"])
     return entry if item.get("multiline") else entry.split("\n", 1)[0]
 
@@ -225,10 +239,16 @@ def _prompt(write: SecretWrite) -> str:
             raise LiveError(f"{write}: a prompt needs a terminal") from exc
 
 
-def _file(write: SecretWrite) -> str:
-    path = write.item["path"] if "path" in write.item else input(f"{write} file: ")
+def _file(write: SecretWrite, policy: SourcePolicy) -> str:
+    declared = "path" in write.item
+    path = write.item["path"] if declared else input(f"{write} file: ")
     try:
-        return Path(path).expanduser().read_text(encoding="utf-8").rstrip("\n")
+        text = (
+            read_allowed(path, policy)
+            if declared
+            else Path(path).expanduser().read_text(encoding="utf-8")
+        )
+        return text.rstrip("\n")
     except (OSError, UnicodeDecodeError) as exc:
         raise LiveError(f"{write}: cannot read {path}: {type(exc).__name__}") from exc
 
@@ -242,16 +262,7 @@ def _store() -> Path:
 def _pass(entry: str) -> str:
     if not (_store() / f"{entry}.gpg").is_file():
         raise LiveError(f"pass entry {entry} is not a password file")
-    try:
-        proc = subprocess.run(
-            ["pass", "show", "--", entry],
-            capture_output=True,
-            text=True,
-            check=False,
-            stdin=subprocess.DEVNULL,
-        )
-    except OSError as exc:
-        raise LiveError(f"pass cannot start: {exc.strerror}") from exc
+    proc = run_tool(["pass", "show", "--", entry])
     if proc.returncode != 0:
         raise LiveError(f"pass show {entry} failed with exit {proc.returncode}")
     return proc.stdout.rstrip("\n")
