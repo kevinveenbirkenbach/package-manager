@@ -84,7 +84,7 @@ def plan(declaration: dict[str, Any], slug: str) -> Plan:
     repo = repository(slug)
     result = Plan()
     for section, planner in _PLANNERS.items():
-        if section not in declaration:
+        if not declaration.get(section):
             continue
         seen = _seen_by(section, repo, declaration)
         _guarded(result, section, planner, (result, slug, seen, declaration[section]))
@@ -195,7 +195,7 @@ def _environment(result: Plan, slug: str, repo: dict, item: dict) -> None:
     exists = live_environment is not None
     steps = (("variables", _environment_variables), ("secrets", _environment_secrets))
     for key, step in steps:
-        if key in item:
+        if item.get(key):
             where = f"environments[{name}].{key}"
             _guarded(result, where, step, (result, where, item[key], path, exists))
 

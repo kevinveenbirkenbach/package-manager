@@ -102,6 +102,23 @@ class TestPlan(unittest.TestCase):
                 self.assertTrue(reported.startswith("repository.archived"))
                 self.assertTrue(reported.endswith(part))
 
+    def test_empty_lists_read_nothing_and_hold_nothing(self) -> None:
+        forbidden = {
+            "repos/o/r/actions/secrets": FORBIDDEN,
+            f"{ENV}/secrets": FORBIDDEN,
+        }
+        forbidden.update({"repos/o/r/actions/variables": FORBIDDEN})
+        empty = {"secrets": [], "variables": []}
+        result = self._archive_plan(
+            True,
+            {**forbidden, "repos/o/r/labels": FORBIDDEN},
+            labels=[],
+            environments=[{"name": "updater", **empty}],
+            **empty,
+        )
+        self.assertEqual(result.holding, [])
+        self.assertEqual(result.calls[-1].body, {"archived": True})
+
     def test_archiving_despite_unmanaged_parts_and_present_secrets(self) -> None:
         result = self._archive_plan(
             True,
