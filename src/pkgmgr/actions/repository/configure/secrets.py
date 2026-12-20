@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from .declaration import DeclarationError
 from .live import LiveError, Unreadable, gh_get, gh_list, run_tool
-from .sources import SourcePolicy, read_allowed
+from .sources import SOURCES_KEY, SourcePolicy, read_allowed, refusal
 
 
 @dataclass(frozen=True)
@@ -92,6 +92,27 @@ def declared_secrets(declaration: dict[str, Any]) -> list[SecretWrite]:
             for item in _list(environment, "secrets")
         ]
     return found
+
+
+def check_sources(secrets: list[SecretWrite], policy: SourcePolicy) -> None:
+    """
+    Args:
+        secrets: Every declared secret, before any value is read.
+        policy: What the user config allows declared sources to read.
+
+    Raises:
+        DeclarationError: A declared pass entry or file lies outside the
+            allow-list; every such secret is named.
+    """
+    refused = [
+        f"{secret}: {reason}"
+        for secret in secrets
+        if (reason := refusal(secret.item, policy)) is not None
+    ]
+    if refused:
+        raise DeclarationError(
+            f"not allowed by {SOURCES_KEY} in the user config: " + "; ".join(refused)
+        )
 
 
 def _list(mapping: dict[str, Any], key: str) -> list[dict]:

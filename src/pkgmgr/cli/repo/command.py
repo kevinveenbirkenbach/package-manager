@@ -18,14 +18,11 @@ from pkgmgr.actions.repository.configure.secrets import (
     Rotation,
     SecretWrite,
     check_rotation,
+    check_sources,
     declared_secrets,
     read_value,
 )
-from pkgmgr.actions.repository.configure.sources import (
-    SourcePolicy,
-    check_sources,
-    source_policy,
-)
+from pkgmgr.actions.repository.configure.sources import SourcePolicy, source_policy
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.config.load import load_user_config
 

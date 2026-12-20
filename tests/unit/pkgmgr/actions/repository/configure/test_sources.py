@@ -1,18 +1,14 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure.declaration import DeclarationError
 from pkgmgr.actions.repository.configure.live import LiveError
-from pkgmgr.actions.repository.configure.secrets import SecretWrite
-from pkgmgr.actions.repository.configure.sources import (
-    check_sources,
-    read_allowed,
-    source_policy,
-)
+from pkgmgr.actions.repository.configure.secrets import SecretWrite, check_sources
+from pkgmgr.actions.repository.configure.sources import read_allowed, source_policy
 
 
 def _write(**item: object) -> SecretWrite:
@@ -75,13 +71,19 @@ class TestSourcePolicy(unittest.TestCase):
             link = keys / "link.pem"
             link.symlink_to(keys / "good.pem")
             policy = self._policy(files=[str(keys)])
+            check_sources([_write(source="file", path=str(link))], policy)
             self.assertEqual(read_allowed(str(link), policy), "good\n")
-            real_open = Path.open
-            swapped = patch.object(
-                Path, "open", lambda _self, **kw: real_open(outside, **kw)
-            )
-            with swapped, self.assertRaises(LiveError):
+            link.unlink()
+            link.symlink_to(outside)
+            with self.assertRaises(LiveError):
                 read_allowed(str(link), policy)
+
+    def test_read_refuses_a_fifo_without_blocking(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            keys = Path(tmp).resolve()
+            os.mkfifo(keys / "pipe.pem")
+            with self.assertRaises(LiveError):
+                read_allowed(str(keys / "pipe.pem"), self._policy(files=[str(keys)]))
 
     def test_every_refused_secret_is_named(self) -> None:
         writes = [
