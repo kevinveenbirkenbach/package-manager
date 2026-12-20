@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import io
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,7 +17,7 @@ from pkgmgr.actions.repository.configure.secrets import (
     secret_writes,
 )
 
-from .fake_gh import GITHUB_ORIGIN, FakeGh
+from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh, Result
 
 ENV = "repos/o/r/environments/updater"
 DECLARATION: dict[str, Any] = {
@@ -45,13 +44,48 @@ def _rotation(*selectors: str) -> Rotation:
 
 
 class TestSecretWrites(unittest.TestCase):
+    def _plan(
+        self, declaration: dict, waiting: frozenset[str], **changes: Any
+    ) -> tuple[list[tuple[str | None, str]], list[str]]:
+        routes = {**ROUTES, **changes}
+        with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
+            writes, held = secret_writes(declaration, "o/r", _rotation(), waiting)
+        names = [(write.environment, write.item["name"]) for write in writes]
+        return names, [part for part, _ in held]
+
     def _writes(
         self, declaration: dict, rotation: Rotation, **changes: Any
     ) -> list[tuple[str | None, str]]:
         routes = {**ROUTES, **changes}
         with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
-            writes = secret_writes(declaration, "o/r", rotation)
+            writes, _ = secret_writes(declaration, "o/r", rotation, frozenset())
         return [(write.environment, write.item["name"]) for write in writes]
+
+    def test_unreadable_scope_holds_only_itself(self) -> None:
+        writes, held = self._plan(
+            DECLARATION,
+            frozenset(),
+            **{
+                "repos/o/r/actions/secrets": {"secrets": []},
+                f"{ENV}/secrets": FORBIDDEN,
+            },
+        )
+        self.assertEqual(writes, [(None, "TOKEN")])
+        self.assertEqual(held, ["environments[updater].secrets"])
+
+    def test_secrets_of_a_waiting_environment_are_held_unread(self) -> None:
+        writes, held = self._plan(DECLARATION, frozenset({"updater"}), **{ENV: None})
+        self.assertEqual((writes, held), ([], ["environments[updater].secrets"]))
+
+    def test_a_file_without_path_reads_stdin_too(self) -> None:
+        declaration = {
+            "secrets": [
+                {"name": "A", "source": "stdin"},
+                {"name": "B", "source": "file"},
+            ]
+        }
+        with self.assertRaisesRegex(LiveError, "only one secret per run"):
+            self._writes(declaration, _rotation())
 
     def test_secrets_present_by_name_are_not_sent_again(self) -> None:
         self.assertEqual(self._writes(DECLARATION, _rotation()), [])
@@ -118,21 +152,29 @@ class TestReadValue(unittest.TestCase):
             write = self._write(source="file", path=str(key))
             self.assertEqual(read_value(write), "pem")
 
-    def test_pass_reads_the_entry(self) -> None:
-        done = subprocess.CompletedProcess([], 0, "secret\n", "")
+    def test_pass_sends_the_whole_entry(self) -> None:
+        done = Result([], 0, "line1\nline2\n", "")
         with patch("subprocess.run", return_value=done) as run:
             self.assertEqual(
-                read_value(self._write(source="pass", entry="e")), "secret"
+                read_value(self._write(source="pass", entry="e")), "line1\nline2"
             )
         self.assertEqual(run.call_args.args[0], ["pass", "show", "e"])
 
     def test_failing_pass_raises_without_its_output(self) -> None:
-        failed = subprocess.CompletedProcess([], 1, "", "not in the store")
-        with (
-            patch("subprocess.run", return_value=failed),
-            self.assertRaisesRegex(LiveError, "exit 1"),
-        ):
+        failed = Result([], 1, "", "not in the store")
+        with patch("subprocess.run", return_value=failed), self.assertRaises(LiveError):
             read_value(self._write(source="pass", entry="e"))
+
+    def test_input_ending_early_is_a_live_error(self) -> None:
+        with (
+            patch("builtins.input", side_effect=EOFError),
+            self.assertRaises(LiveError),
+        ):
+            read_value(self._write(source="file"))
+
+    def test_empty_value_is_a_live_error(self) -> None:
+        with patch("sys.stdin", io.StringIO("\n")), self.assertRaises(LiveError):
+            read_value(self._write(source="stdin"))
 
 
 class TestGhSecretSet(unittest.TestCase):

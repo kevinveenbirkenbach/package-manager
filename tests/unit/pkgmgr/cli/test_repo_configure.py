@@ -166,12 +166,37 @@ class TestRepoConfigureCli(unittest.TestCase):
         leaks = [arg for call in fake.calls for arg in call] + [out, err]
         self.assertFalse(any("unique-secret-value" in text for text in leaks))
 
+    def test_unreadable_secret_source_stops_before_any_write(self) -> None:
+        missing = self.repo / "missing.pem"
+        self._declare(
+            "repository:\n  allow_auto_merge: true\n"
+            f"secrets:\n  - name: KEY\n    source: file\n    path: {missing}\n"
+        )
+        fake = FakeGh(
+            {
+                "repos/o/r": {"id": 1, "allow_auto_merge": False},
+                "repos/o/r/actions/secrets": {"secrets": []},
+            },
+            GITHUB_ORIGIN,
+            writable=True,
+        )
+        with patch("subprocess.run", fake):
+            code, _, _ = self._run("repo", "configure", str(self.repo), "--apply")
+        self.assertEqual(code, 2)
+        self.assertEqual((fake.writes, fake.secrets), ([], []))
+
     def test_rotate_is_refused_before_any_call(self) -> None:
         self._declare("secrets:\n  - name: TOKEN\n    source: prompt\n")
         for argv in (("--check", "--rotate", "TOKEN"), ("--apply", "--rotate", "X")):
             with self.subTest(argv):
                 code, _, _ = self._run("repo", "configure", str(self.repo), *argv)
                 self.assertEqual(code, 2)
+
+    def test_rotate_without_a_declaration_is_refused(self) -> None:
+        code, _, _ = self._run(
+            "repo", "configure", str(self.repo), "--apply", "--rotate", "TOKEN"
+        )
+        self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

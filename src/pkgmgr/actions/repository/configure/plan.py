@@ -99,7 +99,7 @@ def plan(declaration: dict[str, Any], slug: str, rotation: Rotation) -> Plan:
             continue
         seen = _seen_by(section, repo, declaration)
         _guarded(result, section, planner, (result, slug, seen, declaration[section]))
-    _guarded(result, "secrets", _secrets, (result, declaration, slug, rotation))
+    _secrets(result, declaration, slug, rotation)
     _archive_last(result, slug)
     return result
 
@@ -107,7 +107,14 @@ def plan(declaration: dict[str, Any], slug: str, rotation: Rotation) -> Plan:
 def _secrets(
     result: Plan, declaration: dict[str, Any], slug: str, rotation: Rotation
 ) -> None:
-    result.secrets = secret_writes(declaration, slug, rotation)
+    waiting = frozenset(
+        item["name"]
+        for item in declaration.get("environments") or []
+        if f"environments[{item['name']}]" in result.holding
+    )
+    result.secrets, held = secret_writes(declaration, slug, rotation, waiting)
+    for part, reason in held:
+        result.hold(part, f"{part}: {reason}")
 
 
 def _archive_last(result: Plan, slug: str) -> None:

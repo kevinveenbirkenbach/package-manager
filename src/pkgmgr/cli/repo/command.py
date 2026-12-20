@@ -30,8 +30,7 @@ def handle_repo(args, _ctx: CLIContext) -> None:
         _fail("--rotate and --rotate-all need --dry-run or --apply")
     try:
         declaration = load(directory)
-        if declaration is not None:
-            check_rotation(declaration, rotation)
+        check_rotation(declaration or {}, rotation)
     except DeclarationError as exc:
         _fail(str(exc))
     if declaration is None:
@@ -71,11 +70,11 @@ def _comment(text: str) -> str:
 
 def _apply(slug: str, declaration: dict, rotation: Rotation) -> None:
     writes = plan(declaration, slug, rotation)
+    values = iter([read_value(secret) for secret in writes.secrets])
     ordered = writes.ordered()
     for item in ordered:
         if isinstance(item, SecretWrite):
-            value = read_value(item)
-            gh_secret_set(slug, item.environment, item.item["name"], value)
+            gh_secret_set(slug, item.environment, item.item["name"], next(values))
         else:
             gh_write(item.method, item.path, item.body)
         print(f"[applied] {item}")

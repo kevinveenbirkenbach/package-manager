@@ -87,7 +87,11 @@ class TestPlan(unittest.TestCase):
             ("security", {"security": {"secret_scanning": {"status": "on"}}}, {}),
             ("variables[NEW]", {"variables": [{"name": "NEW"}]}, {}),
             ("secrets", secrets, {"repos/o/r/actions/secrets": FORBIDDEN}),
-            ("secrets", environments, {f"{ENV}/secrets": FORBIDDEN}),
+            (
+                "environments[updater].secrets",
+                environments,
+                {f"{ENV}/secrets": FORBIDDEN},
+            ),
         ]
         for part, extra, routes in cases:
             with self.subTest(part=part, routes=routes):
@@ -284,7 +288,7 @@ class TestPlan(unittest.TestCase):
                     "wait_timer": 5,
                     "variables": [{"name": "V"}],
                 },
-                {"name": "other"},
+                {"name": "other", "secrets": [NEW_SECRET]},
                 {"name": "last"},
             ]
         }
@@ -302,7 +306,11 @@ class TestPlan(unittest.TestCase):
         )
         self.assertEqual(
             result.holding,
-            ["environments[updater].variables", "environments[other]"],
+            [
+                "environments[updater].variables",
+                "environments[other]",
+                "environments[other].secrets",
+            ],
         )
 
     def test_protection_follows_a_declared_default_branch_change(self) -> None:

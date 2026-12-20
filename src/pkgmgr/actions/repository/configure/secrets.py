@@ -9,7 +9,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .declaration import DeclarationError
-from .live import LiveError, gh_get, gh_list
+from .live import LiveError, Unreadable, gh_get, gh_list
 
 
 @dataclass(frozen=True)
@@ -86,33 +86,56 @@ def _list(mapping: dict[str, Any], key: str) -> list[dict]:
 
 
 def secret_writes(
-    declaration: dict[str, Any], slug: str, rotation: Rotation
-) -> list[SecretWrite]:
+    declaration: dict[str, Any],
+    slug: str,
+    rotation: Rotation,
+    waiting: frozenset[str],
+) -> tuple[list[SecretWrite], list[tuple[str, str]]]:
     """
     Args:
         declaration: The merged declaration that load() returned.
         slug: owner/name of the GitHub repository.
         rotation: Which existing secrets to send again.
+        waiting: Environments whose own write this run cannot make; their
+            secrets wait for them.
 
     Returns:
         One write per declared secret that is missing by name or picked
-        by rotation; only GET requests are made.
+        by rotation, and the part and reason of every scope that cannot
+        be planned; only GET requests are made.
 
     Raises:
-        LiveError: More than one write would read its value from stdin.
+        LiveError: More than one write would read stdin.
     """
-    writes = _scope(
-        None, f"repos/{slug}/actions", _list(declaration, "secrets"), rotation
-    )
+    scopes = [(None, "secrets", f"repos/{slug}/actions", declaration)]
     for environment in _list(declaration, "environments"):
         name = environment["name"]
         path = f"repos/{slug}/environments/{quote(name, safe='')}"
-        writes += _scope(name, path, _list(environment, "secrets"), rotation)
-    readers = [write for write in writes if write.item["source"] == "stdin"]
+        scopes.append((name, f"environments[{name}].secrets", path, environment))
+    writes: list[SecretWrite] = []
+    held: list[tuple[str, str]] = []
+    for name, part, path, owner in scopes:
+        declared = _list(owner, "secrets")
+        if not declared:
+            continue
+        if name in waiting:
+            held.append((part, "waits for its environment"))
+            continue
+        try:
+            writes += _scope(name, path, declared, rotation)
+        except Unreadable:
+            held.append((part, "the token may not read it"))
+    readers = [write for write in writes if _reads_stdin(write.item)]
     if len(readers) > 1:
         names = ", ".join(str(write) for write in readers)
         raise LiveError(f"only one secret per run may read stdin: {names}")
-    return writes
+    return writes, held
+
+
+def _reads_stdin(item: dict) -> bool:
+    return item["source"] == "stdin" or (
+        item["source"] == "file" and "path" not in item
+    )
 
 
 def _scope(
@@ -138,11 +161,23 @@ def read_value(write: SecretWrite) -> str:
         write: The secret whose value to read from its declared source.
 
     Returns:
-        The value; a trailing newline of stdin, a file or pass is dropped.
+        The value; a trailing newline of stdin, a file or pass is dropped,
+        and a pass entry is sent whole, so a multi-line key stays intact.
 
     Raises:
-        LiveError: The source cannot be read.
+        LiveError: The source cannot be read, ends before a value, or
+            yields an empty value.
     """
+    try:
+        value = _read(write)
+    except EOFError as exc:
+        raise LiveError(f"{write}: input ended before a value was read") from exc
+    if not value:
+        raise LiveError(f"{write}: empty value")
+    return value
+
+
+def _read(write: SecretWrite) -> str:
     item = write.item
     source = item["source"]
     if source == "prompt":
