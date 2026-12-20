@@ -14,24 +14,25 @@ from pkgmgr.actions.repository.configure.live import (
     gh_write,
     origin_slug,
 )
-from pkgmgr.actions.repository.configure.plan import Plan, plan
+from pkgmgr.actions.repository.configure.plan import plan
 from pkgmgr.actions.repository.configure.secrets import (
     Rotation,
+    SecretWrite,
     check_rotation,
+    check_sources,
+    declared_secrets,
     read_value,
 )
+from pkgmgr.actions.repository.configure.sources import SourcePolicy, source_policy
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.core.config.load import load_user_config
 
 
-def handle_repo(args, _ctx: CLIContext) -> None:
+def handle_repo(args, ctx: CLIContext) -> None:
     directory = Path(args.directory)
     rotation = Rotation(tuple(args.rotate), args.rotate_all)
-    if args.check and (rotation.selectors or rotation.everything):
-        _fail("--rotate and --rotate-all need --dry-run or --apply")
     try:
-        declaration = load(directory)
-        if declaration is not None:
-            check_rotation(declaration, rotation)
+        declaration, policy = _declaration(directory, rotation, args.check, ctx)
     except DeclarationError as exc:
         _fail(str(exc))
     if declaration is None:
@@ -44,9 +45,31 @@ def handle_repo(args, _ctx: CLIContext) -> None:
         elif args.dry_run:
             _dry_run(slug, declaration, rotation)
         else:
-            _apply(slug, declaration, rotation)
+            _apply(slug, declaration, rotation, policy)
     except LiveError as exc:
         _fail(str(exc))
+
+
+def _declaration(
+    directory: Path, rotation: Rotation, check_only: bool, ctx: CLIContext
+) -> tuple[dict | None, SourcePolicy]:
+    if check_only and (rotation.selectors or rotation.everything):
+        raise DeclarationError("--rotate and --rotate-all need --dry-run or --apply")
+    declaration = load(directory)
+    check_rotation(declaration or {}, rotation)
+    if declaration is None or check_only:
+        return declaration, SourcePolicy((), ())
+    policy = _policy(ctx.user_config_path)
+    check_sources(declared_secrets(declaration), policy)
+    return declaration, policy
+
+
+def _policy(user_config_path: str) -> SourcePolicy:
+    try:
+        user_config = load_user_config(user_config_path)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, TypeError) as exc:
+        raise DeclarationError(f"user config: {exc}") from exc
+    return source_policy(user_config)
 
 
 def _label(step: Step) -> str:
@@ -61,35 +84,37 @@ def _fail(message: str) -> None:
 def _dry_run(slug: str, declaration: dict, rotation: Rotation) -> None:
     writes = plan(declaration, slug, rotation)
     print(yaml.safe_dump(declaration, sort_keys=False), end="")
-    for item in [*writes.calls, *writes.secrets]:
-        print(f"# write: {item}")
+    ordered = writes.ordered()
+    for item in ordered:
+        print(_comment(f"write: {item}"))
     for line in writes.skipped:
-        print(f"# skipped: {line}")
+        print(_comment(f"skipped: {line}"))
     for step in writes.guided:
-        print(f"# {_label(step)}: {step}")
-    count = len(writes.calls) + len(writes.secrets)
-    print(f"# [repo configure] {slug}: {count} writes planned")
+        print(_comment(f"{_label(step)}: {step}"))
+    print(_comment(f"[repo configure] {slug}: {len(ordered)} writes planned"))
 
 
-def _apply(slug: str, declaration: dict, rotation: Rotation) -> None:
+def _comment(text: str) -> str:
+    return "# " + text.encode("unicode_escape").decode("ascii")
+
+
+def _apply(
+    slug: str, declaration: dict, rotation: Rotation, policy: SourcePolicy
+) -> None:
     writes = plan(declaration, slug, rotation)
-    _send(slug, writes)
+    values = iter([read_value(secret, policy) for secret in writes.secrets])
+    ordered = writes.ordered()
+    for item in ordered:
+        if isinstance(item, SecretWrite):
+            gh_secret_set(slug, item.environment, item.item["name"], next(values))
+        else:
+            gh_write(item.method, item.path, item.body)
+        print(f"[applied] {item}")
     for line in writes.skipped:
         print(f"[skipped] {line}")
-    count = len(writes.calls) + len(writes.secrets)
-    print(f"[repo configure] {slug}: {count} writes applied")
+    print(f"[repo configure] {slug}: {len(ordered)} writes applied")
     if _report_steps(writes.guided):
         sys.exit(1)
-
-
-def _send(slug: str, writes: Plan) -> None:
-    for call in writes.calls:
-        gh_write(call.method, call.path, call.body)
-        print(f"[applied] {call}")
-    for secret in writes.secrets:
-        value = read_value(secret)
-        gh_secret_set(slug, secret.environment, secret.item["name"], value)
-        print(f"[applied] {secret}")
 
 
 def _report_steps(steps: list[Step]) -> bool:

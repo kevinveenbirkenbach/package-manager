@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.14.0
+Version:        2.16.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,51 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sun Dec 20 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.16.0-1
+- Added:
+
+- - CLI: *--apply* sends missing secrets to GitHub through stdin, never argv
+- - CLI: *--rotate NAME*, *ENV:NAME*, *:NAME* and *--rotate-all* re-send secrets
+- - CLI: secret sources *prompt*, *stdin*, *file* and *pass*; one stdin per run
+- - CLI: a *pass* secret sends its first line unless it sets *multiline: true*
+- - Config: *repo_configure.secret_sources* allow-lists pass prefixes and dirs
+- - CLI: *--apply* reads every secret before its first write
+
+- Fixed:
+
+- - Repository: secret names must be ASCII identifiers without *GITHUB_*
+- - Repository: names that differ only in case are refused per scope
+- - Repository: a repository that stays archived gets no secret writes
+- - Repository: a declared file is read only when the opened file is allowed
+
+- Upgrade notes:
+
+- - Declared *pass* entries and file paths need *repo_configure.secret_sources*
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): CLI, Repository
+
+* Sun Dec 20 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.15.0-1
+- Added:
+
+- - CLI: *pkgmgr repo configure DIR --apply* writes every drifted setting
+- - CLI: *--dry-run* lists the planned writes as YAML comments, writes nothing
+- - CLI: *--apply* lists unreadable parts, missing secrets and apps as skipped
+- - CLI: *--apply* archives last and unarchives first
+- - CLI: archiving waits while a managed part is unresolved
+
+- Fixed:
+
+- - Repository: label names match without case, as on GitHub
+- - Repository: *--apply* keeps branch protections the file does not declare
+- - Repository: *repository.archived* must be a bool; *protection* may be null
+- - Repository: empty lists in the declaration trigger no GitHub read
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): CLI, Repository
+
 * Fri Dec 18 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.14.0-1
 - Added:
 

@@ -167,17 +167,26 @@ def _guarded(report: Report, where: str, reader: Any, *args: Any) -> Any:
         return None
 
 
+def _fold_actor(actor: Any) -> Any:
+    if isinstance(actor, str):
+        return actor.lower()
+    if not isinstance(actor, dict):
+        return actor
+    return {
+        key: value.lower()
+        if key in ("login", "slug") and isinstance(value, str)
+        else value
+        for key, value in actor.items()
+    }
+
+
 def _environment_rules(report: Report, where: str, item: dict, live: dict) -> None:
     rules = environment_rules(live)
     if "wait_timer" in item:
         timer = rules["wait_timer"]["wait_timer"] if "wait_timer" in rules else 0
         _compare(report, f"{where}.wait_timer", item["wait_timer"], timer)
     if "reviewers" in item:
-        live_reviewers = [
-            {"type": entry["type"], **entry["reviewer"]}
-            for entry in _required_reviewers(rules)
-        ]
-        _compare_list(report, f"{where}.reviewers", item["reviewers"], live_reviewers)
+        _compare_reviewers(report, f"{where}.reviewers", item["reviewers"], rules)
     if "deployment_branch_policy" in item:
         _compare(
             report,
@@ -185,6 +194,21 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
             item["deployment_branch_policy"],
             live.get("deployment_branch_policy"),
         )
+
+
+def _compare_reviewers(report: Report, where: str, declared: list, rules: dict) -> None:
+    live = [
+        _fold_actor({"type": entry["type"], **entry["reviewer"]})
+        for entry in _required_reviewers(rules)
+    ]
+    present = {_identity(entry) for entry in live}
+    missing = [
+        reviewer
+        for reviewer in declared
+        if not _listed(_fold_actor(reviewer), present, live)
+    ]
+    if missing:
+        report.drift.append(f"{where}: {_show(missing)} missing")
 
 
 def environment_reviewers(environment: dict) -> list[dict]:

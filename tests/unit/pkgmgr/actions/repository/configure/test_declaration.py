@@ -37,6 +37,30 @@ _INVALID = {
         "secrets:\n  - name: A\n    source: pass\n",
         "secrets[0].entry",
     ),
+    "secret name read as a gh flag": (
+        "secrets:\n  - name: --env-file=/home/u/.env\n    source: stdin\n",
+        "secrets[0].name",
+    ),
+    "secret name with a non-ASCII letter": (
+        "secrets:\n  - name: ſECRET\n    source: stdin\n",
+        "secrets[0].name",
+    ),
+    "environment names differing only in case": (
+        "environments:\n  - name: prod\n  - name: Prod\n",
+        "environments[Prod]",
+    ),
+    "secret name GitHub reserves": (
+        "secrets:\n  - name: github_pat\n    source: stdin\n",
+        "secrets[0].name",
+    ),
+    "multiline outside pass": (
+        "secrets:\n  - name: A\n    source: stdin\n    multiline: true\n",
+        "secrets[0].multiline",
+    ),
+    "multiline not a bool": (
+        "secrets:\n  - name: A\n    source: pass\n    entry: e\n    multiline: maybe\n",
+        "secrets[0].multiline",
+    ),
     "duplicate name": ("labels:\n  - name: bug\n  - name: bug\n", "labels[1]"),
     "branch with name and default": (
         "branches:\n  - name: main\n    default: true\n",
@@ -63,6 +87,18 @@ _INVALID = {
     "duplicate default branch": (
         "branches:\n  - default: true\n  - default: true\n",
         "branches[1]",
+    ),
+    "default branch not a string": (
+        "repository:\n  default_branch: 2024\n",
+        "repository.default_branch: must be a str",
+    ),
+    "archived not a bool": (
+        'repository:\n  archived: "true"\n',
+        "repository.archived: must be a bool",
+    ),
+    "protection neither dict nor null": (
+        "branches:\n  - default: true\n    protection: yes\n",
+        "branches[0].protection: must be a dict or null",
     ),
 }
 
@@ -130,6 +166,30 @@ class TestDeclaration(unittest.TestCase):
         )
         self.assertNotIn("extends", merged)
 
+    def test_merged_secret_is_validated_again(self) -> None:
+        base = {
+            "environments": [
+                {
+                    "name": "env",
+                    "secrets": [
+                        {"name": "S", "source": "pass", "entry": "e", "multiline": True}
+                    ],
+                }
+            ]
+        }
+        text = (
+            "extends: [base]\nenvironments:\n  - name: env\n"
+            "    secrets:\n      - name: S\n        source: stdin\n"
+        )
+        with self.assertRaises(DeclarationError):
+            self._with_profiles(text, {"base": base})
+
+    def test_secret_names_differing_only_in_case_are_refused(self) -> None:
+        base = {"secrets": [{"name": "BOT_ID", "source": "prompt"}]}
+        text = "extends: [base]\nsecrets:\n  - name: bot_id\n    source: stdin\n"
+        with self.assertRaises(DeclarationError):
+            self._with_profiles(text, {"base": base})
+
     def test_later_profile_merges_into_the_same_default_branch(self) -> None:
         first = {"branches": [{"default": True, "protection": {"x": 1, "y": 1}}]}
         second = {"branches": [{"default": True, "protection": {"y": 2}}]}
@@ -185,6 +245,10 @@ class TestDeclaration(unittest.TestCase):
         ):
             load(self.repo)
         self.assertIn("Permission denied", str(caught.exception))
+
+    def test_null_protection_loads_as_an_unprotected_branch(self) -> None:
+        loaded = self._load("branches:\n  - default: true\n    protection: null\n")
+        self.assertIsNone(loaded["branches"][0]["protection"])
 
     def test_empty_file_is_an_empty_declaration(self) -> None:
         self.assertEqual(self._load(""), {})

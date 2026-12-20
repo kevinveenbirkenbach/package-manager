@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import subprocess
 import unittest
 from typing import Any
 from unittest.mock import patch
@@ -10,10 +9,11 @@ from pkgmgr.actions.repository.configure.live import LiveError, gh_write
 from pkgmgr.actions.repository.configure.plan import Plan, plan
 from pkgmgr.actions.repository.configure.secrets import Rotation
 
-from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh
+from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh, Result
 from .test_check import DECLARATION, ROUTES, SLUG
 
 ENV = "repos/o/r/environments/updater"
+NEW_SECRET = {"name": "NEW", "source": "prompt"}
 
 
 class TestPlan(unittest.TestCase):
@@ -81,6 +81,124 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(
             self._writes(declaration, **{"repos/o/r": live}),
             [("PUT", "repos/o/r/topics", {"names": ["linux", "cli", "nix"]})],
+        )
+
+    def _archive_plan(self, archived: bool, routes: dict, **extra: Any) -> Plan:
+        declaration = {
+            "repository": {"archived": archived, "has_wiki": False, "topics": ["cli"]},
+            "labels": [{"name": "bug", "color": "d73a4a"}],
+            **extra,
+        }
+        live = {"id": 42, "archived": not archived, "has_wiki": True, "topics": []}
+        return self._plan(
+            declaration, **{"repos/o/r": live, "repos/o/r/labels": [], **routes}
+        )
+
+    def test_archiving_is_the_last_write(self) -> None:
+        result = self._archive_plan(True, {}, secrets=[NEW_SECRET])
+        self.assertEqual(
+            [(call.method, call.path) for call in result.calls],
+            [
+                ("PATCH", "repos/o/r"),
+                ("PUT", "repos/o/r/topics"),
+                ("POST", "repos/o/r/labels"),
+            ],
+        )
+        self.assertEqual(result.calls[0].body, {"has_wiki": False})
+        self.assertEqual(result.ordered()[-2:], [*result.secrets, result.archive])
+        self.assertEqual(result.archive.body, {"archived": True})
+
+    def test_secrets_wait_while_the_repository_stays_archived(self) -> None:
+        declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
+        live = {"id": 42, "archived": True}
+        result = self._plan(declaration, **{"repos/o/r": live})
+        self.assertEqual((result.calls, result.secrets), ([], []))
+        self.assertEqual(result.holding, ["secrets"])
+
+    def test_stdin_readers_of_a_repository_that_stays_archived_are_held(self) -> None:
+        readers = [{"name": n, "source": "stdin"} for n in ("A", "B")]
+        declaration = {"repository": {"archived": True}, "secrets": readers}
+        result = self._plan(declaration, **{"repos/o/r": {"id": 42, "archived": True}})
+        self.assertEqual((result.secrets, result.holding), ([], ["secrets"]))
+
+    def test_rotating_on_an_archived_repository_is_a_live_error(self) -> None:
+        declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
+        routes = copy.deepcopy(ROUTES)
+        routes["repos/o/r"] = {"id": 42, "archived": True}
+        with (
+            patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)),
+            self.assertRaises(LiveError),
+        ):
+            plan(declaration, SLUG, Rotation(("NEW",), False))
+
+    def test_secrets_follow_an_unarchiving_write(self) -> None:
+        result = self._archive_plan(False, {}, secrets=[NEW_SECRET])
+        self.assertEqual(result.calls[0].body, {"archived": False})
+        self.assertEqual(len(result.secrets), 1)
+
+    def test_unarchiving_is_the_first_write(self) -> None:
+        calls = self._archive_plan(False, {}).calls
+        self.assertEqual(calls[0].body, {"archived": False})
+        self.assertEqual(calls[1].body, {"has_wiki": False})
+
+    def test_no_archiving_while_a_part_drifts(self) -> None:
+        secrets = {"secrets": [NEW_SECRET]}
+        environments = {"environments": [{"name": "updater", **secrets}]}
+        cases = [
+            ("labels", {}, {"repos/o/r/labels": FORBIDDEN}),
+            ("security", {"security": {"secret_scanning": {"status": "on"}}}, {}),
+            ("variables[NEW]", {"variables": [{"name": "NEW"}]}, {}),
+            ("secrets", secrets, {"repos/o/r/actions/secrets": FORBIDDEN}),
+            (
+                "environments[updater].secrets",
+                environments,
+                {f"{ENV}/secrets": FORBIDDEN},
+            ),
+        ]
+        for part, extra, routes in cases:
+            with self.subTest(part=part, routes=routes):
+                result = self._archive_plan(True, routes, **extra)
+                bodies = [call.body for call in result.calls]
+                self.assertNotIn({"archived": True}, bodies)
+                self.assertIsNone(result.archive)
+                self.assertEqual(result.holding, [part])
+                reported = result.skipped[-1]
+                self.assertTrue(reported.startswith("repository.archived"))
+                self.assertTrue(reported.endswith(part))
+
+    def test_empty_lists_read_nothing_and_hold_nothing(self) -> None:
+        forbidden = {
+            "repos/o/r/labels": FORBIDDEN,
+            "repos/o/r/actions/secrets": FORBIDDEN,
+            "repos/o/r/actions/variables": FORBIDDEN,
+            f"{ENV}/secrets": FORBIDDEN,
+            f"{ENV}/variables": FORBIDDEN,
+        }
+        empty = {"secrets": [], "variables": []}
+        result = self._archive_plan(
+            True,
+            forbidden,
+            labels=[],
+            environments=[{"name": "updater", **empty}],
+            **empty,
+        )
+        self.assertEqual(result.holding, [])
+        self.assertEqual(result.archive.body, {"archived": True})
+
+    def test_archiving_despite_unmanaged_parts_and_present_secrets(self) -> None:
+        result = self._archive_plan(
+            True,
+            {},
+            apps=[{"name": "renovate"}],
+            actions={"policies": {}},
+            secrets=[{"name": "token", "source": "prompt"}],
+        )
+        self.assertEqual(result.archive.body, {"archived": True})
+        self.assertEqual(result.secrets, [])
+        self.assertEqual(result.holding, [])
+        self.assertEqual(
+            sorted(str(step) for step in result.guided),
+            ["actions.policies", "apps[renovate]"],
         )
 
     def test_missing_items_are_created(self) -> None:
@@ -227,6 +345,53 @@ class TestPlan(unittest.TestCase):
         with self.assertRaisesRegex(LiveError, "required_status_checks"):
             self._plan(declaration)
 
+    def test_one_unreadable_environment_leaves_the_others_planned(self) -> None:
+        declaration = {
+            "environments": [
+                {
+                    "name": "updater",
+                    "wait_timer": 5,
+                    "variables": [{"name": "V"}],
+                },
+                {"name": "other", "secrets": [NEW_SECRET]},
+                {"name": "last"},
+            ]
+        }
+        result = self._plan(
+            declaration,
+            **{
+                f"{ENV}/variables": FORBIDDEN,
+                "repos/o/r/environments/other": FORBIDDEN,
+                "repos/o/r/environments/last": None,
+            },
+        )
+        self.assertEqual(
+            [(call.method, call.path) for call in result.calls],
+            [("PUT", ENV), ("PUT", "repos/o/r/environments/last")],
+        )
+        self.assertEqual(
+            result.holding,
+            [
+                "environments[updater].variables",
+                "environments[other]",
+                "environments[other].secrets",
+            ],
+        )
+
+    def test_protection_follows_a_declared_default_branch_change(self) -> None:
+        protection = DECLARATION["branches"][0]["protection"]
+        declaration = {
+            "repository": {"default_branch": "develop"},
+            "branches": [{"default": True, "protection": protection}],
+        }
+        self.assertEqual(
+            self._writes(declaration),
+            [
+                ("PATCH", "repos/o/r", {"default_branch": "develop"}),
+                ("PUT", "repos/o/r/branches/develop/protection", protection),
+            ],
+        )
+
     def test_unknown_reviewer_raises(self) -> None:
         declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
         with self.assertRaises(LiveError):
@@ -264,7 +429,7 @@ class TestGhWrite(unittest.TestCase):
         self.assertFalse(any("unique-body-value" in arg for arg in fake.calls[0]))
 
     def test_refused_write_raises_with_its_status(self) -> None:
-        refused = subprocess.CompletedProcess([], 1, "", "Validation Failed (HTTP 422)")
+        refused = Result([], 1, "", "Validation Failed (HTTP 422)")
         with (
             patch("subprocess.run", return_value=refused),
             self.assertRaisesRegex(LiveError, "HTTP 422"),
