@@ -77,18 +77,33 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(calls[0].body, {"archived": False})
         self.assertEqual(calls[1].body, {"has_wiki": False})
 
-    def test_no_archiving_while_a_part_cannot_be_read(self) -> None:
-        result = self._archive_plan(True, FORBIDDEN)
-        self.assertNotIn({"archived": True}, [call.body for call in result.calls])
-        self.assertIn(
-            "repository.archived: not written while a part cannot be read",
-            result.skipped,
-        )
+    def test_no_archiving_while_a_part_drifts(self) -> None:
+        cases = {
+            "labels": ({}, FORBIDDEN),
+            "security": ({"security": {"secret_scanning": {"status": "on"}}}, []),
+            "variables[NEW]": ({"variables": [{"name": "NEW"}]}, []),
+            "secrets": ({"secrets": [{"name": "TOKEN"}]}, []),
+        }
+        held = "repository.archived: not written while these parts drift"
+        for part, (extra, labels) in cases.items():
+            with self.subTest(part=part):
+                result = self._archive_plan(True, labels, **extra)
+                bodies = [call.body for call in result.calls]
+                self.assertNotIn({"archived": True}, bodies)
+                self.assertEqual(result.skipped[-1], f"{held}: {part}")
 
-    def test_archiving_despite_a_part_this_version_never_writes(self) -> None:
-        result = self._archive_plan(True, [], apps=[{"name": "renovate"}])
+    def test_archiving_despite_parts_this_version_never_manages(self) -> None:
+        result = self._archive_plan(
+            True, [], apps=[{"name": "renovate"}], actions={"policies": {}}
+        )
         self.assertEqual(result.calls[-1].body, {"archived": True})
-        self.assertEqual(result.skipped, ["apps: not applied by this pkgmgr version"])
+        self.assertEqual(
+            result.skipped,
+            [
+                "actions.policies: not applied by this pkgmgr version",
+                "apps: not applied by this pkgmgr version",
+            ],
+        )
 
     def test_missing_items_are_created(self) -> None:
         routes = {path: None for path in ROUTES if path.startswith(ENV)}

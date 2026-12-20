@@ -49,16 +49,23 @@ class Plan:
     Attributes:
         calls: The writes that make the live repository match, in order.
         skipped: One line per declared part no write is planned for, and why.
-        unread: A declared part could not be read, so its drift is unknown.
+        holding: Parts whose declared state this run cannot reach; archiving
+            waits for them.
     """
 
     calls: list[Call] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
-    unread: bool = False
+    holding: list[str] = field(default_factory=list)
 
     def skip(self, line: str) -> None:
         if line not in self.skipped:
             self.skipped.append(line)
+
+    def hold(self, line: str) -> None:
+        self.skip(line)
+        part = line.split(": ", 1)[0]
+        if part not in self.holding:
+            self.holding.append(part)
 
 
 def plan(declaration: dict[str, Any], slug: str) -> Plan:
@@ -91,8 +98,9 @@ def _archive_last(result: Plan, slug: str) -> None:
     if archive not in result.calls:
         return
     result.calls.remove(archive)
-    if result.unread:
-        result.skip("repository.archived: not written while a part cannot be read")
+    if result.holding:
+        held = "repository.archived: not written while these parts drift"
+        result.skip(f"{held}: {', '.join(result.holding)}")
     else:
         result.calls.append(archive)
 
@@ -102,11 +110,10 @@ def _guarded(result: Plan, where: str, step: Callable, args: tuple) -> None:
     try:
         step(*args)
     except Unreadable:
-        result.unread = True
         if len(result.calls) > planned:
-            result.skip(f"{where}: partly planned; the token may not read the rest")
+            result.hold(f"{where}: partly planned; the token may not read the rest")
         else:
-            result.skip(f"{where}: the token may not read it")
+            result.hold(f"{where}: the token may not read it")
 
 
 def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:
@@ -120,8 +127,7 @@ def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:
 def _drifts(result: Plan, section: str, slug: str, repo: dict, declared: Any) -> bool:
     report = section_report(section, slug, repo, declared)
     for line in report.unverified:
-        result.unread = True
-        result.skip(line)
+        result.hold(line)
     return bool(report.drift)
 
 
@@ -194,7 +200,7 @@ def _environment(result: Plan, slug: str, repo: dict, item: dict) -> None:
     if "variables" in item:
         _environment_variables(result, item, path, live_environment is not None)
     if "secrets" in item:
-        result.skip(f"environments[{name}].secrets: {NOT_APPLIED}")
+        result.hold(f"environments[{name}].secrets: {NOT_APPLIED}")
 
 
 def _environment_variables(result: Plan, item: dict, path: str, exists: bool) -> None:
@@ -314,7 +320,7 @@ def _variables(
         name = item["name"]
         if "value" not in item:
             if name.upper() not in live:
-                result.skip(f"{where}[{name}]: missing, and no value is declared")
+                result.hold(f"{where}[{name}]: missing, and no value is declared")
             continue
         body = {"name": name, "value": item["value"]}
         if name.upper() not in live:
@@ -324,9 +330,9 @@ def _variables(
             result.calls.append(Call("PATCH", target, body))
 
 
-def _later(section: str) -> Any:
+def _later(section: str, mark: Callable[[Plan, str], None]) -> Any:
     def planner(result: Plan, _slug: str, _repo: dict, _declared: Any) -> None:
-        result.skip(f"{section}: {NOT_APPLIED}")
+        mark(result, f"{section}: {NOT_APPLIED}")
 
     return planner
 
@@ -338,7 +344,7 @@ _PLANNERS = {
     "environments": _environments,
     "labels": _labels,
     "actions": _actions,
-    "secrets": _later("secrets"),
+    "secrets": _later("secrets", Plan.hold),
     "variables": _repo_variables,
-    "apps": _later("apps"),
+    "apps": _later("apps", Plan.skip),
 }
