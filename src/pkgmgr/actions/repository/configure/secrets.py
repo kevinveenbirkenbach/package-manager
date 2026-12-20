@@ -3,6 +3,7 @@ from __future__ import annotations
 import getpass
 import subprocess
 import sys
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -181,12 +182,21 @@ def _read(write: SecretWrite) -> str:
     item = write.item
     source = item["source"]
     if source == "prompt":
-        return getpass.getpass(f"{write}: ")
+        return _prompt(write)
     if source == "stdin":
         return sys.stdin.read().rstrip("\n")
     if source == "file":
         return _file(write)
     return _pass(item["entry"])
+
+
+def _prompt(write: SecretWrite) -> str:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            return getpass.getpass(f"{write}: ")
+        except getpass.GetPassWarning as exc:
+            raise LiveError(f"{write}: a prompt needs a terminal") from exc
 
 
 def _file(write: SecretWrite) -> str:

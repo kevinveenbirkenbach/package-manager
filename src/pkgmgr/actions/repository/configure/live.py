@@ -141,7 +141,9 @@ def gh_secret_set(slug: str, environment: str | None, name: str, value: str) -> 
         args += ["--env", environment]
     proc = _start(args, None, None, value)
     if proc.returncode != 0:
-        raise LiveError(f"gh secret set {name} failed with exit {proc.returncode}")
+        status = _STATUS.search(proc.stderr)
+        reason = f"HTTP {status.group(1)}" if status else f"exit {proc.returncode}"
+        raise LiveError(f"gh secret set {name} failed with {reason}")
 
 
 def _start(

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import getpass
 import io
+import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -140,6 +143,19 @@ class TestReadValue(unittest.TestCase):
         with patch("getpass.getpass", return_value="v1") as prompt:
             self.assertEqual(read_value(self._write(source="prompt")), "v1")
         prompt.assert_called_once()
+
+    def test_prompt_without_a_terminal_never_reads_stdin(self) -> None:
+        def fallback(_prompt: str) -> str:
+            warnings.warn("no terminal", getpass.GetPassWarning, stacklevel=1)
+            return sys.stdin.read()
+
+        with (
+            patch("getpass.getpass", side_effect=fallback),
+            patch("sys.stdin", io.StringIO("other secret\n")) as stdin,
+            self.assertRaises(LiveError),
+        ):
+            read_value(self._write(source="prompt"))
+        self.assertEqual(stdin.tell(), 0)
 
     def test_stdin_keeps_inner_newlines(self) -> None:
         with patch("sys.stdin", io.StringIO("line1\nline2\n")):

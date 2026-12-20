@@ -74,6 +74,18 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(result.ordered()[-2:], [*result.secrets, result.archive])
         self.assertEqual(result.archive.body, {"archived": True})
 
+    def test_secrets_wait_while_the_repository_stays_archived(self) -> None:
+        declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
+        live = {"id": 42, "archived": True}
+        result = self._plan(declaration, **{"repos/o/r": live})
+        self.assertEqual((result.calls, result.secrets), ([], []))
+        self.assertEqual(result.holding, ["secrets"])
+
+    def test_secrets_follow_an_unarchiving_write(self) -> None:
+        result = self._archive_plan(False, {}, secrets=[NEW_SECRET])
+        self.assertEqual(result.calls[0].body, {"archived": False})
+        self.assertEqual(len(result.secrets), 1)
+
     def test_unarchiving_is_the_first_write(self) -> None:
         calls = self._archive_plan(False, {}).calls
         self.assertEqual(calls[0].body, {"archived": False})
