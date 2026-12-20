@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import subprocess
 import unittest
 from typing import Any
 from unittest.mock import patch
@@ -9,7 +8,7 @@ from unittest.mock import patch
 from pkgmgr.actions.repository.configure.live import LiveError, gh_write
 from pkgmgr.actions.repository.configure.plan import Plan, plan
 
-from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh
+from .fake_gh import FORBIDDEN, GITHUB_ORIGIN, FakeGh, Result
 from .test_check import DECLARATION, ROUTES, SLUG
 
 ENV = "repos/o/r/environments/updater"
@@ -360,7 +359,7 @@ class TestGhWrite(unittest.TestCase):
         self.assertFalse(any("unique-body-value" in arg for arg in fake.calls[0]))
 
     def test_refused_write_raises_with_its_status(self) -> None:
-        refused = subprocess.CompletedProcess([], 1, "", "Validation Failed (HTTP 422)")
+        refused = Result([], 1, "", "Validation Failed (HTTP 422)")
         with (
             patch("subprocess.run", return_value=refused),
             self.assertRaisesRegex(LiveError, "HTTP 422"),

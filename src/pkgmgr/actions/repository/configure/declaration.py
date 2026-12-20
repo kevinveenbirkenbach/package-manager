@@ -9,6 +9,7 @@ import yaml
 DECLARATION_PATH = Path(".github") / "repository.yml"
 SECRET_SOURCES = frozenset({"stdin", "prompt", "file", "pass"})
 _NESTED = {"environments": ("secrets", "variables")}
+_NULL = type(None)
 
 _SECTIONS: dict[str, type] = {
     "extends": list,
@@ -29,7 +30,7 @@ _MAPPING_KEYS: dict[str, dict[str, type]] = {
 }
 
 _ITEM_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
-    "branches": {"name": str, "default": bool, "protection": (dict, type(None))},
+    "branches": {"name": str, "default": bool, "protection": (dict, _NULL)},
     "environments": {
         "name": str,
         "reviewers": list,
@@ -239,7 +240,7 @@ def _expect(value: Any, kind: type | tuple[type, ...], source: str, path: str) -
     if kind is int and isinstance(value, bool) or not isinstance(value, kind):
         kinds = kind if isinstance(kind, tuple) else (kind,)
         names = " or ".join(
-            "null" if entry is type(None) else entry.__name__ for entry in kinds
+            "null" if entry is _NULL else entry.__name__ for entry in kinds
         )
         raise DeclarationError(f"{source}: {path}: must be a {names}")
 
