@@ -1,3 +1,31 @@
+package-manager (2.16.0-1) unstable; urgency=medium
+
+  Added:
+
+  - CLI: *--apply* sends missing secrets to GitHub through stdin, never argv
+  - CLI: *--rotate NAME*, *ENV:NAME*, *:NAME* and *--rotate-all* re-send secrets
+  - CLI: secret sources *prompt*, *stdin*, *file* and *pass*; one stdin per run
+  - CLI: a *pass* secret sends its first line unless it sets *multiline: true*
+  - Config: *repo_configure.secret_sources* allow-lists pass prefixes and dirs
+  - CLI: *--apply* reads every secret before its first write
+
+  Fixed:
+
+  - Repository: secret names must be ASCII identifiers without *GITHUB_*
+  - Repository: names that differ only in case are refused per scope
+  - Repository: a repository that stays archived gets no secret writes
+  - Repository: a declared file is read only when the opened file is allowed
+
+  Upgrade notes:
+
+  - Declared *pass* entries and file paths need *repo_configure.secret_sources*
+
+  Contributors:
+
+  - [Kevin Veen-Birkenbach](https://veen.world): CLI, Repository
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Sun, 20 Dec 2026 22:56:10 +0000
+
 package-manager (2.15.0-1) unstable; urgency=medium
 
   Added:
