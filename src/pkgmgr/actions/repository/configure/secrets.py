@@ -106,31 +106,44 @@ def secret_writes(
         be planned; only GET requests are made.
 
     Raises:
-        LiveError: More than one write would read stdin.
+        LiveError: More than one write would read stdin, or a secret
+            picked by rotation lies in a scope that cannot be planned.
     """
-    scopes = [(None, "secrets", f"repos/{slug}/actions", declaration)]
+    writes: list[SecretWrite] = []
+    held: list[tuple[str, str]] = []
+    for name, part, path, declared in _scopes(declaration, slug):
+        if name in waiting:
+            reason = "waits for its environment"
+        else:
+            try:
+                writes += _scope(name, path, declared, rotation)
+                continue
+            except Unreadable:
+                reason = "the token may not read it"
+        if any(rotation.picks(name, item["name"]) for item in declared):
+            raise LiveError(f"--rotate: {part} {reason}")
+        held.append((part, reason))
+    _one_stdin_reader(writes)
+    return writes, held
+
+
+def _scopes(
+    declaration: dict[str, Any], slug: str
+) -> list[tuple[str | None, str, str, list[dict]]]:
+    found = [(None, "secrets", f"repos/{slug}/actions", _list(declaration, "secrets"))]
     for environment in _list(declaration, "environments"):
         name = environment["name"]
         path = f"repos/{slug}/environments/{quote(name, safe='')}"
-        scopes.append((name, f"environments[{name}].secrets", path, environment))
-    writes: list[SecretWrite] = []
-    held: list[tuple[str, str]] = []
-    for name, part, path, owner in scopes:
-        declared = _list(owner, "secrets")
-        if not declared:
-            continue
-        if name in waiting:
-            held.append((part, "waits for its environment"))
-            continue
-        try:
-            writes += _scope(name, path, declared, rotation)
-        except Unreadable:
-            held.append((part, "the token may not read it"))
+        part = f"environments[{name}].secrets"
+        found.append((name, part, path, _list(environment, "secrets")))
+    return [scope for scope in found if scope[3]]
+
+
+def _one_stdin_reader(writes: list[SecretWrite]) -> None:
     readers = [write for write in writes if _reads_stdin(write.item)]
     if len(readers) > 1:
         names = ", ".join(str(write) for write in readers)
         raise LiveError(f"only one secret per run may read stdin: {names}")
-    return writes, held
 
 
 def _reads_stdin(item: dict) -> bool:
@@ -184,6 +197,8 @@ def _read(write: SecretWrite) -> str:
     if source == "prompt":
         return _prompt(write)
     if source == "stdin":
+        if sys.stdin.isatty():
+            raise LiveError(f"{write}: stdin is a terminal; declare source: prompt")
         return sys.stdin.read().rstrip("\n")
     if source == "file":
         return _file(write)

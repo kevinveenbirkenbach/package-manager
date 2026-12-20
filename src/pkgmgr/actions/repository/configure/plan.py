@@ -90,7 +90,8 @@ def plan(declaration: dict[str, Any], slug: str, rotation: Rotation) -> Plan:
 
     Raises:
         LiveError: The repository cannot be read, a declared reviewer
-            does not exist, or more than one secret would read stdin.
+            does not exist, more than one secret would read stdin, or a
+            secret picked by --rotate cannot be sent in this run.
     """
     repo = repository(slug)
     result = Plan()
@@ -121,6 +122,8 @@ def _secrets(
         result.hold(part, f"{part}: {reason}")
     unarchive = Call("PATCH", f"repos/{slug}", {"archived": False})
     if writes and repo.get("archived") and unarchive not in result.calls:
+        if any(rotation.picks(w.environment, w.item["name"]) for w in writes):
+            raise LiveError("--rotate: the repository is archived")
         result.hold("secrets", "secrets: not written while the repository is archived")
     else:
         result.secrets = writes

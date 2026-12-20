@@ -80,6 +80,20 @@ class TestSecretWrites(unittest.TestCase):
         writes, held = self._plan(DECLARATION, frozenset({"updater"}), **{ENV: None})
         self.assertEqual((writes, held), ([], ["environments[updater].secrets"]))
 
+    def test_rotating_a_held_scope_is_a_live_error(self) -> None:
+        cases = (
+            (frozenset({"updater"}), {ENV: None}),
+            (frozenset(), {f"{ENV}/secrets": FORBIDDEN}),
+        )
+        for waiting, routes in cases:
+            fake = FakeGh({**ROUTES, **routes}, GITHUB_ORIGIN)
+            with (
+                self.subTest(waiting=waiting),
+                patch("subprocess.run", fake),
+                self.assertRaises(LiveError),
+            ):
+                secret_writes(DECLARATION, "o/r", _rotation("updater:KEY"), waiting)
+
     def test_a_file_without_path_reads_stdin_too(self) -> None:
         declaration = {
             "secrets": [
@@ -155,6 +169,18 @@ class TestReadValue(unittest.TestCase):
             self.assertRaises(LiveError),
         ):
             read_value(self._write(source="prompt"))
+        self.assertEqual(stdin.tell(), 0)
+
+    def test_stdin_at_a_terminal_is_refused_unread(self) -> None:
+        class Terminal(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        with (
+            patch("sys.stdin", Terminal("typed secret\n")) as stdin,
+            self.assertRaises(LiveError),
+        ):
+            read_value(self._write(source="stdin"))
         self.assertEqual(stdin.tell(), 0)
 
     def test_stdin_keeps_inner_newlines(self) -> None:

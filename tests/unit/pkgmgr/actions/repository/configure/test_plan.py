@@ -81,6 +81,16 @@ class TestPlan(unittest.TestCase):
         self.assertEqual((result.calls, result.secrets), ([], []))
         self.assertEqual(result.holding, ["secrets"])
 
+    def test_rotating_on_an_archived_repository_is_a_live_error(self) -> None:
+        declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
+        routes = copy.deepcopy(ROUTES)
+        routes["repos/o/r"] = {"id": 42, "archived": True}
+        with (
+            patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)),
+            self.assertRaises(LiveError),
+        ):
+            plan(declaration, SLUG, Rotation(("NEW",), False))
+
     def test_secrets_follow_an_unarchiving_write(self) -> None:
         result = self._archive_plan(False, {}, secrets=[NEW_SECRET])
         self.assertEqual(result.calls[0].body, {"archived": False})
