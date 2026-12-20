@@ -16,6 +16,7 @@ from pkgmgr.actions.repository.configure.live import (
 from pkgmgr.actions.repository.configure.plan import plan
 from pkgmgr.actions.repository.configure.secrets import (
     Rotation,
+    SecretWrite,
     check_rotation,
     read_value,
 )
@@ -56,27 +57,31 @@ def _fail(message: str) -> None:
 def _dry_run(slug: str, declaration: dict, rotation: Rotation) -> None:
     writes = plan(declaration, slug, rotation)
     print(yaml.safe_dump(declaration, sort_keys=False), end="")
-    for item in [*writes.calls, *writes.secrets]:
-        print(f"# write: {item}")
+    ordered = writes.ordered()
+    for item in ordered:
+        print(_comment(f"write: {item}"))
     for line in writes.skipped:
-        print(f"# skipped: {line}")
-    count = len(writes.calls) + len(writes.secrets)
-    print(f"# [repo configure] {slug}: {count} writes planned")
+        print(_comment(f"skipped: {line}"))
+    print(_comment(f"[repo configure] {slug}: {len(ordered)} writes planned"))
+
+
+def _comment(text: str) -> str:
+    return "# " + text.encode("unicode_escape").decode("ascii")
 
 
 def _apply(slug: str, declaration: dict, rotation: Rotation) -> None:
     writes = plan(declaration, slug, rotation)
-    for call in writes.calls:
-        gh_write(call.method, call.path, call.body)
-        print(f"[applied] {call}")
-    for secret in writes.secrets:
-        value = read_value(secret)
-        gh_secret_set(slug, secret.environment, secret.item["name"], value)
-        print(f"[applied] {secret}")
+    ordered = writes.ordered()
+    for item in ordered:
+        if isinstance(item, SecretWrite):
+            value = read_value(item)
+            gh_secret_set(slug, item.environment, item.item["name"], value)
+        else:
+            gh_write(item.method, item.path, item.body)
+        print(f"[applied] {item}")
     for line in writes.skipped:
         print(f"[skipped] {line}")
-    count = len(writes.calls) + len(writes.secrets)
-    print(f"[repo configure] {slug}: {count} writes applied")
+    print(f"[repo configure] {slug}: {len(ordered)} writes applied")
 
 
 def _check(slug: str, declaration: dict) -> None:

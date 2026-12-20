@@ -44,7 +44,10 @@ def _add_modes(configure: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "Write every drifted setting and every missing secret to GitHub; "
-            "actions policies and apps are listed as skipped for now."
+            "archiving goes last. Listed as skipped: parts the token cannot "
+            "read, missing variables that declare no value, actions policies "
+            "and apps; archiving waits for all of them except actions "
+            "policies and apps."
         ),
     )
 

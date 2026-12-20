@@ -102,13 +102,16 @@ class TestRepoConfigureCli(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(any(call[0] == "gh" for call in fake.calls))
 
-    def test_dry_run_prints_the_merged_declaration_and_each_write(self) -> None:
-        self._declare("extends: [scorecard]\nrepository:\n  has_wiki: false\n")
-        live = {"id": 1, "default_branch": "main", "has_wiki": True}
+    def _dry_run(self, live: dict) -> str:
         with patch("subprocess.run", FakeGh({"repos/o/r": live}, GITHUB_ORIGIN)):
             code, out, _ = self._run("repo", "configure", str(self.repo), "--dry-run")
         self.assertEqual(code, 0)
         self.assertEqual(yaml.safe_load(out), load(self.repo))
+        return out
+
+    def test_dry_run_prints_the_merged_declaration_and_each_write(self) -> None:
+        self._declare("extends: [scorecard]\nrepository:\n  has_wiki: false\n")
+        out = self._dry_run({"id": 1, "default_branch": "main", "has_wiki": True})
         self.assertEqual(
             [line for line in out.splitlines() if line.startswith("# write: ")],
             [
@@ -116,6 +119,15 @@ class TestRepoConfigureCli(unittest.TestCase):
                 "# write: PUT repos/o/r/branches/main/protection",
             ],
         )
+
+    def test_dry_run_stays_yaml_whatever_a_skipped_name_holds(self) -> None:
+        for name in ("a\\nrepository: x", "a\\u2028repository: x", "a\\x1bb"):
+            with self.subTest(name):
+                self._declare(
+                    f'environments:\n  - name: "{name}"\n'
+                    "    secrets:\n      - name: A\n        source: stdin\n"
+                )
+                self._dry_run({"id": 1})
 
     def test_apply_writes_the_drift_and_a_second_run_writes_nothing(self) -> None:
         self._declare("repository:\n  allow_auto_merge: true\n")
