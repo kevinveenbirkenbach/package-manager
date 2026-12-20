@@ -61,9 +61,8 @@ class Plan:
         if line not in self.skipped:
             self.skipped.append(line)
 
-    def hold(self, line: str) -> None:
+    def hold(self, part: str, line: str) -> None:
         self.skip(line)
-        part = line.split(": ", 1)[0]
         if part not in self.holding:
             self.holding.append(part)
 
@@ -99,7 +98,7 @@ def _archive_last(result: Plan, slug: str) -> None:
         return
     result.calls.remove(archive)
     if result.holding:
-        held = "repository.archived: not written while these parts drift"
+        held = "repository.archived: not written while these parts are unresolved"
         result.skip(f"{held}: {', '.join(result.holding)}")
     else:
         result.calls.append(archive)
@@ -111,9 +110,10 @@ def _guarded(result: Plan, where: str, step: Callable, args: tuple) -> None:
         step(*args)
     except Unreadable:
         if len(result.calls) > planned:
-            result.hold(f"{where}: partly planned; the token may not read the rest")
+            reason = "partly planned; the token may not read the rest"
         else:
-            result.hold(f"{where}: the token may not read it")
+            reason = "the token may not read it"
+        result.hold(where, f"{where}: {reason}")
 
 
 def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:
@@ -127,7 +127,7 @@ def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:
 def _drifts(result: Plan, section: str, slug: str, repo: dict, declared: Any) -> bool:
     report = section_report(section, slug, repo, declared)
     for line in report.unverified:
-        result.hold(line)
+        result.hold(section, line)
     return bool(report.drift)
 
 
@@ -200,7 +200,9 @@ def _environment(result: Plan, slug: str, repo: dict, item: dict) -> None:
     if "variables" in item:
         _environment_variables(result, item, path, live_environment is not None)
     if "secrets" in item:
-        result.hold(f"environments[{name}].secrets: {NOT_APPLIED}")
+        where = f"environments[{name}].secrets"
+        live = _live_secrets(f"{path}/secrets") if live_environment else set()
+        _missing_secrets(result, where, item["secrets"], live)
 
 
 def _environment_variables(result: Plan, item: dict, path: str, exists: bool) -> None:
@@ -320,7 +322,8 @@ def _variables(
         name = item["name"]
         if "value" not in item:
             if name.upper() not in live:
-                result.hold(f"{where}[{name}]: missing, and no value is declared")
+                part = f"{where}[{name}]"
+                result.hold(part, f"{part}: missing, and no value is declared")
             continue
         body = {"name": name, "value": item["value"]}
         if name.upper() not in live:
@@ -330,9 +333,25 @@ def _variables(
             result.calls.append(Call("PATCH", target, body))
 
 
-def _later(section: str, mark: Callable[[Plan, str], None]) -> Any:
+def _repo_secrets(result: Plan, slug: str, _repo: dict, declared: list) -> None:
+    live = _live_secrets(f"repos/{slug}/actions/secrets")
+    _missing_secrets(result, "secrets", declared, live)
+
+
+def _live_secrets(path: str) -> set[str]:
+    return {entry["name"].upper() for entry in gh_list(path, "secrets")}
+
+
+def _missing_secrets(result: Plan, where: str, declared: list, live: set[str]) -> None:
+    for item in declared:
+        if item["name"].upper() not in live:
+            part = f"{where}[{item['name']}]"
+            result.hold(part, f"{part}: missing; {NOT_APPLIED}")
+
+
+def _later(section: str) -> Any:
     def planner(result: Plan, _slug: str, _repo: dict, _declared: Any) -> None:
-        mark(result, f"{section}: {NOT_APPLIED}")
+        result.skip(f"{section}: {NOT_APPLIED}")
 
     return planner
 
@@ -344,7 +363,7 @@ _PLANNERS = {
     "environments": _environments,
     "labels": _labels,
     "actions": _actions,
-    "secrets": _later("secrets", Plan.hold),
+    "secrets": _repo_secrets,
     "variables": _repo_variables,
-    "apps": _later("apps", Plan.skip),
+    "apps": _later("apps"),
 }
