@@ -47,10 +47,11 @@ class TestPlan(unittest.TestCase):
             [("PUT", "repos/o/r/topics", {"names": ["linux", "cli", "nix"]})],
         )
 
-    def _archive_plan(self, archived: bool, labels: Any) -> Plan:
+    def _archive_plan(self, archived: bool, labels: Any, **extra: Any) -> Plan:
         declaration = {
             "repository": {"archived": archived, "has_wiki": False, "topics": ["cli"]},
             "labels": [{"name": "bug", "color": "d73a4a"}],
+            **extra,
         }
         live = {"id": 42, "archived": not archived, "has_wiki": True, "topics": []}
         return self._plan(
@@ -76,13 +77,18 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(calls[0].body, {"archived": False})
         self.assertEqual(calls[1].body, {"has_wiki": False})
 
-    def test_no_archiving_while_a_part_is_skipped(self) -> None:
+    def test_no_archiving_while_a_part_cannot_be_read(self) -> None:
         result = self._archive_plan(True, FORBIDDEN)
         self.assertNotIn({"archived": True}, [call.body for call in result.calls])
         self.assertIn(
-            "repository.archived: not written while other parts are skipped",
+            "repository.archived: not written while a part cannot be read",
             result.skipped,
         )
+
+    def test_archiving_despite_a_part_this_version_never_writes(self) -> None:
+        result = self._archive_plan(True, [], apps=[{"name": "renovate"}])
+        self.assertEqual(result.calls[-1].body, {"archived": True})
+        self.assertEqual(result.skipped, ["apps: not applied by this pkgmgr version"])
 
     def test_missing_items_are_created(self) -> None:
         routes = {path: None for path in ROUTES if path.startswith(ENV)}

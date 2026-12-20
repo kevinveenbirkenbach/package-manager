@@ -68,6 +68,10 @@ _INVALID = {
         "repository:\n  default_branch: 2024\n",
         "repository.default_branch: must be a str",
     ),
+    "archived not a bool": (
+        'repository:\n  archived: "true"\n',
+        "repository.archived: must be a bool",
+    ),
     "protection neither dict nor null": (
         "branches:\n  - default: true\n    protection: yes\n",
         "branches[0].protection: must be a dict or null",

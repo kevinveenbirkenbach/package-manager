@@ -25,7 +25,7 @@ _SECTIONS: dict[str, type] = {
 
 _MAPPING_KEYS: dict[str, dict[str, type]] = {
     "actions": {"permissions": dict},
-    "repository": {"default_branch": str},
+    "repository": {"archived": bool, "default_branch": str},
 }
 
 _ITEM_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {

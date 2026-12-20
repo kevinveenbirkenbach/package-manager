@@ -49,10 +49,12 @@ class Plan:
     Attributes:
         calls: The writes that make the live repository match, in order.
         skipped: One line per declared part no write is planned for, and why.
+        unread: A declared part could not be read, so its drift is unknown.
     """
 
     calls: list[Call] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    unread: bool = False
 
     def skip(self, line: str) -> None:
         if line not in self.skipped:
@@ -89,8 +91,8 @@ def _archive_last(result: Plan, slug: str) -> None:
     if archive not in result.calls:
         return
     result.calls.remove(archive)
-    if result.skipped:
-        result.skip("repository.archived: not written while other parts are skipped")
+    if result.unread:
+        result.skip("repository.archived: not written while a part cannot be read")
     else:
         result.calls.append(archive)
 
@@ -100,6 +102,7 @@ def _guarded(result: Plan, where: str, step: Callable, args: tuple) -> None:
     try:
         step(*args)
     except Unreadable:
+        result.unread = True
         if len(result.calls) > planned:
             result.skip(f"{where}: partly planned; the token may not read the rest")
         else:
@@ -117,6 +120,7 @@ def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:
 def _drifts(result: Plan, section: str, slug: str, repo: dict, declared: Any) -> bool:
     report = section_report(section, slug, repo, declared)
     for line in report.unverified:
+        result.unread = True
         result.skip(line)
     return bool(report.drift)
 
