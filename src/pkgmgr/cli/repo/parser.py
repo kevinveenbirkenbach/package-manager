@@ -38,7 +38,9 @@ def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
         "--apply",
         action="store_true",
         help=(
-            "Write every drifted setting to GitHub; missing secrets, actions "
-            "policies and apps are listed as skipped for now."
+            "Write every drifted setting to GitHub; parts it cannot read or "
+            "write (missing secrets, variables without a value, actions "
+            "policies, apps) are listed as skipped, and archiving waits while "
+            "any of them is unresolved."
         ),
     )

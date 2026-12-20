@@ -105,15 +105,10 @@ def _archive_last(result: Plan, slug: str) -> None:
 
 
 def _guarded(result: Plan, where: str, step: Callable, args: tuple) -> None:
-    planned = len(result.calls)
     try:
         step(*args)
     except Unreadable:
-        if len(result.calls) > planned:
-            reason = "partly planned; the token may not read the rest"
-        else:
-            reason = "the token may not read it"
-        result.hold(where, f"{where}: {reason}")
+        result.hold(where, f"{where}: the token may not read it")
 
 
 def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:

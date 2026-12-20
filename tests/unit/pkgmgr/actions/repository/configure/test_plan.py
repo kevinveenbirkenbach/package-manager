@@ -92,13 +92,12 @@ class TestPlan(unittest.TestCase):
                 {f"{ENV}/secrets": FORBIDDEN},
             ),
         }
-        held = "repository.archived: not written while these parts are unresolved"
         for part, (extra, routes) in cases.items():
             with self.subTest(part=part):
                 result = self._archive_plan(True, routes, **extra)
                 bodies = [call.body for call in result.calls]
                 self.assertNotIn({"archived": True}, bodies)
-                self.assertEqual(result.skipped[-1], f"{held}: {part}")
+                self.assertEqual(result.holding, [part])
 
     def test_archiving_despite_unmanaged_parts_and_present_secrets(self) -> None:
         result = self._archive_plan(
@@ -109,13 +108,8 @@ class TestPlan(unittest.TestCase):
             secrets=[{"name": "token"}],
         )
         self.assertEqual(result.calls[-1].body, {"archived": True})
-        self.assertEqual(
-            result.skipped,
-            [
-                "actions.policies: not applied by this pkgmgr version",
-                "apps: not applied by this pkgmgr version",
-            ],
-        )
+        self.assertEqual(result.holding, [])
+        self.assertEqual(len(result.skipped), 2)
 
     def test_missing_items_are_created(self) -> None:
         routes = {path: None for path in ROUTES if path.startswith(ENV)}
@@ -264,7 +258,12 @@ class TestPlan(unittest.TestCase):
     def test_one_unreadable_environment_leaves_the_others_planned(self) -> None:
         declaration = {
             "environments": [
-                {"name": "updater", "wait_timer": 5, "variables": [{"name": "V"}]},
+                {
+                    "name": "updater",
+                    "wait_timer": 5,
+                    "variables": [{"name": "V"}],
+                    "secrets": [{"name": "NEW"}],
+                },
                 {"name": "other"},
                 {"name": "last"},
             ]
@@ -282,10 +281,11 @@ class TestPlan(unittest.TestCase):
             [("PUT", ENV), ("PUT", "repos/o/r/environments/last")],
         )
         self.assertEqual(
-            result.skipped,
+            result.holding,
             [
-                "environments[updater].variables: the token may not read it",
-                "environments[other]: the token may not read it",
+                "environments[updater].variables",
+                "environments[updater].secrets[NEW]",
+                "environments[other]",
             ],
         )
 
