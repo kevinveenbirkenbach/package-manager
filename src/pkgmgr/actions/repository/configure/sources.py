@@ -114,11 +114,14 @@ def read_allowed(declared: str, policy: SourcePolicy) -> str:
     """
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC
     fd = os.open(Path(declared).expanduser(), flags)
-    with os.fdopen(fd, encoding="utf-8") as handle:
+    try:
         regular = stat.S_ISREG(os.fstat(fd).st_mode)
         if not regular or not _inside(Path(os.readlink(f"/proc/self/fd/{fd}")), policy):
             raise LiveError(f"file {declared} is not an allowed regular file")
-        return handle.read()
+        with os.fdopen(fd, encoding="utf-8", closefd=False) as handle:
+            return handle.read()
+    finally:
+        os.close(fd)
 
 
 def _file_allowed(declared: str, policy: SourcePolicy) -> bool:

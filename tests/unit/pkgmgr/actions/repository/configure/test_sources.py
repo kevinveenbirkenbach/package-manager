@@ -78,12 +78,17 @@ class TestSourcePolicy(unittest.TestCase):
             with self.assertRaises(LiveError):
                 read_allowed(str(link), policy)
 
-    def test_read_refuses_a_fifo_without_blocking(self) -> None:
+    def test_read_refuses_a_fifo_or_folder_and_closes_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             keys = Path(tmp).resolve()
             os.mkfifo(keys / "pipe.pem")
-            with self.assertRaises(LiveError):
-                read_allowed(str(keys / "pipe.pem"), self._policy(files=[str(keys)]))
+            (keys / "folder.pem").mkdir()
+            policy = self._policy(files=[str(keys)])
+            for name in ("pipe.pem", "folder.pem"):
+                open_fds = len(os.listdir("/proc/self/fd"))
+                with self.subTest(name), self.assertRaises(LiveError):
+                    read_allowed(str(keys / name), policy)
+                self.assertEqual(len(os.listdir("/proc/self/fd")), open_fds)
 
     def test_every_refused_secret_is_named(self) -> None:
         writes = [
