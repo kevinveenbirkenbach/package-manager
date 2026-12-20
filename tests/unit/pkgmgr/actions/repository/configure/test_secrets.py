@@ -204,7 +204,7 @@ class TestReadValue(unittest.TestCase):
             ):
                 write = self._write(source="pass", entry="e", **extra)
                 self.assertEqual(read_value(write), expected)
-            self.assertEqual(run.call_args.args[0], ["pass", "show", "e"])
+            self.assertEqual(run.call_args.args[0], ["pass", "show", "--", "e"])
 
     def test_failing_pass_raises_without_its_output(self) -> None:
         failed = Result([], 1, "", "not in the store")

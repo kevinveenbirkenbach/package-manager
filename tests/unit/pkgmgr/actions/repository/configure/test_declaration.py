@@ -150,6 +150,24 @@ class TestDeclaration(unittest.TestCase):
         )
         self.assertNotIn("extends", merged)
 
+    def test_merged_secret_is_validated_again(self) -> None:
+        base = {
+            "environments": [
+                {
+                    "name": "env",
+                    "secrets": [
+                        {"name": "S", "source": "pass", "entry": "e", "multiline": True}
+                    ],
+                }
+            ]
+        }
+        text = (
+            "extends: [base]\nenvironments:\n  - name: env\n"
+            "    secrets:\n      - name: S\n        source: stdin\n"
+        )
+        with self.assertRaises(DeclarationError):
+            self._with_profiles(text, {"base": base})
+
     def test_later_profile_merges_into_the_same_default_branch(self) -> None:
         first = {"branches": [{"default": True, "protection": {"x": 1, "y": 1}}]}
         second = {"branches": [{"default": True, "protection": {"y": 2}}]}

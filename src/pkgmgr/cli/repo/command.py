@@ -20,10 +20,16 @@ from pkgmgr.actions.repository.configure.secrets import (
     check_rotation,
     read_value,
 )
+from pkgmgr.actions.repository.configure.sources import (
+    SourcePolicy,
+    check_sources,
+    source_policy,
+)
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.core.config.load import load_user_config
 
 
-def handle_repo(args, _ctx: CLIContext) -> None:
+def handle_repo(args, ctx: CLIContext) -> None:
     directory = Path(args.directory)
     rotation = Rotation(tuple(args.rotate), args.rotate_all)
     if args.check and (rotation.selectors or rotation.everything):
@@ -40,12 +46,22 @@ def handle_repo(args, _ctx: CLIContext) -> None:
         slug = origin_slug(directory)
         if args.check:
             _check(slug, declaration)
-        elif args.dry_run:
-            _dry_run(slug, declaration, rotation)
+            return
+        policy = _policy(ctx.user_config_path)
+        if args.dry_run:
+            _dry_run(slug, declaration, rotation, policy)
         else:
-            _apply(slug, declaration, rotation)
-    except LiveError as exc:
+            _apply(slug, declaration, rotation, policy)
+    except (DeclarationError, LiveError) as exc:
         _fail(str(exc))
+
+
+def _policy(user_config_path: str) -> SourcePolicy:
+    try:
+        user_config = load_user_config(user_config_path)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, TypeError) as exc:
+        raise DeclarationError(f"user config: {exc}") from exc
+    return source_policy(user_config)
 
 
 def _fail(message: str) -> None:
@@ -53,8 +69,11 @@ def _fail(message: str) -> None:
     sys.exit(2)
 
 
-def _dry_run(slug: str, declaration: dict, rotation: Rotation) -> None:
+def _dry_run(
+    slug: str, declaration: dict, rotation: Rotation, policy: SourcePolicy
+) -> None:
     writes = plan(declaration, slug, rotation)
+    check_sources(writes.secrets, policy)
     print(yaml.safe_dump(declaration, sort_keys=False), end="")
     ordered = writes.ordered()
     for item in ordered:
@@ -68,8 +87,11 @@ def _comment(text: str) -> str:
     return "# " + text.encode("unicode_escape").decode("ascii")
 
 
-def _apply(slug: str, declaration: dict, rotation: Rotation) -> None:
+def _apply(
+    slug: str, declaration: dict, rotation: Rotation, policy: SourcePolicy
+) -> None:
     writes = plan(declaration, slug, rotation)
+    check_sources(writes.secrets, policy)
     values = iter([read_value(secret) for secret in writes.secrets])
     ordered = writes.ordered()
     for item in ordered:

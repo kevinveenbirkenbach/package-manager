@@ -43,7 +43,13 @@ reproducible and checked for drift.
    on every *--apply* (prompts for each secret and breaks idempotence); a
    digest of each value in a repository variable (leaks guessable
    information about weak secrets and adds a second artefact to keep in
-   sync).
+   sync). A declared *pass* entry or file path is read only when the
+   user's own config allows it under *repo_configure.secret_sources*
+   (*pass:* entry prefixes, *files:* directories, symlinks resolved);
+   anything else stops *--dry-run* and *--apply* with exit 2 before any
+   read, and the repository file can never widen that list (operator
+   decision 2026-12-20). Rejected: trusting every cloned repository file
+   (a hostile pull request could upload any local file or pass entry).
 6. **Guided steps**: a setting no API can set is a numbered step of the
    *--apply* run: the script itself opens the URL at that step, waits for
    Enter, verifies the result through the API and repeats or aborts. A
@@ -142,6 +148,9 @@ flowchart TD
       only the environment secret and *--rotate :TOKEN* only the repository
       secret; *--rotate other:TOKEN* for an undeclared scope exits 2 before
       any API call.
+- [ ] A declared file outside *repo_configure.secret_sources.files* or a
+      pass entry outside its *pass* prefixes exits 2 with no write and no
+      *pass* call (*test_source_outside_the_user_allow_list_is_never_read*).
 
 ### Guided steps
 

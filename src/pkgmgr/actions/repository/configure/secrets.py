@@ -228,7 +228,7 @@ def _file(write: SecretWrite) -> str:
 def _pass(entry: str) -> str:
     try:
         proc = subprocess.run(
-            ["pass", "show", entry],
+            ["pass", "show", "--", entry],
             capture_output=True,
             text=True,
             check=False,

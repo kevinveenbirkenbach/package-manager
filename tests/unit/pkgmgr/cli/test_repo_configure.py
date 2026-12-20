@@ -25,6 +25,8 @@ class TestRepoConfigureCli(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.repo = Path(self._tmp.name)
+        self.user_config = self.repo / "user" / "config.yaml"
+        self.user_config.parent.mkdir()
         gh = patch("subprocess.run", side_effect=AssertionError("no gh call"))
         gh.start()
         self.addCleanup(gh.stop)
@@ -40,7 +42,10 @@ class TestRepoConfigureCli(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(err):
             try:
                 args = create_parser("pkgmgr").parse_args(list(argv))
-                dispatch_command(args, SimpleNamespace(all_repositories=[]))
+                ctx = SimpleNamespace(
+                    all_repositories=[], user_config_path=str(self.user_config)
+                )
+                dispatch_command(args, ctx)
             except SystemExit as exc:
                 code = exc.code
         return code, out.getvalue(), err.getvalue()
@@ -166,11 +171,9 @@ class TestRepoConfigureCli(unittest.TestCase):
         leaks = [arg for call in fake.calls for arg in call] + [out, err]
         self.assertFalse(any("unique-secret-value" in text for text in leaks))
 
-    def test_unreadable_secret_source_stops_before_any_write(self) -> None:
-        missing = self.repo / "missing.pem"
+    def _apply_secret(self, item: str) -> tuple[int, FakeGh]:
         self._declare(
-            "repository:\n  allow_auto_merge: true\n"
-            f"secrets:\n  - name: KEY\n    source: file\n    path: {missing}\n"
+            f"repository:\n  allow_auto_merge: true\nsecrets:\n  - name: KEY\n{item}"
         )
         fake = FakeGh(
             {
@@ -182,6 +185,34 @@ class TestRepoConfigureCli(unittest.TestCase):
         )
         with patch("subprocess.run", fake):
             code, _, _ = self._run("repo", "configure", str(self.repo), "--apply")
+        return code, fake
+
+    def test_source_outside_the_user_allow_list_is_never_read(self) -> None:
+        key = self.repo / "keys" / "a.pem"
+        key.parent.mkdir()
+        key.write_text("file-secret-value\n", encoding="utf-8")
+        self.user_config.write_text(
+            "repo_configure:\n  secret_sources:\n    pass: [bots/]\n"
+            f"    files: [{self.repo / 'other'}]\n",
+            encoding="utf-8",
+        )
+        for item in (
+            f"    source: file\n    path: {key}\n",
+            "    source: pass\n    entry: mail/password\n",
+        ):
+            with self.subTest(item):
+                code, fake = self._apply_secret(item)
+                self.assertEqual(code, 2)
+                self.assertEqual((fake.writes, fake.secrets), ([], []))
+                self.assertFalse(any(call[0] == "pass" for call in fake.calls))
+
+    def test_unreadable_secret_source_stops_before_any_write(self) -> None:
+        missing = self.repo / "missing.pem"
+        self.user_config.write_text(
+            f"repo_configure:\n  secret_sources:\n    files: [{self.repo}]\n",
+            encoding="utf-8",
+        )
+        code, fake = self._apply_secret(f"    source: file\n    path: {missing}\n")
         self.assertEqual(code, 2)
         self.assertEqual((fake.writes, fake.secrets), ([], []))
 

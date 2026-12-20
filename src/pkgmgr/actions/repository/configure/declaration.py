@@ -86,7 +86,19 @@ def load(repo_dir: Path) -> dict[str, Any] | None:
     for index, name in enumerate(own.get("extends", [])):
         merged = _merge(merged, _profile(name, f"extends[{index}]"))
     body = {key: value for key, value in own.items() if key != "extends"}
-    return _merge(merged, body)
+    merged = _merge(merged, body)
+    _validate_merged_secrets(merged)
+    return merged
+
+
+def _validate_merged_secrets(merged: dict[str, Any]) -> None:
+    scopes = [("secrets", merged.get("secrets", []))] + [
+        (f"environments[{env['name']}].secrets", env.get("secrets", []))
+        for env in merged.get("environments", [])
+    ]
+    for path, items in scopes:
+        for item in items:
+            _validate_secret(item, "merged declaration", f"{path}[{item['name']}]")
 
 
 def _profile(name: Any, where: str) -> dict[str, Any]:
