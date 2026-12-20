@@ -127,7 +127,7 @@ def _seen_by(section: str, repo: dict, declaration: dict[str, Any]) -> dict:
 def _drifts(result: Plan, section: str, slug: str, repo: dict, declared: Any) -> bool:
     report = section_report(section, slug, repo, declared)
     for line in report.unverified:
-        result.hold(section, line)
+        result.hold(line.rsplit(": ", 1)[0], line)
     return bool(report.drift)
 
 
@@ -197,18 +197,26 @@ def _environment(result: Plan, slug: str, repo: dict, item: dict) -> None:
     if live_environment is None or _drifts(result, "environments", slug, repo, [rules]):
         body = _environment_body(slug, rules, live_environment or {})
         result.calls.append(Call("PUT", path, body))
-    if "variables" in item:
-        _environment_variables(result, item, path, live_environment is not None)
-    if "secrets" in item:
-        where = f"environments[{name}].secrets"
-        live = _live_secrets(f"{path}/secrets") if live_environment else set()
-        _missing_secrets(result, where, item["secrets"], live)
+    exists = live_environment is not None
+    steps = (("variables", _environment_variables), ("secrets", _environment_secrets))
+    for key, step in steps:
+        if key in item:
+            where = f"environments[{name}].{key}"
+            _guarded(result, where, step, (result, where, item[key], path, exists))
 
 
-def _environment_variables(result: Plan, item: dict, path: str, exists: bool) -> None:
-    where = f"environments[{item['name']}].variables"
+def _environment_variables(
+    result: Plan, where: str, declared: list, path: str, exists: bool
+) -> None:
     live = _live_variables(f"{path}/variables") if exists else {}
-    _variables(result, where, f"{path}/variables", item["variables"], live)
+    _variables(result, where, f"{path}/variables", declared, live)
+
+
+def _environment_secrets(
+    result: Plan, where: str, declared: list, path: str, exists: bool
+) -> None:
+    live = _live_secrets(f"{path}/secrets") if exists else set()
+    _missing_secrets(result, where, declared, live)
 
 
 def _environment_body(slug: str, rules: dict, live: dict) -> dict:

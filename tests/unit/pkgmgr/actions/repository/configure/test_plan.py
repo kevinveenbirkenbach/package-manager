@@ -47,7 +47,7 @@ class TestPlan(unittest.TestCase):
             [("PUT", "repos/o/r/topics", {"names": ["linux", "cli", "nix"]})],
         )
 
-    def _archive_plan(self, archived: bool, labels: Any, **extra: Any) -> Plan:
+    def _archive_plan(self, archived: bool, routes: dict, **extra: Any) -> Plan:
         declaration = {
             "repository": {"archived": archived, "has_wiki": False, "topics": ["cli"]},
             "labels": [{"name": "bug", "color": "d73a4a"}],
@@ -55,11 +55,11 @@ class TestPlan(unittest.TestCase):
         }
         live = {"id": 42, "archived": not archived, "has_wiki": True, "topics": []}
         return self._plan(
-            declaration, **{"repos/o/r": live, "repos/o/r/labels": labels}
+            declaration, **{"repos/o/r": live, "repos/o/r/labels": [], **routes}
         )
 
     def test_archiving_is_the_last_write(self) -> None:
-        calls = self._archive_plan(True, []).calls
+        calls = self._archive_plan(True, {}).calls
         self.assertEqual(
             [(call.method, call.path) for call in calls],
             [
@@ -73,25 +73,29 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(calls[-1].body, {"archived": True})
 
     def test_unarchiving_is_the_first_write(self) -> None:
-        calls = self._archive_plan(False, []).calls
+        calls = self._archive_plan(False, {}).calls
         self.assertEqual(calls[0].body, {"archived": False})
         self.assertEqual(calls[1].body, {"has_wiki": False})
 
     def test_no_archiving_while_a_part_drifts(self) -> None:
+        secrets = {"secrets": [{"name": "NEW"}]}
+        environments = {"environments": [{"name": "updater", **secrets}]}
         cases = {
-            "labels": ({}, FORBIDDEN),
-            "security": ({"security": {"secret_scanning": {"status": "on"}}}, []),
-            "variables[NEW]": ({"variables": [{"name": "NEW"}]}, []),
-            "secrets[NEW]": ({"secrets": [{"name": "NEW"}]}, []),
-            "environments[updater].secrets[NEW]": (
-                {"environments": [{"name": "updater", "secrets": [{"name": "NEW"}]}]},
-                [],
+            "labels": ({}, {"repos/o/r/labels": FORBIDDEN}),
+            "security": ({"security": {"secret_scanning": {"status": "on"}}}, {}),
+            "variables[NEW]": ({"variables": [{"name": "NEW"}]}, {}),
+            "secrets[NEW]": (secrets, {}),
+            "secrets": (secrets, {"repos/o/r/actions/secrets": FORBIDDEN}),
+            "environments[updater].secrets[NEW]": (environments, {}),
+            "environments[updater].secrets": (
+                environments,
+                {f"{ENV}/secrets": FORBIDDEN},
             ),
         }
         held = "repository.archived: not written while these parts are unresolved"
-        for part, (extra, labels) in cases.items():
+        for part, (extra, routes) in cases.items():
             with self.subTest(part=part):
-                result = self._archive_plan(True, labels, **extra)
+                result = self._archive_plan(True, routes, **extra)
                 bodies = [call.body for call in result.calls]
                 self.assertNotIn({"archived": True}, bodies)
                 self.assertEqual(result.skipped[-1], f"{held}: {part}")
@@ -99,7 +103,7 @@ class TestPlan(unittest.TestCase):
     def test_archiving_despite_unmanaged_parts_and_present_secrets(self) -> None:
         result = self._archive_plan(
             True,
-            [],
+            {},
             apps=[{"name": "renovate"}],
             actions={"policies": {}},
             secrets=[{"name": "token"}],
@@ -280,10 +284,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(
             result.skipped,
             [
-                (
-                    "environments[updater]: partly planned; "
-                    "the token may not read the rest"
-                ),
+                "environments[updater].variables: the token may not read it",
                 "environments[other]: the token may not read it",
             ],
         )
