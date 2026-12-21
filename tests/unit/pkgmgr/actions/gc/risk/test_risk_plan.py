@@ -186,11 +186,18 @@ class TestRiskCli(unittest.TestCase):
                 min_age=None,
                 hooks={},
                 tmp_root=tempfile.gettempdir(),
+                picks=(),
             ),
         )
 
     def test_cli_refuses_risk_with_report(self) -> None:
         code, run = self._gc("--risk", "low", "--report")
+
+        self.assertEqual(code, 2)
+        run.assert_not_called()
+
+    def test_cli_refuses_a_pick_without_risk(self) -> None:
+        code, run = self._gc("--pick", "ignored:/r/build")
 
         self.assertEqual(code, 2)
         run.assert_not_called()

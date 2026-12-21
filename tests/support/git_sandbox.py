@@ -18,13 +18,17 @@ def git(cwd: str, *args: str) -> str:
     """
     Args:
         cwd: the repository to run in.
-        args: the git arguments; signing stays off and AUTHOR applies.
+        args: the git arguments; signing and auto maintenance stay off and
+            AUTHOR applies; under the geometric maintenance strategy a
+            fetch or commit would start a detached worktree-prune once more
+            than one registration is prunable and race a fixture's aged
+            registrations away.
 
     Returns:
         The stripped standard output.
     """
     return subprocess.run(
-        ["git", "-c", "commit.gpgsign=false", *args],
+        ["git", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", *args],
         cwd=cwd,
         env={**os.environ, **AUTHOR},
         check=True,

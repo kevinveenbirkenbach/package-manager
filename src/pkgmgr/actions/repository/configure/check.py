@@ -331,16 +331,20 @@ def _apps(report: Report, slug: str, repo: dict, declared: list) -> None:
         candidates = [
             entry["id"] for entry in installations if entry["app_slug"] == item["name"]
         ]
-        if not any(_reaches(installation, repo["id"]) for installation in candidates):
+        try:
+            reached = any(_reaches(each, repo["id"]) for each in candidates)
+        except LiveError:
+            report.unverified.append(
+                f"apps[{item['name']}]: the token may not list its repositories"
+            )
+            continue
+        if not reached:
             report.guided.append(app_step(slug, item["name"]))
 
 
 def _reaches(installation: int, repo_id: int) -> bool:
     path = f"user/installations/{installation}/repositories"
-    try:
-        repositories = gh_list(path, "repositories")
-    except LiveError:
-        return False
+    repositories = gh_list(path, "repositories")
     return repo_id in {entry["id"] for entry in repositories}
 
 

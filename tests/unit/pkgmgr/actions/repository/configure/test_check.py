@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import unittest
 from typing import Any
 from unittest.mock import patch
@@ -317,6 +318,24 @@ class TestCheck(unittest.TestCase):
         report, _ = self._check(**{"user/installations": FORBIDDEN})
         self.assertEqual(report.drift, [])
         self.assertTrue(any(line.startswith("apps") for line in report.unverified))
+
+    def test_unreadable_installation_repositories_leave_the_app_unverified(
+        self,
+    ) -> None:
+        report = self._check_only(
+            {"apps": [{"name": "merge"}]},
+            **{"user/installations/5/repositories": FORBIDDEN},
+        )
+        self.assertEqual(report.guided, [])
+        self.assertEqual(
+            [line.split(":")[0] for line in report.unverified], ["apps[merge]"]
+        )
+
+    def test_policy_values_yaml_can_hold_still_form_a_step(self) -> None:
+        report = self._check_only(
+            {"actions": {"policies": {"since": datetime.date(2026, 1, 2)}}}
+        )
+        self.assertIn("2026-01-02", report.guided[0].detail)
 
     def test_drift_lines_carry_no_api_url(self) -> None:
         declaration = {"branches": [{"name": "main", "protection": None}]}

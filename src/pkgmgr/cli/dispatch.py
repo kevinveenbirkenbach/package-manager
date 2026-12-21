@@ -22,6 +22,8 @@ from pkgmgr.cli.commands import (
     release_at_cwd,
 )
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.credentials import handle_credentials
+from pkgmgr.cli.github_actions import handle_actions
 from pkgmgr.cli.proxy import maybe_handle_proxy
 from pkgmgr.cli.repo import handle_repo
 from pkgmgr.core.repository.dir import get_repo_dir
@@ -39,10 +41,12 @@ COMMANDS_WITH_SELECTION = (
     )
 )
 _HANDLERS_WITHOUT_SELECTION = {
+    "actions": handle_actions,
     "archive": handle_archive,
     "branch": handle_branch,
     "code-scanning": handle_code_scanning,
     "config": handle_config,
+    "credentials": handle_credentials,
     "gc": handle_gc,
     "repo": handle_repo,
     "review": handle_review,

@@ -129,6 +129,7 @@ def _risk_request(args, ctx: CLIContext) -> RiskRequest:
         hooks=pinned_hooks(ctx),
         min_age=args.min_age,
         tmp_root=tempfile.gettempdir(),
+        picks=tuple(args.pick),
         **scan_options(args),
     )
 
@@ -139,8 +140,8 @@ def handle_gc(args, ctx: CLIContext) -> None:
             print("--risk cannot be combined with --report", file=sys.stderr)
             sys.exit(2)
         sys.exit(risk_cleanup(scan_repo_roots(args, ctx), _risk_request(args, ctx)))
-    if args.owners:
-        print("--owners only with --risk", file=sys.stderr)
+    if args.owners or args.pick:
+        print("--owners and --pick only with --risk", file=sys.stderr)
         sys.exit(2)
     if not args.report:
         run_cleanup(args, ctx, "all")

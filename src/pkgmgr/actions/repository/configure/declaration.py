@@ -10,6 +10,8 @@ import yaml
 DECLARATION_PATH = Path(".github") / "repository.yml"
 SECRET_SOURCES = frozenset({"stdin", "prompt", "file", "pass"})
 _SECRET_NAME = re.compile(r"(?!github_)[a-z_][a-z0-9_]*", re.IGNORECASE | re.ASCII)
+_APP_SLUG = re.compile(r"[a-z0-9][a-z0-9-]*", re.ASCII)
+_ACTIONS_KEY = re.compile(r"[a-z_][a-z0-9_]*", re.ASCII)
 _NESTED = {"environments": ("secrets", "variables")}
 _NULL = type(None)
 
@@ -89,21 +91,26 @@ def load(repo_dir: Path) -> dict[str, Any] | None:
         merged = _merge(merged, _profile(name, f"extends[{index}]"))
     body = {key: value for key, value in own.items() if key != "extends"}
     merged = _merge(merged, body)
-    _validate_merged_secrets(merged)
+    _validate_merged(merged)
     return merged
 
 
-def _validate_merged_secrets(merged: dict[str, Any]) -> None:
+def _validate_merged(merged: dict[str, Any]) -> None:
     environments = merged.get("environments", [])
     _unique_ignoring_case("environments", environments)
-    scopes = [("secrets", merged.get("secrets", []))] + [
-        (f"environments[{env['name']}].secrets", env.get("secrets", []))
-        for env in environments
-    ]
-    for path, items in scopes:
-        for item in items:
-            _validate_secret(item, "merged declaration", f"{path}[{item['name']}]")
-        _unique_ignoring_case(path, items)
+    _unique_ignoring_case("labels", merged.get("labels", []))
+    for kind in ("secrets", "variables"):
+        scopes = [(kind, merged.get(kind, []))] + [
+            (f"environments[{env['name']}].{kind}", env.get(kind, []))
+            for env in environments
+        ]
+        for path, items in scopes:
+            if kind == "secrets":
+                for item in items:
+                    _validate_secret(
+                        item, "merged declaration", f"{path}[{item['name']}]"
+                    )
+            _unique_ignoring_case(path, items)
 
 
 def _unique_ignoring_case(path: str, items: list[dict[str, Any]]) -> None:
@@ -208,6 +215,9 @@ def _validate(data: dict[str, Any], source: str, *, allow_extends: bool) -> None
             _validate_items(value, key, source, key)
         if key in _MAPPING_KEYS:
             _validate_mapping(value, _MAPPING_KEYS[key], source, key)
+        if key == "actions":
+            for name in value:
+                _match(_ACTIONS_KEY, name, source, f"actions.{name!r}", "a-z, 0-9, _")
 
 
 def _validate_mapping(
@@ -233,6 +243,8 @@ def _validate_item(item: Any, kind: str, source: str, path: str) -> tuple[str, s
     if kind == "secrets":
         _validate_secret(item, source, path)
     _validate_keys(item, _ITEM_KEYS[kind], source, path)
+    if kind == "apps" and "name" in item:
+        _match(_APP_SLUG, item["name"], source, f"{path}.name", "a-z, 0-9, -")
     for nested in _NESTED.get(kind, ()):
         if nested in item:
             _validate_items(item[nested], nested, source, f"{path}.{nested}")
@@ -272,10 +284,26 @@ def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
         raise DeclarationError(
             f"{source}: {path}.source: must be one of {', '.join(sorted(SECRET_SOURCES))}"
         )
+    _validate_secret_path(item.get("path"), source, path)
     if kind == "pass" and "entry" not in item:
         raise DeclarationError(f"{source}: {path}.entry: required for source pass")
     if kind != "pass" and "multiline" in item:
         raise DeclarationError(f"{source}: {path}.multiline: only for source pass")
+
+
+def _match(
+    pattern: re.Pattern, value: Any, source: str, path: str, allowed: str
+) -> None:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise DeclarationError(f"{source}: {path}: only {allowed} allowed")
+
+
+def _validate_secret_path(declared: Any, source: str, path: str) -> None:
+    if isinstance(declared, str) and not Path(declared).expanduser().is_absolute():
+        raise DeclarationError(
+            f"{source}: {path}.path: must be absolute or start with ~, "
+            "never relative to where pkgmgr runs"
+        )
 
 
 def _expect(value: Any, kind: type | tuple[type, ...], source: str, path: str) -> None:

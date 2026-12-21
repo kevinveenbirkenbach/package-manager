@@ -4,8 +4,6 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-APP_INSTALLATIONS_URL = "https://github.com/settings/installations"
-
 
 @dataclass(frozen=True)
 class Step:
@@ -37,7 +35,7 @@ def policies_step(slug: str, key: str, declared: Any) -> Step:
     Returns:
         The step that sets actions.<key> in the repository settings.
     """
-    value = json.dumps(declared, sort_keys=True)
+    value = json.dumps(declared, sort_keys=True, default=str)
     return Step(
         f"actions.{key}",
         f"set {slug} Actions {key} to {value}",
@@ -58,6 +56,6 @@ def app_step(slug: str, app: str) -> Step:
     return Step(
         f"apps[{app}]",
         f"give the {app} App access to the repository {slug}",
-        APP_INSTALLATIONS_URL,
+        f"https://github.com/apps/{app}/installations/new",
         True,
     )

@@ -33,6 +33,9 @@ keyring = ["keyring>=24.0.0"]
 dev = [
   "mypy"
 ]
+fuzz = [
+  "atheris>=2.3.0"
+]
 
 # CLI entrypoint: this is the "pkgmgr" command
 [project.scripts]
@@ -51,6 +54,7 @@ where = ["src"]
 include = ["pkgmgr*"]
 
 [tool.setuptools.package-data]
+"pkgmgr" = ["skills/*/SKILL.md"]
 "pkgmgr.config" = ["*.yml", "*.yaml"]
 "pkgmgr.actions.review" = ["*.j2", "*.LICENSE"]
 "pkgmgr.actions.repository.configure" = ["profiles/*.yml"]
