@@ -74,9 +74,11 @@ def _read() -> dict[str, list[dict]]:
 
 
 def _image_owners(containers: list[dict], orphans: dict[str, str]) -> dict[str, str]:
-    live = {c.get("Image") for c in containers if _project(c) not in orphans}
+    live = {
+        other.get("Image") for other in containers if _project(other) not in orphans
+    }
     owners: dict[str, str] = {}
-    for container in sorted(containers, key=lambda c: str(_project(c))):
+    for container in sorted(containers, key=lambda other: str(_project(other))):
         image = container.get("Image")
         project = _project(container)
         if project in orphans and image and image not in live:
@@ -145,8 +147,8 @@ def compose_items() -> tuple[list[dict], list[str]]:
 
 
 def _image_change(entry: dict, containers: list[dict], orphans: dict) -> str | None:
-    users = [c for c in containers if c.get("Image") == entry["name"]]
-    if any(_project(c) not in orphans for c in users):
+    users = [other for other in containers if other.get("Image") == entry["name"]]
+    if any(_project(user) not in orphans for user in users):
         return "image is used by a live container"
     return None
 
@@ -164,7 +166,8 @@ def _label_change(entry: dict, kind: str) -> str | None:
 def _changed(entry: dict, kind: str, containers: list[dict]) -> str | None:
     project = entry["compose_project"]
     orphans = _orphans(containers)
-    if any(_project(c) == project for c in containers) and project not in orphans:
+    live = any(_project(other) == project for other in containers)
+    if live and project not in orphans:
         return f"compose project {project} is live again"
     if kind == "image":
         return _image_change(entry, containers, orphans)
