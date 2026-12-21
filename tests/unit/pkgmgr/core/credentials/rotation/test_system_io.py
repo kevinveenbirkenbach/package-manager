@@ -4,10 +4,9 @@ import base64
 import email.message
 import io
 import sys
-import unittest
 import urllib.request
 import urllib.response
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from pkgmgr.core.credentials.providers.keyring import KeyringTokenProvider
 from pkgmgr.core.credentials.rotation import RotationError, SystemIO
@@ -35,7 +34,7 @@ class _RedirectingHTTPS(urllib.request.BaseHandler):
         return response
 
 
-class TestSystemIO(unittest.TestCase):
+class TestSystemIO(TestCase):
     def test_run_feeds_stdin_and_env_and_captures_stdout(self) -> None:
         code = "import os, sys; print(sys.stdin.read() + os.environ['PKGMGR_ROTATE_PROBE'])"
         result = SystemIO().run(
@@ -85,7 +84,7 @@ class TestSystemIO(unittest.TestCase):
         self.assertFalse(server.requests[0].has_header("Authorization"))
 
 
-class TestKeyringDelete(unittest.TestCase):
+class TestKeyringDelete(TestCase):
     def _provider_with(self, backend: mock.Mock) -> KeyringTokenProvider:
         patcher = mock.patch(
             "pkgmgr.core.credentials.providers.keyring._import_keyring",
@@ -112,4 +111,4 @@ class TestKeyringDelete(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

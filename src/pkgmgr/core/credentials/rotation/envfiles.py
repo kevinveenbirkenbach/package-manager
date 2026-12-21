@@ -22,14 +22,12 @@ class LineMatcher(Protocol):
         Returns:
             The credential values the line carries, empty when none.
         """
-        ...
 
     def replace_line(self, line: str, new: str, is_old: IsOld) -> str:
         """
         Returns:
             The line with every value is_old accepts replaced by new.
         """
-        ...
 
 
 def classify(matcher: LineMatcher, line: str, new: str, is_old: IsOld) -> str | None:

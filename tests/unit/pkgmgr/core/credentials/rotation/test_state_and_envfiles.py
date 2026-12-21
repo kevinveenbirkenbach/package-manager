@@ -4,9 +4,8 @@ import hashlib
 import os
 import stat
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from pkgmgr.core.credentials.rotation import envfiles
 from pkgmgr.core.credentials.rotation.state import (
@@ -28,7 +27,7 @@ def is_old(*olds: str):
     return lambda value: value in olds
 
 
-class TempRootCase(unittest.TestCase):
+class TempRootCase(TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -168,4 +167,4 @@ class TestEnvFiles(TempRootCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

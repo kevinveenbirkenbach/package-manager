@@ -5,10 +5,9 @@ import hashlib
 import json
 import os
 import tempfile
-import unittest
 from datetime import timedelta
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from pkgmgr.core.credentials.rotation import (
     RotateOptions,
@@ -45,7 +44,7 @@ def secret_list(*names: str, updated: str) -> RunResult:
     )
 
 
-class HandlerTestCase(unittest.TestCase):
+class HandlerTestCase(TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
@@ -302,4 +301,4 @@ class TestLlm(HandlerTestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

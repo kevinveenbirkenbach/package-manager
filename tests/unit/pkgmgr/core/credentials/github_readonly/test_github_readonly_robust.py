@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import http.client
-import unittest
-from unittest import mock
+from unittest import main, mock
 
 from pkgmgr.core.credentials.github_readonly.direct_probe import request
 from tests.unit.pkgmgr.core.credentials.github_readonly.github_readonly_fixture import (
@@ -88,4 +87,4 @@ class TestMalformedToken(GithubReadonlyCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

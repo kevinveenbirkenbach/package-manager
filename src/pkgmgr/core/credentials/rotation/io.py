@@ -63,13 +63,17 @@ class RunResult:
 
 
 class RotationIO(Protocol):
-    def say(self, text: str) -> None: ...
+    def say(self, text: str) -> None:
+        pass
 
-    def ask(self, prompt: str) -> str: ...
+    def ask(self, prompt: str) -> str:
+        pass
 
-    def confirm(self, prompt: str) -> bool: ...
+    def confirm(self, prompt: str) -> bool:
+        pass
 
-    def secret(self, prompt: str) -> str: ...
+    def secret(self, prompt: str) -> str:
+        pass
 
     def run(
         self,
@@ -77,23 +81,29 @@ class RotationIO(Protocol):
         *,
         stdin: str | None = None,
         env: Mapping[str, str] | None = None,
-    ) -> RunResult: ...
+    ) -> RunResult:
+        pass
 
-    def run_interactive(self, argv: Sequence[str]) -> int: ...
+    def run_interactive(self, argv: Sequence[str]) -> int:
+        pass
 
-    def open_url(self, url: str) -> None: ...
+    def open_url(self, url: str) -> None:
+        pass
 
-    def http_status(
-        self, url: str, basic_auth: tuple[str, str] | None = None
-    ) -> int: ...
+    def http_status(self, url: str, basic_auth: tuple[str, str] | None = None) -> int:
+        pass
 
-    def keyring_get(self, request: TokenRequest) -> str | None: ...
+    def keyring_get(self, request: TokenRequest) -> str | None:
+        pass
 
-    def keyring_set(self, request: TokenRequest, value: str) -> None: ...
+    def keyring_set(self, request: TokenRequest, value: str) -> None:
+        pass
 
-    def keyring_delete(self, request: TokenRequest) -> None: ...
+    def keyring_delete(self, request: TokenRequest) -> None:
+        pass
 
-    def now(self) -> datetime: ...
+    def now(self) -> datetime:
+        pass
 
 
 class SystemIO:

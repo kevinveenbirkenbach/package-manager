@@ -5,10 +5,9 @@ import json
 import os
 import sys
 import tempfile
-import unittest
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from pkgmgr import cli
 from pkgmgr.core.credentials.rotation import StateStore
@@ -16,7 +15,7 @@ from pkgmgr.core.credentials.rotation import StateStore
 CONFIG = {"directories": {}, "repositories": []}
 
 
-class TestCredentialsRotateList(unittest.TestCase):
+class TestCredentialsRotateList(TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.state_home = Path(self._tmp.name)
@@ -60,4 +59,4 @@ class TestCredentialsRotateList(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()
