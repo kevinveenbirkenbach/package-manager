@@ -25,34 +25,45 @@ class SourcePolicy:
     file_dirs: tuple[Path, ...]
 
 
-def source_policy(user_config: dict[str, Any]) -> SourcePolicy:
+def source_policy(user_config: dict[str, Any], slug: str) -> SourcePolicy:
     """
     Args:
         user_config: The user's own config, as load_user_config() returns it.
+        slug: The repository's owner/name; its own allow-list under
+            repo_configure.secret_sources.<owner/name> adds to the global one.
 
     Returns:
-        The allow-list under repo_configure.secret_sources; an absent key
-        allows no pass entry and no file.
+        The allow-list under repo_configure.secret_sources for this
+        repository; an absent key allows no pass entry and no file.
 
     Raises:
-        DeclarationError: The allow-list is not a mapping of pass and files
-            to lists of non-empty strings.
+        DeclarationError: The allow-list is not a mapping of pass, files and
+            owner/name slugs to lists of non-empty strings.
     """
     section = _mapping(user_config, "repo_configure", "repo_configure")
     sources = _mapping(section, "secret_sources", SOURCES_KEY)
-    unknown = sorted(set(sources) - {"pass", "files"})
+    policy = _scope({k: v for k, v in sources.items() if "/" not in k}, SOURCES_KEY)
+    for key in sorted(k for k in sources if "/" in k):
+        label = f"{SOURCES_KEY}.{key}"
+        scoped = _scope(_mapping(sources, key, label), label)
+        if key.casefold() == slug.casefold():
+            policy = SourcePolicy(
+                policy.pass_prefixes + scoped.pass_prefixes,
+                policy.file_dirs + scoped.file_dirs,
+            )
+    return policy
+
+
+def _scope(scope: dict[str, Any], label: str) -> SourcePolicy:
+    unknown = sorted(set(scope) - {"pass", "files"})
     if unknown:
-        raise DeclarationError(f"user config: {SOURCES_KEY}.{unknown[0]}: unknown key")
-    prefixes = [entry.strip("/") for entry in _strings(sources, "pass")]
+        raise DeclarationError(f"user config: {label}.{unknown[0]}: unknown key")
+    prefixes = [entry.strip("/") for entry in _strings(scope, "pass", label)]
     if not all(prefixes):
-        raise DeclarationError(
-            f"user config: {SOURCES_KEY}.pass: a prefix names no entry"
-        )
+        raise DeclarationError(f"user config: {label}.pass: a prefix names no entry")
+    files = _strings(scope, "files", label)
     return SourcePolicy(
-        tuple(prefixes),
-        tuple(
-            Path(entry).expanduser().resolve() for entry in _strings(sources, "files")
-        ),
+        tuple(prefixes), tuple(Path(entry).expanduser().resolve() for entry in files)
     )
 
 
@@ -64,16 +75,14 @@ def _mapping(parent: dict[str, Any], key: str, label: str) -> dict[str, Any]:
     return parent[key]
 
 
-def _strings(sources: dict[str, Any], key: str) -> list[str]:
+def _strings(sources: dict[str, Any], key: str, label: str) -> list[str]:
     if key not in sources:
         return []
     value = sources[key]
     if not isinstance(value, list) or not all(
         isinstance(entry, str) and entry for entry in value
     ):
-        raise DeclarationError(
-            f"user config: {SOURCES_KEY}.{key}: must be a list of strings"
-        )
+        raise DeclarationError(f"user config: {label}.{key}: must be a list of strings")
     return value
 
 

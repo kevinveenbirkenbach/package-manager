@@ -17,10 +17,10 @@ def _write(**item: object) -> SecretWrite:
 
 class TestSourcePolicy(unittest.TestCase):
     def _policy(self, **sources: object):
-        return source_policy({"repo_configure": {"secret_sources": sources}})
+        return source_policy({"repo_configure": {"secret_sources": sources}}, "o/r")
 
     def test_no_config_allows_no_pass_entry_and_no_file(self) -> None:
-        policy = source_policy({})
+        policy = source_policy({}, "o/r")
         for write in (
             _write(source="pass", entry="bots/token"),
             _write(source="file", path="/keys/a.pem"),
@@ -31,7 +31,7 @@ class TestSourcePolicy(unittest.TestCase):
     def test_prompt_stdin_and_a_typed_file_path_need_no_allow_list(self) -> None:
         check_sources(
             [_write(source="prompt"), _write(source="stdin"), _write(source="file")],
-            source_policy({}),
+            source_policy({}, "o/r"),
         )
 
     def test_pass_prefix_matches_whole_segments_only(self) -> None:
@@ -96,12 +96,28 @@ class TestSourcePolicy(unittest.TestCase):
             SecretWrite("prod", {"name": "B", "source": "file", "path": "/etc/y"}),
         ]
         with self.assertRaises(DeclarationError) as caught:
-            check_sources(writes, source_policy({}))
+            check_sources(writes, source_policy({}, "o/r"))
         self.assertIn(str(writes[0]), str(caught.exception))
         self.assertIn(str(writes[1]), str(caught.exception))
 
+    def test_repository_scope_adds_to_the_global_list_for_its_slug_only(self) -> None:
+        policy = self._policy(**{"pass": ["shared/"], "O/R": {"pass": ["bots/"]}})
+        check_sources(
+            [
+                _write(source="pass", entry="shared/token"),
+                _write(source="pass", entry="bots/token"),
+            ],
+            policy,
+        )
+        other = source_policy(
+            {"repo_configure": {"secret_sources": {"o/r": {"pass": ["bots/"]}}}},
+            "x/y",
+        )
+        with self.assertRaises(DeclarationError):
+            check_sources([_write(source="pass", entry="bots/token")], other)
+
     def test_empty_section_allows_nothing(self) -> None:
-        policy = source_policy({"repo_configure": None})
+        policy = source_policy({"repo_configure": None}, "o/r")
         with self.assertRaises(DeclarationError):
             check_sources([_write(source="pass", entry="bots/token")], policy)
 
@@ -112,9 +128,12 @@ class TestSourcePolicy(unittest.TestCase):
             {"repo_configure": {"secret_sources": {"pass": ["/"]}}},
             {"repo_configure": {"secret_sources": {"files": [""]}}},
             {"repo_configure": {"secret_sources": {"env": ["X"]}}},
+            {"repo_configure": {"secret_sources": {"a/b": ["bots/"]}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"env": ["X"]}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"pass": ["/"]}}}},
         ):
             with self.subTest(config), self.assertRaises(DeclarationError):
-                source_policy(config)
+                source_policy(config, "o/r")
 
 
 if __name__ == "__main__":

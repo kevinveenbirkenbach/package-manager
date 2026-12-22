@@ -275,8 +275,30 @@ class TestRepoConfigureCli(unittest.TestCase):
         ):
             with self.subTest(item):
                 self._declare(f"secrets:\n  - name: KEY\n{item}")
-                code, _, _ = self._run("repo", "configure", str(self.repo), mode)
+                fake = FakeGh({}, GITHUB_ORIGIN)
+                with patch("subprocess.run", fake):
+                    code, _, _ = self._run("repo", "configure", str(self.repo), mode)
                 self.assertEqual(code, 2)
+                self.assertEqual({call[0] for call in fake.calls}, {"git"})
+
+    def test_repository_scoped_sources_widen_only_their_own_repository(self) -> None:
+        self._declare("secrets:\n  - name: KEY\n    source: pass\n    entry: bots/k\n")
+        routes = {
+            "repos/o/r": {"id": 1},
+            "repos/o/r/actions/secrets": {"secrets": []},
+        }
+        for owner, code in (("O/R", 0), ("someone/else", 2)):
+            with self.subTest(owner):
+                self.user_config.write_text(
+                    f"repo_configure:\n  secret_sources:\n    {owner}:\n"
+                    "      pass: [bots/]\n",
+                    encoding="utf-8",
+                )
+                with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
+                    got, _, _ = self._run(
+                        "repo", "configure", str(self.repo), "--dry-run"
+                    )
+                self.assertEqual(got, code)
 
     def test_unreadable_secret_source_stops_before_any_write(self) -> None:
         missing = self.repo / "missing.pem"

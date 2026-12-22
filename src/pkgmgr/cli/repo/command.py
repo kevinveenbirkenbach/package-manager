@@ -33,7 +33,7 @@ def handle_repo(args, ctx: CLIContext) -> None:
     rotation = Rotation(tuple(args.rotate), args.rotate_all)
     try:
         declaration, policy = _declaration(directory, rotation, args.check, ctx)
-    except DeclarationError as exc:
+    except (DeclarationError, LiveError) as exc:
         _fail(str(exc))
     if declaration is None:
         print(f"[repo configure] {directory}: not configured")
@@ -59,17 +59,17 @@ def _declaration(
     check_rotation(declaration or {}, rotation)
     if declaration is None or check_only:
         return declaration, SourcePolicy((), ())
-    policy = _policy(ctx.user_config_path)
+    policy = _policy(ctx.user_config_path, origin_slug(directory))
     check_sources(declared_secrets(declaration), policy)
     return declaration, policy
 
 
-def _policy(user_config_path: str) -> SourcePolicy:
+def _policy(user_config_path: str, slug: str) -> SourcePolicy:
     try:
         user_config = load_user_config(user_config_path)
     except (OSError, UnicodeDecodeError, yaml.YAMLError, TypeError) as exc:
         raise DeclarationError(f"user config: {exc}") from exc
-    return source_policy(user_config)
+    return source_policy(user_config, slug)
 
 
 def _label(step: Step) -> str:
