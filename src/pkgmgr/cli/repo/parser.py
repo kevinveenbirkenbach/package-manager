@@ -16,6 +16,10 @@ def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
             "Compare .github/repository.yml with the settings on GitHub, or "
             "write them there: repo configure."
         ),
+        description=(
+            "Work with the GitHub settings that a repository declares in "
+            ".github/repository.yml."
+        ),
     )
     repo_sub = repo.add_subparsers(
         dest="subcommand",
