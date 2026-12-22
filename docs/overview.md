@@ -35,9 +35,9 @@ configuration is merged from files: every `*.yml` and `*.yaml` file in
 pkgmgr when there is none, and then the user config
 `~/.config/pkgmgr/config.yaml` on top. See [config](commands/config.md).
 
-pkgmgr runs release pipelines for several distributions with Nix flakes, Python build
-metadata and the package formats of Arch, Debian and RPM. It also reads
-Ansible Galaxy metadata.
+pkgmgr runs release pipelines for several distributions with Nix flakes,
+Python build metadata and the package formats of Arch, Debian and RPM. It
+also reads Ansible Galaxy metadata.
 
 Everything runs through the `pkgmgr` command, which behaves the same on
 every supported distribution. It covers repository management, Git

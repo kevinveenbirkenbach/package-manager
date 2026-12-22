@@ -2,8 +2,8 @@
 
 Most pkgmgr commands act on one or more repositories from the config. This
 page explains how a command picks them, how to see what it would change, and
-what happens when it fails. The pages under [commands](README.md#commands)
-refer to it.
+what happens when it fails. The command pages listed in the
+[index](README.md) refer to it.
 
 ## Identifiers
 
