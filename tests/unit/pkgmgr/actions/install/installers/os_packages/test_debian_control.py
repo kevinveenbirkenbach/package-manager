@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 from pkgmgr.actions.install.context import RepoContext
 from pkgmgr.actions.install.installers.os_packages.debian_control import (
@@ -44,14 +44,18 @@ class TestDebianControlInstaller(unittest.TestCase):
         self.assertFalse(self.installer.supports(self.ctx))
 
     @patch("pkgmgr.actions.install.installers.os_packages.debian_control.run_command")
-    @patch("glob.glob", return_value=["/tmp/package-manager_0.1.1_all.deb"])
+    @patch(
+        "builtins.open",
+        new_callable=mock_open,
+        read_data="package-manager_0.1.1_all.deb admin optional\n",
+    )
     @patch("os.path.exists", return_value=True)
     @patch("shutil.which")
     def test_run_builds_and_installs_debs(
         self,
         mock_which,
         mock_exists,
-        mock_glob,
+        mock_files,
         mock_run_command,
     ):
         """
@@ -59,7 +63,7 @@ class TestDebianControlInstaller(unittest.TestCase):
 
         1. Install build dependencies (apt-get build-dep).
         2. Build the package using dpkg-buildpackage -b -us -uc.
-        3. Discover built .deb files via glob.
+        3. Discover built .deb files via debian/files.
         4. Install the resulting .deb packages using a suitable tool:
            - dpkg -i
            - sudo dpkg -i

@@ -10,9 +10,9 @@ This installer:
 It is intended for Debian-based systems where dpkg-buildpackage and
 apt/dpkg tooling are available.
 """
+
 from __future__ import annotations
 
-import glob
 import os
 import shutil
 
@@ -55,14 +55,26 @@ class DebianControlInstaller(BaseInstaller):
 
     def _find_built_debs(self, repo_dir: str) -> list[str]:
         """
-        Find .deb files built by dpkg-buildpackage.
+        Args:
+          repo_dir: the source tree that dpkg-buildpackage built.
 
-        By default, dpkg-buildpackage creates .deb files in the parent
-        directory of the source tree.
+        Returns:
+          The .deb files that the build recorded in debian/files. They lie
+          in the parent directory of the source tree, next to packages of
+          earlier builds and of other repositories.
         """
+        recorded = os.path.join(repo_dir, self.CONTROL_DIR, "files")
+        try:
+            with open(recorded, encoding="utf-8") as handle:
+                names = [line.split(" ", 1)[0] for line in handle]
+        except (OSError, UnicodeDecodeError):
+            return []
         parent = os.path.dirname(repo_dir)
-        pattern = os.path.join(parent, "*.deb")
-        return sorted(glob.glob(pattern))
+        return [
+            os.path.join(parent, name)
+            for name in names
+            if name.endswith(".deb") and os.path.basename(name) == name
+        ]
 
     def _privileged_prefix(self) -> str | None:
         """
