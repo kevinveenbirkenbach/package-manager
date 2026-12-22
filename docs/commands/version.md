@@ -18,9 +18,9 @@ For each repository it prints:
 
 It warns when the tag and `pyproject.toml` differ.
 
-When no repository is selected, for example outside every managed
-repository, it prints only the version of pkgmgr itself, as
-`pkgmgr --version` does.
+Without a selection and outside every managed repository, it prints only
+the version of pkgmgr itself, as `pkgmgr --version` does. An identifier or
+filter that matches nothing is an error with exit code 1.
 
 `--json` prints the version of pkgmgr itself as
 `{"version": ..., "features": [...]}` and ignores the selection. See

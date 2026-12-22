@@ -42,8 +42,10 @@ def add_version_subparser(
             "the Nix profile, and the version in pyproject.toml, flake.nix, "
             "PKGBUILD, debian/changelog, the RPM spec and the Ansible "
             "Galaxy metadata. Warn when the tag and pyproject.toml differ. "
-            "When no repository is selected, print only the version of "
-            "pkgmgr itself, as `pkgmgr --version` does."
+            "Without a selection and outside every repository, print only "
+            "the version of pkgmgr itself, as `pkgmgr --version` does. An "
+            "identifier or filter that matches nothing is an error with "
+            "exit code 1."
         ),
         epilog=examples(
             "pkgmgr version",
