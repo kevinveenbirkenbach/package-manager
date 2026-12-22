@@ -90,9 +90,12 @@ def _add_create_subparser(subparsers) -> None:
             "<provider>/<account>/<repository>: add its entry to the user "
             "config, render the default template, run git init with the "
             "branch main, make the first commit, write a MIRRORS file and "
-            "set the origin remote. A target directory that already holds "
-            "files is refused. An interrupted create is resumed when the "
-            "same command runs again."
+            "set the origin remote. The MIRRORS file also names the PyPI "
+            "project of the repository, so `pkgmgr release` later uploads "
+            "there unless that line is removed. A target directory that "
+            "already holds files is refused. An interrupted create is "
+            "resumed when the same command runs again. A dry run stops at "
+            "the first git step that needs the new directory."
         ),
         epilog=examples(
             "pkgmgr create github.com/alice/mytool --preview",
