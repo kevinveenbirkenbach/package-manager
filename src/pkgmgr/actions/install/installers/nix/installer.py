@@ -63,37 +63,49 @@ class NixFlakeInstaller(BaseInstaller):
             )
             print(msg)
 
+        upgraded = self._upgrade_installed(ctx, outputs) if ctx.force_update else set()
         for output, allow_failure in outputs:
-            if not ctx.force_update:
-                self._install_only(ctx, output, allow_failure)
-            elif not self._upgrade_names(ctx, output, allow_failure):
+            if output in upgraded:
+                continue
+            if ctx.force_update:
                 self._force_upgrade_output(ctx, output, allow_failure)
+            else:
+                self._install_only(ctx, output, allow_failure)
 
-    def _upgrade_names(
-        self, ctx: RepoContext, output: str, allow_failure: bool
-    ) -> bool:
+    def _upgrade_installed(
+        self, ctx: RepoContext, outputs: list[tuple[str, bool]]
+    ) -> set[str]:
         """
         Args:
           ctx: the repository being updated.
-          output: the flake output.
-          allow_failure: whether a failed upgrade is tolerated.
+          outputs: the flake outputs, each with whether its failure is
+            tolerated.
 
         Returns:
-          True when the profile holds the repository's output under a name;
-          each such entry was upgraded in place, which keeps the old build
-          when the new one fails.
+          The outputs that the profile holds under a name. One command
+          upgraded their entries in place, because entries of one flake that
+          ship the same files cannot be replaced one after the other. A
+          failed upgrade keeps the old builds.
 
         Raises:
-          SystemExit: an upgrade failed and allow_failure is False.
+          SystemExit: the upgrade failed and one of these outputs is required.
         """
-        names = self._profile.find_names_for_output(ctx, self._runner, output)
-        for name in names:
-            self._runner.run(
-                ctx,
-                f"nix profile upgrade --refresh {shlex.quote(name)}",
-                allow_failure=allow_failure,
-            )
-        return bool(names)
+        names = {
+            output: self._profile.find_names_for_output(ctx, self._runner, output)
+            for output, _ in outputs
+        }
+        found = {output for output in names if names[output]}
+        if not found:
+            return found
+        quoted = " ".join(shlex.quote(n) for output in found for n in names[output])
+        res = self._retry.run_with_retry(
+            ctx, self._runner, f"nix profile upgrade --refresh {quoted}"
+        )
+        required = any(output in found and not allow for output, allow in outputs)
+        if res.returncode != 0 and required:
+            print(f"[ERROR] Failed to upgrade {quoted} (exit {res.returncode})")
+            raise SystemExit(res.returncode)
+        return found
 
     def _installable(self, ctx: RepoContext, output: str) -> str:
         return f"{ctx.repo_dir}#{output}"
