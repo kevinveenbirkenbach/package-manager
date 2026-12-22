@@ -42,7 +42,7 @@ class NixConflictTextParser:
         in_existing = False
         in_new = False
 
-        store_pat = re.compile(r"^\s*(/nix/store/[0-9a-z]{32}-[^ \t]+)")
+        store_pat = re.compile(r'^\s*"?(/nix/store/[0-9a-z]{32}-[^ \t"]+)')
 
         for raw in lines:
             line = raw.strip()
