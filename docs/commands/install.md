@@ -28,7 +28,7 @@ Arch PKGBUILD, Debian control, RPM spec, Nix flake and Python.
 | `--clone-mode ssh\|https\|shallow` | how a missing repository is cloned; default `ssh` |
 | `--no-verification` | skip the comparison with the `verified` entry |
 | `--quiet` | leave out warnings and info messages |
-| `--silent` | continue with the next repository when one fails, and exit 0 |
+| `--silent` | go on with the other repositories when one fails, and report the failure as a warning |
 | `--dependencies` | has no effect: no installer reads it |
 
 ## update
@@ -51,9 +51,15 @@ the repositories.
 pkgmgr deinstall mytool
 ```
 
-`deinstall` asks, then removes the command link of the repository from the
-binaries directory. When the repository has a Makefile it then runs
-`make deinstall`. The repository directory stays.
+`deinstall` asks `Are you sure you want to delete link ...`, and on `y`
+removes the command link of the repository from the binaries directory.
+The repository directory stays.
+
+When the repository has a Makefile, pkgmgr then runs `make deinstall` in
+it. This step does not depend on the answer: it also runs after `n`.
+
+With `--preview` the question is still asked. pkgmgr then prints the link
+and the `make` command and changes nothing.
 
 ## delete
 
