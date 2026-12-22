@@ -11,6 +11,7 @@ This installer:
 
 It targets RPM-based systems (Fedora / RHEL / CentOS / Rocky / Alma, etc.).
 """
+
 from __future__ import annotations
 
 import glob
@@ -134,6 +135,12 @@ class RpmSpecInstaller(BaseInstaller):
         Prepare a source tarball in <HOME>/rpmbuild/SOURCES that matches
         the Name/Version in the .spec file.
         """
+        if ctx.preview:
+            print(
+                f"[Preview] Would prepare an RPM source tarball from '{ctx.repo_dir}'."
+            )
+            return
+
         parsed = self._parse_name_version(spec_path)
         if parsed is None:
             return
@@ -199,7 +206,9 @@ class RpmSpecInstaller(BaseInstaller):
 
         if shutil.which("dnf") is not None:
             cmd = f"sudo dnf builddep -y {spec_basename}"
-        elif shutil.which("yum-builddep") is not None or shutil.which("yum") is not None:
+        elif (
+            shutil.which("yum-builddep") is not None or shutil.which("yum") is not None
+        ):
             cmd = f"sudo yum-builddep -y {spec_basename}"
         else:
             print(
