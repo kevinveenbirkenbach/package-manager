@@ -80,14 +80,26 @@ def add_make_subparsers(
         required=True,
     )
 
-    make_install = make_subparsers.add_parser(
-        "install",
-        help="Run `make install` in each selected repository.",
-    )
-    add_identifier_arguments(make_install)
-
-    make_deinstall = make_subparsers.add_parser(
-        "deinstall",
-        help="Run `make deinstall` in each selected repository.",
-    )
-    add_identifier_arguments(make_deinstall)
+    for target in ("install", "deinstall"):
+        summary = f"Run `make {target}` in each selected repository."
+        target_parser = make_subparsers.add_parser(
+            target,
+            prog=f"pkgmgr make {target}",
+            help=summary,
+            description=(
+                f"{summary} Select with --all, --string, --category or "
+                "--tag, or run the command inside the repository; an "
+                "identifier is a usage error here. --preview prints the "
+                "command instead of running it."
+            ),
+        )
+        target_parser.add_argument(
+            "identifiers",
+            nargs="*",
+            help=(
+                "Not usable: `make` reads the first word after it as an "
+                "identifier, so a word after the subcommand is a usage "
+                "error. Select with the options below."
+            ),
+        )
+        add_identifier_arguments(target_parser)
