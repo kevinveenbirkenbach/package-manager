@@ -9,28 +9,39 @@ from pkgmgr.core.git.queries import (
 )
 
 
+def _query_commit(repo_dir: str, mode: str, verified: bool) -> tuple[str, list[str]]:
+    """
+    Args:
+        repo_dir: the local repository.
+        mode: "pull" asks the remote for its HEAD, else the local HEAD is read.
+        verified: whether an expectation exists; without one no remote is asked.
+
+    Returns:
+        The commit, empty when unknown, and the error of a failed query.
+    """
+    if mode != "pull":
+        return get_head_commit(cwd=repo_dir) or "", []
+    if not verified:
+        return "", []
+    try:
+        return get_remote_head_commit(cwd=repo_dir), []
+    except GitRemoteHeadCommitQueryError as exc:
+        return "", [str(exc)]
+
+
+def _query_signing_key(repo_dir: str) -> tuple[str, list[str]]:
+    try:
+        return get_latest_signing_key(cwd=repo_dir), []
+    except GitLatestSigningKeyQueryError as exc:
+        return "", [str(exc)]
+
+
 def verify_repository(repo, repo_dir, mode="local", no_verification=False):
     _ = no_verification
 
     verified_info = repo.get("verified")
-
-    commit_hash = ""
-    signing_key = ""
-    signing_key_query_failed = False
-
-    # best-effort info collection
-    try:
-        if mode == "pull":
-            commit_hash = get_remote_head_commit(cwd=repo_dir)
-        else:
-            commit_hash = get_head_commit(cwd=repo_dir) or ""
-    except GitRemoteHeadCommitQueryError:
-        commit_hash = ""
-
-    try:
-        signing_key = get_latest_signing_key(cwd=repo_dir)
-    except GitLatestSigningKeyQueryError:
-        signing_key = ""
+    commit_hash, commit_errors = _query_commit(repo_dir, mode, bool(verified_info))
+    signing_key, key_errors = _query_signing_key(repo_dir)
 
     if not verified_info:
         return True, [], commit_hash, signing_key
@@ -43,60 +54,26 @@ def verify_repository(repo, repo_dir, mode="local", no_verification=False):
     else:
         expected_commit = verified_info
 
-    error_details: list[str] = []
+    error_details: list[str] = [*commit_errors, *key_errors]
 
-    # strict retrieval when verification is configured
-    if mode == "pull":
-        try:
-            commit_hash = get_remote_head_commit(cwd=repo_dir)
-        except GitRemoteHeadCommitQueryError as exc:
-            error_details.append(str(exc))
-            commit_hash = ""
-    else:
-        commit_hash = get_head_commit(cwd=repo_dir) or ""
+    commit_ok = not expected_commit or commit_hash == expected_commit
+    if not commit_ok:
+        error_details.append(
+            f"Expected commit: {expected_commit}, found: {commit_hash}"
+            if commit_hash
+            else f"Expected commit: {expected_commit}, but could not determine current commit."
+        )
 
-    try:
-        signing_key = get_latest_signing_key(cwd=repo_dir)
-    except GitLatestSigningKeyQueryError as exc:
-        error_details.append(str(exc))
-        signing_key = ""
-        signing_key_query_failed = True
+    key_ok = not expected_gpg_keys or bool(
+        signing_key and signing_key in expected_gpg_keys
+    )
+    if not key_ok and signing_key:
+        error_details.append(
+            f"Expected one of GPG keys: {expected_gpg_keys}, found: {signing_key}"
+        )
+    elif not key_ok and not key_errors:
+        error_details.append(
+            f"Expected one of GPG keys: {expected_gpg_keys}, but no signing key was found."
+        )
 
-    commit_check_passed = True
-    gpg_check_passed = True
-
-    if expected_commit:
-        if not commit_hash:
-            commit_check_passed = False
-            error_details.append(
-                f"Expected commit: {expected_commit}, but could not determine current commit."
-            )
-        elif commit_hash != expected_commit:
-            commit_check_passed = False
-            error_details.append(
-                f"Expected commit: {expected_commit}, found: {commit_hash}"
-            )
-
-    if expected_gpg_keys:
-        if not signing_key:
-            gpg_check_passed = False
-            if not signing_key_query_failed:
-                error_details.append(
-                    f"Expected one of GPG keys: {expected_gpg_keys}, but no signing key was found."
-                )
-        elif signing_key not in expected_gpg_keys:
-            gpg_check_passed = False
-            error_details.append(
-                f"Expected one of GPG keys: {expected_gpg_keys}, found: {signing_key}"
-            )
-
-    if expected_commit and expected_gpg_keys:
-        verified_ok = commit_check_passed and gpg_check_passed
-    elif expected_commit:
-        verified_ok = commit_check_passed
-    elif expected_gpg_keys:
-        verified_ok = gpg_check_passed
-    else:
-        verified_ok = True
-
-    return verified_ok, error_details, commit_hash, signing_key
+    return commit_ok and key_ok, error_details, commit_hash, signing_key
