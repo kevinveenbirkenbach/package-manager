@@ -114,6 +114,9 @@ class TestPlan(unittest.TestCase):
         result = self._plan(declaration, **{"repos/o/r": live})
         self.assertEqual((result.calls, result.secrets), ([], []))
         self.assertEqual(result.holding, ["secrets"])
+        self.assertEqual(
+            [line.split(":")[0] for line in result.skipped], ["secrets.NEW"]
+        )
 
     def test_stdin_readers_of_a_repository_that_stays_archived_are_held(self) -> None:
         readers = [{"name": n, "source": "stdin"} for n in ("A", "B")]

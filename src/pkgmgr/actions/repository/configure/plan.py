@@ -141,8 +141,8 @@ def _hold_archived(result: Plan, writes: list[SecretWrite], rotation: Rotation) 
     if any(rotation.picks(w.environment, w.item["name"]) for w in writes):
         raise LiveError("--rotate: the repository is archived")
     for write in writes:
-        part = write.part
-        result.hold(part, f"{part}: not written while the repository is archived")
+        held = f"{write.part}.{write.item['name']}"
+        result.hold(write.part, f"{held}: not written while the repository is archived")
 
 
 def _archive_last(result: Plan, slug: str) -> None:
