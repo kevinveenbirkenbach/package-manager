@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import os
-import sys
 from typing import Any
 
 from pkgmgr.actions.changelog import generate_changelog
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.errors import fail_without_selection
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries import get_tags
 from pkgmgr.core.repository.dir import get_repo_dir
@@ -68,20 +68,18 @@ def handle_changelog(
     selected: list[Repository],
 ) -> None:
     """
-    Handle the 'changelog' command.
+    Args:
+        args: the parsed ``pkgmgr changelog`` arguments with ``range``:
+            empty for the last two version tags, a version tag for the
+            commits since the version tag before it, or ``A..B``.
+        ctx: the CLI context.
+        selected: the repositories whose commits are printed.
 
-    Behaviour:
-    - Without range: show changelog between the last two SemVer tags,
-      or from the single SemVer tag to HEAD, or from the beginning if
-      no tags exist.
-    - With RANGE of the form 'A..B': show changelog between A and B.
-    - With RANGE of the form 'vX.Y.Z': show changelog between the
-      previous SemVer tag and vX.Y.Z (or from start if there is none).
+    Raises:
+        SystemExit: with code 1 when no repository is selected.
     """
-
     if not selected:
-        print("No repositories selected for changelog.")
-        sys.exit(1)
+        fail_without_selection("changelog", args)
 
     range_arg: str = getattr(args, "range", "") or ""
 
