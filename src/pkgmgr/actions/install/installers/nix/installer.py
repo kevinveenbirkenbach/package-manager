@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 from typing import TYPE_CHECKING
 
@@ -63,10 +64,36 @@ class NixFlakeInstaller(BaseInstaller):
             print(msg)
 
         for output, allow_failure in outputs:
-            if ctx.force_update:
-                self._force_upgrade_output(ctx, output, allow_failure)
-            else:
+            if not ctx.force_update:
                 self._install_only(ctx, output, allow_failure)
+            elif not self._upgrade_names(ctx, output, allow_failure):
+                self._force_upgrade_output(ctx, output, allow_failure)
+
+    def _upgrade_names(
+        self, ctx: RepoContext, output: str, allow_failure: bool
+    ) -> bool:
+        """
+        Args:
+          ctx: the repository being updated.
+          output: the flake output.
+          allow_failure: whether a failed upgrade is tolerated.
+
+        Returns:
+          True when the profile holds the repository's output under a name;
+          each such entry was upgraded in place, which keeps the old build
+          when the new one fails.
+
+        Raises:
+          SystemExit: an upgrade failed and allow_failure is False.
+        """
+        names = self._profile.find_names_for_output(ctx, self._runner, output)
+        for name in names:
+            self._runner.run(
+                ctx,
+                f"nix profile upgrade --refresh {shlex.quote(name)}",
+                allow_failure=allow_failure,
+            )
+        return bool(names)
 
     def _installable(self, ctx: RepoContext, output: str) -> str:
         return f"{ctx.repo_dir}#{output}"
@@ -75,9 +102,7 @@ class NixFlakeInstaller(BaseInstaller):
     # Core install path
     # ---------------------------------------------------------------------
 
-    def _install_only(
-        self, ctx: RepoContext, output: str, allow_failure: bool
-    ) -> None:
+    def _install_only(self, ctx: RepoContext, output: str, allow_failure: bool) -> None:
         install_cmd = f"nix profile install {self._installable(ctx, output)}"
 
         if not ctx.quiet:

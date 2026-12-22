@@ -141,6 +141,28 @@ class NixProfileInspector:
                 seen.add(t)
         return uniq
 
+    def find_names_for_output(
+        self,
+        ctx: RepoContext,
+        runner: CommandRunner,
+        output: str,
+    ) -> list[str]:
+        """
+        Args:
+          ctx: the repository being installed.
+          runner: runs the nix command.
+          output: the flake output.
+
+        Returns:
+          The profile names of the repository's own entries for output.
+        """
+        entries = self._own(ctx, normalize_elements(self.list_json(ctx, runner)))
+        return [
+            e.key
+            for e in entries
+            if not e.key.isdigit() and entry_matches_output(e, output)
+        ]
+
     def find_remove_tokens_for_store_prefixes(
         self,
         ctx: RepoContext,
