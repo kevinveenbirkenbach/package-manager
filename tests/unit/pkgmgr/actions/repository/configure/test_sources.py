@@ -110,7 +110,9 @@ class TestSourcePolicy(unittest.TestCase):
         self.assertIn(str(writes[1]), str(caught.exception))
 
     def test_repository_scope_adds_to_the_global_list_for_its_slug_only(self) -> None:
-        policy = self._policy(**{"pass": ["shared/"], "O/R": {"pass": ["bots/"]}})
+        policy = self._policy(
+            **{"pass": ["shared/"], "O/R": {"id": 7, "pass": ["bots/"]}}
+        )
         check_sources(
             [
                 _write(source="pass", entry="shared/token"),
@@ -118,12 +120,14 @@ class TestSourcePolicy(unittest.TestCase):
             ],
             policy,
         )
+        self.assertEqual(policy.repository_id, 7)
         other = source_policy(
-            {"repo_configure": {"secret_sources": {"o/r": {"pass": ["bots/"]}}}},
+            {"repo_configure": {"secret_sources": {"o/r": {"id": 7, "pass": ["b/"]}}}},
             "x/y",
         )
+        self.assertIsNone(other.repository_id)
         with self.assertRaises(DeclarationError):
-            check_sources([_write(source="pass", entry="bots/token")], other)
+            check_sources([_write(source="pass", entry="b/token")], other)
 
     def test_empty_section_allows_nothing(self) -> None:
         policy = source_policy({"repo_configure": None}, "o/r")
@@ -138,26 +142,35 @@ class TestSourcePolicy(unittest.TestCase):
             {"repo_configure": {"secret_sources": {"files": [""]}}},
             {"repo_configure": {"secret_sources": {"env": ["X"]}}},
             {"repo_configure": {"secret_sources": {"a/b": ["bots/"]}}},
-            {"repo_configure": {"secret_sources": {"a/b": {"env": ["X"]}}}},
-            {"repo_configure": {"secret_sources": {"a/b": {"pass": ["/"]}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": 1, "env": ["X"]}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": 1, "pass": ["/"]}}}},
             {"repo_configure": {"secret_sources": {123: ["bots/"]}}},
-            {"repo_configure": {"secret_sources": {"a/b": {1: [], "pass": []}}}},
-            {"repo_configure": {"secret_sources": {"o/r/": {"pass": ["b/"]}}}},
-            {"repo_configure": {"secret_sources": {"/r": {"pass": ["b/"]}}}},
-            {"repo_configure": {"secret_sources": {"o/r/x": {"pass": ["b/"]}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": 1, 1: []}}}},
+            {"repo_configure": {"secret_sources": {"o/r/": {"id": 1}}}},
+            {"repo_configure": {"secret_sources": {"/r": {"id": 1}}}},
+            {"repo_configure": {"secret_sources": {"o/r/x": {"id": 1}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"pass": ["b/"]}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": True}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": "1"}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": 0}}}},
+            {
+                "repo_configure": {
+                    "secret_sources": {"o/r": {"id": 1}, "O/R": {"id": 2}}
+                }
+            },
         ):
             with self.subTest(config), self.assertRaises(DeclarationError):
                 source_policy(config, "o/r")
 
     def test_files_directory_that_cannot_be_resolved_is_refused(self) -> None:
         loop = RuntimeError("Symlink loop")
-        for sources in ({"files": ["/keys"]}, {"a/b": {"files": ["/keys"]}}):
+        for sources in ({"files": ["/keys"]}, {"a/b": {"id": 1, "files": ["/keys"]}}):
             resolve = patch.object(Path, "resolve", side_effect=loop)
             with self.subTest(sources), resolve, self.assertRaises(DeclarationError):
                 self._policy(**sources)
 
     def test_path_with_a_null_byte_is_refused_not_raised(self) -> None:
-        for sources in ({"files": ["/keys\0"]}, {"a/b": {"files": ["/keys\0"]}}):
+        for sources in ({"files": ["/keys\0"]}, {"a/b": {"id": 1, "files": ["/k\0"]}}):
             with self.subTest(sources), self.assertRaises(DeclarationError):
                 self._policy(**sources)
         policy = self._policy(files=["/keys"])

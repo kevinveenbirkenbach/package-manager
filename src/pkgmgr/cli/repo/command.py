@@ -6,7 +6,11 @@ from pathlib import Path
 import yaml
 
 from pkgmgr.actions.repository.configure import DeclarationError, load
-from pkgmgr.actions.repository.configure.check import NAMES_ONLY_NOTE, check
+from pkgmgr.actions.repository.configure.check import (
+    NAMES_ONLY_NOTE,
+    check,
+    repository,
+)
 from pkgmgr.actions.repository.configure.guided import Step
 from pkgmgr.actions.repository.configure.live import (
     LiveError,
@@ -23,7 +27,11 @@ from pkgmgr.actions.repository.configure.secrets import (
     declared_secrets,
     read_value,
 )
-from pkgmgr.actions.repository.configure.sources import SourcePolicy, source_policy
+from pkgmgr.actions.repository.configure.sources import (
+    SOURCES_KEY,
+    SourcePolicy,
+    source_policy,
+)
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.config.load import load_user_config
 
@@ -62,7 +70,19 @@ def _declaration(
     slug = origin_slug(directory)
     policy = _policy(ctx.user_config_path, slug)
     check_sources(declared_secrets(declaration), policy)
+    _check_pinned(slug, policy)
     return declaration, policy, slug
+
+
+def _check_pinned(slug: str, policy: SourcePolicy) -> None:
+    if policy.repository_id is None:
+        return
+    live = repository(slug).get("id")
+    if live != policy.repository_id:
+        raise LiveError(
+            f"{SOURCES_KEY}.{slug}.id: pins repository {policy.repository_id}, "
+            f"but GitHub's {slug} is {live}"
+        )
 
 
 def _policy(user_config_path: str, slug: str) -> SourcePolicy:

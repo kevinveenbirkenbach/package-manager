@@ -47,7 +47,10 @@ reproducible and checked for drift.
    user's own config allows it under *repo_configure.secret_sources*
    (*pass:* entries below a prefix, *files:* directories, symlinks
    resolved; an *owner/name* key holds lists for that repository alone,
-   added to the global ones); any other declared source stops *--dry-run* and *--apply*
+   added to the global ones, and must pin the repository's numeric *id*,
+   which *--dry-run* and *--apply* compare with GitHub's before any read, so
+   a repository recreated under the same name inherits no grant (operator
+   decision 2026-12-22); any other declared source stops *--dry-run* and *--apply*
    with exit 2 before any read or API call, even for a secret GitHub
    already has, and the repository file can never widen that list (operator
    decision 2026-12-20). Rejected: trusting every cloned repository file

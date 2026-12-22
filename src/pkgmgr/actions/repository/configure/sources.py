@@ -19,10 +19,13 @@ class SourcePolicy:
         pass_prefixes: pass entry prefixes declared secrets may read, without
             a trailing slash.
         file_dirs: Resolved directories declared file secrets may read from.
+        repository_id: The GitHub repository id a matching owner/name scope
+            pins, or None when no scope matched.
     """
 
     pass_prefixes: tuple[str, ...]
     file_dirs: tuple[Path, ...]
+    repository_id: int | None = None
 
 
 def source_policy(user_config: dict[str, Any], slug: str) -> SourcePolicy:
@@ -34,29 +37,52 @@ def source_policy(user_config: dict[str, Any], slug: str) -> SourcePolicy:
 
     Returns:
         The allow-list under repo_configure.secret_sources for this
-        repository; an absent key allows no pass entry and no file.
+        repository, with the repository id its scope pins; an absent key
+        allows no pass entry and no file.
 
     Raises:
         DeclarationError: The allow-list is not a mapping of pass, files and
             owner/name slugs to lists of non-empty strings, a slug key has
-            not exactly two non-empty parts, or a files directory cannot be
-            resolved.
+            not exactly two non-empty parts or no positive integer id, two
+            scopes matching this repository pin different ids, or a files
+            directory cannot be resolved.
     """
     section = _mapping(user_config, "repo_configure", "repo_configure")
     sources = _mapping(section, "secret_sources", SOURCES_KEY)
-    slugs = {k for k in sources if isinstance(k, str) and "/" in k}
+    slugs = _slug_keys(sources)
     policy = _scope({k: v for k, v in sources.items() if k not in slugs}, SOURCES_KEY)
     for key in sorted(slugs):
-        label = f"{SOURCES_KEY}.{key}"
-        if len(key.split("/")) != 2 or not all(key.split("/")):
-            raise DeclarationError(f"user config: {label}: must be one owner/name")
-        scoped = _scope(_mapping(sources, key, label), label)
+        scoped = _slug_scope(sources, key)
         if key.casefold() == slug.casefold():
-            policy = SourcePolicy(
-                policy.pass_prefixes + scoped.pass_prefixes,
-                policy.file_dirs + scoped.file_dirs,
-            )
+            policy = _combine(policy, scoped, f"{SOURCES_KEY}.{key}")
     return policy
+
+
+def _combine(policy: SourcePolicy, scoped: SourcePolicy, label: str) -> SourcePolicy:
+    if policy.repository_id not in (None, scoped.repository_id):
+        raise DeclarationError(f"user config: {label}.id: differs for one repository")
+    return SourcePolicy(
+        policy.pass_prefixes + scoped.pass_prefixes,
+        policy.file_dirs + scoped.file_dirs,
+        scoped.repository_id,
+    )
+
+
+def _slug_keys(sources: dict[Any, Any]) -> set[str]:
+    return {key for key in sources if isinstance(key, str) and "/" in key}
+
+
+def _slug_scope(sources: dict[str, Any], key: str) -> SourcePolicy:
+    label = f"{SOURCES_KEY}.{key}"
+    parts = key.split("/")
+    if len(parts) != 2 or not all(parts):
+        raise DeclarationError(f"user config: {label}: must be one owner/name")
+    scope = dict(_mapping(sources, key, label))
+    pinned = scope.pop("id", None)
+    if isinstance(pinned, bool) or not isinstance(pinned, int) or pinned <= 0:
+        raise DeclarationError(f"user config: {label}.id: must be the repository id")
+    found = _scope(scope, label)
+    return SourcePolicy(found.pass_prefixes, found.file_dirs, pinned)
 
 
 def _scope(scope: dict[str, Any], label: str) -> SourcePolicy:
