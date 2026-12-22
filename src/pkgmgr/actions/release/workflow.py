@@ -135,13 +135,13 @@ def _update_files(
       The effective release message and the Cargo files that were updated.
     """
     preview = options.preview
-    update_pyproject_version(options.pyproject_path, version, preview=preview)
     changelog_message = update_changelog(
         options.changelog_path,
         version,
         message=options.message,
         preview=preview,
     )
+    update_pyproject_version(options.pyproject_path, version, preview=preview)
     update_flake_version(paths.flake_nix, version, preview=preview)
     cargo_files = update_cargo_version(repo_root, version, preview=preview)
     _update_packaging_versions(paths, version, preview)
