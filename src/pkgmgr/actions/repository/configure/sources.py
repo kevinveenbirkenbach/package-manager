@@ -75,7 +75,7 @@ def _scope(scope: dict[str, Any], label: str) -> SourcePolicy:
 def _directory(entry: str, label: str) -> Path:
     path = _resolved(entry)
     if path is None:
-        raise DeclarationError(f"user config: {label}.files: {entry} cannot be resolved")
+        raise DeclarationError(f"user config: {label}.files: cannot resolve {entry}")
     return path
 
 

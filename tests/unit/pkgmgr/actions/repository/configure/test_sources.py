@@ -152,9 +152,9 @@ class TestSourcePolicy(unittest.TestCase):
     def test_files_directory_that_cannot_be_resolved_is_refused(self) -> None:
         loop = RuntimeError("Symlink loop")
         for sources in ({"files": ["/keys"]}, {"a/b": {"files": ["/keys"]}}):
-            with self.subTest(sources), self.assertRaises(DeclarationError):
-                with patch.object(Path, "resolve", side_effect=loop):
-                    self._policy(**sources)
+            resolve = patch.object(Path, "resolve", side_effect=loop)
+            with self.subTest(sources), resolve, self.assertRaises(DeclarationError):
+                self._policy(**sources)
 
     def test_path_with_a_null_byte_is_refused_not_raised(self) -> None:
         for sources in ({"files": ["/keys\0"]}, {"a/b": {"files": ["/keys\0"]}}):
