@@ -12,27 +12,40 @@ from .parser import create_parser
 __all__ = ["CLIContext", "create_parser", "dispatch_command", "main"]
 
 
-# User config lives in the home directory:
-#   ~/.config/pkgmgr/config.yaml
 USER_CONFIG_PATH = os.path.expanduser("~/.config/pkgmgr/config.yaml")
 
 DESCRIPTION_TEXT = """\
-\033[1;32mPackage Manager 🤖📦\033[0m
-\033[3mKevin's multi-distro package and workflow manager.\033[0m
-\033[1;34mKevin Veen-Birkenbach\033[0m – \033[4mhttps://s.veen.world/pkgmgr\033[0m
+pkgmgr manages many git repositories from one command line. It clones,
+updates, installs, releases and mirrors the repositories listed in its
+config.
 
-Built in \033[1;33mPython\033[0m on top of \033[1;33mNix flakes\033[0m to manage many
-repositories and packaging formats (pyproject.toml, flake.nix,
-PKGBUILD, debian, Ansible, …) with one CLI.
+start here:
+  pkgmgr list --all        show every repository and its state
+  pkgmgr install NAME      clone a repository and install its command
+  pkgmgr update --all      pull every repository and install it again
+  pkgmgr push              sign and push the current branch to all mirrors
+  pkgmgr release patch     bump the version, tag, push and publish
 
-For details on any command, run:
-  \033[1mpkgmgr <command> --help\033[0m
+A repository is named by its identifier: provider/account/repository, its
+name when that is unique in the config, or its alias. Without an identifier
+a command acts on the repository that holds the current directory; --all
+selects every repository.
+
+Before a command changes something, look at its dry run. Most commands take
+--preview, some take --dry-run, and the cleanup commands only print a plan
+until --apply. The help of each command names its option.
+
+Run "pkgmgr <command> --help" for the options and examples of a command.
+The user config is ~/.config/pkgmgr/config.yaml. The documentation is at
+https://github.com/kevinveenbirkenbach/package-manager/tree/main/docs
 """
 
 
 def main() -> None:
     """
-    Entry point for the pkgmgr CLI.
+    Raises:
+        SystemExit: with the exit code of the command, or 2 on a usage
+            error.
     """
 
     parser = create_parser(DESCRIPTION_TEXT)
@@ -46,14 +59,12 @@ def main() -> None:
 
     config_merged = load_config(USER_CONFIG_PATH)
 
-    # Directories: be robust and provide sane defaults if missing
     directories = config_merged.get("directories") or {}
     repositories_dir = os.path.expanduser(
         directories.get("repositories", "~/Repositories")
     )
     binaries_dir = os.path.expanduser(directories.get("binaries", "~/.local/bin"))
 
-    # Ensure the merged config actually contains the resolved directories
     config_merged.setdefault("directories", {})
     config_merged["directories"]["repositories"] = repositories_dir
     config_merged["directories"]["binaries"] = binaries_dir
