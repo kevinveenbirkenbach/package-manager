@@ -4,6 +4,26 @@ import argparse
 import textwrap
 
 EXAMPLES_HEADING = "examples:"
+IDENTIFIERS_HELP = (
+    "Repository identifier: provider/account/repository, the repository "
+    "name when it is unique in the config, or the alias. Default: the "
+    "repository that holds the current directory."
+)
+ALL_HELP = (
+    "Select every repository in the config that is not marked ignore. A "
+    "command that asks before it changes something asks once per "
+    "repository; `yes | pkgmgr <command> --all` answers yes to every "
+    "question, also to the one before a delete."
+)
+CATEGORY_HELP = (
+    "Select the repositories whose category contains the text or matches "
+    "/regex/, ignoring case. With several patterns every one must match."
+)
+STRING_HELP = (
+    "Select the repositories whose provider, account, repository, alias, "
+    "description or directory contains the text or matches /regex/, "
+    "ignoring case."
+)
 
 
 class ExamplesHelpFormatter(argparse.HelpFormatter):

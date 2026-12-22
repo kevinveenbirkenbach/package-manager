@@ -2,7 +2,14 @@ from __future__ import annotations
 
 import argparse
 
-from pkgmgr.cli.helptext import ExamplesHelpFormatter, examples
+from pkgmgr.cli.helptext import (
+    ALL_HELP,
+    CATEGORY_HELP,
+    IDENTIFIERS_HELP,
+    STRING_HELP,
+    ExamplesHelpFormatter,
+    examples,
+)
 
 __all__ = [
     "ExamplesHelpFormatter",
@@ -12,11 +19,6 @@ __all__ = [
     "examples",
 ]
 
-IDENTIFIERS_HELP = (
-    "Repository identifier: provider/account/repository, the repository "
-    "name when it is unique in the config, or the alias. Default: the "
-    "repository that holds the current directory."
-)
 PREVIEW_HELP = (
     "Dry run: print what would be run or written and change nothing. "
     "Has no effect on a command that only reads."
@@ -123,12 +125,7 @@ def add_identifier_arguments(subparser: argparse.ArgumentParser) -> None:
         "--all",
         action="store_true",
         default=False,
-        help=(
-            "Select every repository in the config that is not marked "
-            "ignore. A command that asks before it changes something asks "
-            "once per repository; `yes | pkgmgr <command> --all` answers "
-            "yes to every question."
-        ),
+        help=ALL_HELP,
     )
 
     _add_option_if_missing(
@@ -136,22 +133,14 @@ def add_identifier_arguments(subparser: argparse.ArgumentParser) -> None:
         "--category",
         nargs="+",
         default=[],
-        help=(
-            "Select the repositories whose category contains the text or "
-            "matches /regex/, ignoring case. With several patterns every "
-            "one must match."
-        ),
+        help=CATEGORY_HELP,
     )
 
     _add_option_if_missing(
         subparser,
         "--string",
         default="",
-        help=(
-            "Select the repositories whose provider, account, repository, "
-            "alias, description or directory contains the text or matches "
-            "/regex/, ignoring case."
-        ),
+        help=STRING_HELP,
     )
 
     _add_option_if_missing(

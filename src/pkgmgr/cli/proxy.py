@@ -12,7 +12,14 @@ from pkgmgr.actions.repository.pull import pull_with_verification
 from pkgmgr.actions.repository.push import push_in_parallel, push_repo_dirs
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.errors import fail, fail_without_selection
-from pkgmgr.cli.helptext import ExamplesHelpFormatter, examples
+from pkgmgr.cli.helptext import (
+    ALL_HELP,
+    CATEGORY_HELP,
+    IDENTIFIERS_HELP,
+    STRING_HELP,
+    ExamplesHelpFormatter,
+    examples,
+)
 from pkgmgr.core.git import run
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.repository.dir import get_repo_dir
@@ -108,7 +115,8 @@ PROXY_HELP: dict[str, ProxyHelp] = {
             "replaced by a signed copy, which changes its hash; --no-sign "
             "pushes it as it is. Every push uses --force-with-lease, and "
             "pkgmgr refuses to drop commits a remote already has unless "
-            "--rewrite is given."
+            "--rewrite is given. A dry run prints the push commands and "
+            "skips that check, so the real push can still be refused."
         ),
         commands=(
             "pkgmgr push --preview",
@@ -297,42 +305,24 @@ def _add_proxy_identifier_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "identifiers",
         nargs="*",
-        help=(
-            "Repository identifier: provider/account/repository, the "
-            "repository name when it is unique in the config, or the "
-            "alias. Default: the repository that holds the current "
-            "directory."
-        ),
+        help=IDENTIFIERS_HELP,
     )
     parser.add_argument(
         "--all",
         action="store_true",
         default=False,
-        help=(
-            "Select every repository in the config that is not marked "
-            "ignore. A command that asks before it changes something asks "
-            "once per repository; `yes | pkgmgr <command> --all` answers "
-            "yes to every question."
-        ),
+        help=ALL_HELP,
     )
     parser.add_argument(
         "--category",
         nargs="+",
         default=[],
-        help=(
-            "Select the repositories whose category contains the text or "
-            "matches /regex/, ignoring case. With several patterns every "
-            "one must match."
-        ),
+        help=CATEGORY_HELP,
     )
     parser.add_argument(
         "--string",
         default="",
-        help=(
-            "Select the repositories whose provider, account, repository, "
-            "alias, description or directory contains the text or matches "
-            "/regex/, ignoring case."
-        ),
+        help=STRING_HELP,
     )
     parser.add_argument(
         "--preview",
@@ -438,8 +428,10 @@ def _add_command_options(parser: argparse.ArgumentParser, subcommand: str) -> No
             default=False,
             help=(
                 "Replace commits the remote already has, after an amend, a "
-                "squash or a drop. The leases still apply: a remote that "
-                "moved since the last fetch is not overwritten."
+                "squash or a drop. pkgmgr reads the remote branch during "
+                "the push and replaces what is there at that moment, also "
+                "a commit that someone pushed after your last fetch. Fetch "
+                "and look first."
             ),
         )
         parser.add_argument(

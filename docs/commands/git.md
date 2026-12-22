@@ -22,7 +22,9 @@ pkgmgr push --preview
 | `revert` | `git revert` | adds a commit that undoes another |
 | `rebase` | `git rebase` | rewrites commits |
 
-`--preview` prints the command for each repository and runs nothing.
+`--preview` prints the command for each repository and runs nothing. Two
+limits apply: `clone --preview` still creates the parent directory of the
+working copy, and `push --preview` skips the check that can refuse a push.
 
 These commands take identifiers, `--all`, `--string` and `--category`.
 They have no `--tag`. See [Selecting repositories](../concepts.md).
@@ -41,7 +43,13 @@ are joined with spaces and run through the shell. An argument that holds a
 space therefore needs its own quotes inside the quotes of your shell, as
 the commit message above shows.
 
-A repository whose directory is missing is skipped.
+A repository whose directory is missing is skipped with a line on stdout.
+That alone does not change the exit code: when every other repository
+succeeds, pkgmgr exits 0.
+
+For the commands that go through the shell, a failure is printed on
+stdout: one `[ERROR]` line per repository and a summary at the end. pkgmgr
+then exits with the highest exit code.
 
 ## pull
 
@@ -65,11 +73,26 @@ A failed pull does not stop the others. pkgmgr then exits 1.
   copy. That changes its hash. `--no-sign` pushes it as it is.
 - The current branch goes to every push URL of origin.
 - Every push uses `--force-with-lease`. pkgmgr refuses to drop commits
-  that a remote already has, unless `--rewrite` is given. Use `--rewrite`
-  after an amend, a squash or a dropped commit. The leases still apply: a
-  remote that moved since the last fetch is not overwritten.
+  that a remote already has, unless `--rewrite` is given.
 
 `-j N` sets how many repositories are pushed at the same time.
+
+### --rewrite
+
+Use `--rewrite` after an amend, a squash or a dropped commit. pkgmgr reads
+the branch of the remote during the push and replaces what is there at
+that moment. A commit that someone else pushed after your last fetch is
+replaced too. The lease only covers the short time between that read and
+the push. So fetch and look at the remote branch first.
+
+A mirror is still protected: pkgmgr does not overwrite a mirror that holds
+commits which neither your HEAD nor origin has.
+
+### What a dry run of push leaves out
+
+`push --preview` prints the signing and the push commands. It does not
+check whether the remote holds commits that the push would drop. The real
+push can therefore still be refused.
 
 ## clone
 
@@ -81,3 +104,8 @@ skipped. `-a` has no effect here.
 `--clone-mode` is `ssh` (default), `https`, or `shallow`, which is https
 with only the newest commit. After the clone pkgmgr compares the result
 with the `verified` entry, unless `--no-verification` is given.
+
+When an ssh clone fails, pkgmgr asks whether to try https. A clone that
+fails is reported as a warning on stdout, and pkgmgr goes on with the next
+repository and still exits 0. Check the output, or run `pkgmgr list` to
+see which working copies are missing.
