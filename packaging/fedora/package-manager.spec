@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.17.0
+Version:        2.18.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,23 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Tue Dec 22 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.18.0-1
+- Added:
+
+- - Repository: *secret_sources* takes *owner/name* scopes pinned to a repo *id*
+
+- Fixed:
+
+- - Repository: an override with another source replaces the profile secret
+- - Repository: the archived-repository hold names the held secret
+- - Repository: the allow-list and secret writes share one *origin* read
+- - Repository: malformed allow-list keys and paths exit 2, no traceback
+- - Repository: the pinned *id* is checked in planning and before secret writes
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Repository
+
 * Tue Dec 22 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.17.0-1
 - Added:
 

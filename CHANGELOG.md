@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.18.0] - 2026-12-22
+
+Added:
+
+- Repository: *secret_sources* takes *owner/name* scopes pinned to a repo *id*
+
+Fixed:
+
+- Repository: an override with another source replaces the profile secret
+- Repository: the archived-repository hold names the held secret
+- Repository: the allow-list and secret writes share one *origin* read
+- Repository: malformed allow-list keys and paths exit 2, no traceback
+- Repository: the pinned *id* is checked in planning and before secret writes
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Repository
+
 ## [2.17.0] - 2026-12-22
 
 Added:
