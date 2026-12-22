@@ -31,7 +31,7 @@ It assigns a free slot, records the merge flow and runs the pinned
 | Option | Meaning |
 | --- | --- |
 | `--base REF` | start point of a new branch; the default branch of origin when left out |
-| `--path DIR` | exact checkout path instead of the standard one |
+| `--path DIR` | exact path of the worktree instead of the standard one |
 | `--pull REF` | a ref for the pull list of the merge flow; repeat the option for more |
 | `--push BRANCH` | a branch for the push list of the merge flow; repeat the option for more |
 | `--json` | print the result as JSON |

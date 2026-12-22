@@ -140,7 +140,7 @@ def _add_gh(actions: argparse._SubParsersAction) -> None:
         actions,
         "gh",
         "Run gh with the token of the owner of --repo, else of the gh "
-        "-R/--repo option, else of GH_REPO, else of the current clone's "
+        "-R/--repo option, else of GH_REPO, else of the current working copy's "
         "origin remote when it is its only github.com remote and no gh "
         "default repository is set.",
     )

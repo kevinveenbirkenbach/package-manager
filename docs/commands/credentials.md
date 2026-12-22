@@ -102,7 +102,7 @@ owner. The owner is taken from the first of these that is present:
    `-RX`, `-R=X`, `--repo X`, `--repo=X`, also bundled as `-wR X`. The
    value of another flag, such as `--search -Rx/y`, does not count.
 3. `GH_REPO`.
-4. The github.com `origin` of the current clone, https or ssh, on any
+4. The github.com `origin` of the current working copy, https or ssh, on any
    `*.github.com` host such as `ssh.github.com`. This counts only when
    `origin` is the only github.com remote and no gh default repository
    (`remote.*.gh-resolved`, set by `gh repo set-default`) is set, since gh
@@ -123,7 +123,7 @@ in.
   API host, also after `--`; the positional arguments of
   `gh repo SUBCOMMAND`, such as the owner of `gh repo list OWNER`.
 - Without a sure `-R` or `--repo` and without `GH_REPO`: a github.com
-  remote or a gh default repository of the current clone names another
+  remote or a gh default repository of the current working copy names another
   owner.
 - No owner can be proven for the call: `gh search`, `gh status`,
   `gh api graphql`, a `gh api` path other than the ones above and `user`,

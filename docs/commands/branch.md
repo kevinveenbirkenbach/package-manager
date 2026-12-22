@@ -123,7 +123,7 @@ goes on with the others. These are refused:
 - one whose `refs`, `packed-refs`, `reftable`, `logs` or `logs/refs` is a
   symlink (git-new-workdir)
 - one with a symlink anywhere below `refs/`, `reftable/` or `logs/refs/`,
-  for example `refs/heads/team` linked to the heads of another clone
+  for example `refs/heads/team` linked to the heads of another repository
 - one whose git dir is neither its git common dir nor directly under
   `<common>/worktrees/` (a registration moved elsewhere)
 - one whose main worktree belongs to another repository (`core.worktree`)
