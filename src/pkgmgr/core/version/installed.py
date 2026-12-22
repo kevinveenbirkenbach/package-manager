@@ -52,13 +52,11 @@ def _distribution_names(dist: Any) -> tuple[str, str]:
 
 class InstalledEnvironment:
     """
-    The current Python environment and Nix profile, each part read when first
-    asked for and then kept, so many lookups cost one read.
-
     Attributes:
-        run_nix: runs one nix command line and returns (exit code, stdout,
-            stderr).
+        run_nix: runs one nix command line, the same one only once, and returns
+            (exit code, stdout, stderr).
         distribution_names: a distribution's name as given and normalized.
+        distributions: the installed Python distributions, read once.
     """
 
     def __init__(self) -> None:

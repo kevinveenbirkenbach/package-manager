@@ -56,9 +56,10 @@ class TestGitProcessesOfOnePull(unittest.TestCase):
 
         with (
             patch("subprocess.run", wraps=subprocess.run) as run,
-            self.assertRaises(NotADirectoryError),
+            self.assertRaises(NotADirectoryError) as raised,
         ):
             self._pull(None)
+        self.assertEqual(raised.exception.filename, self.repo_dir)
         run.assert_not_called()
 
 

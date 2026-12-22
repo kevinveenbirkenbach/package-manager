@@ -29,7 +29,10 @@ def verify_repository(repo, repo_dir, mode="local", no_verification=False):
         except GitRemoteHeadCommitQueryError as exc:
             error_details.append(str(exc))
     else:
-        os.stat(os.path.join(repo_dir, os.curdir))
+        try:
+            os.stat(os.path.join(repo_dir, os.curdir))
+        except OSError as exc:
+            raise OSError(exc.errno, exc.strerror, repo_dir) from None
 
     try:
         signing_key = get_latest_signing_key(cwd=repo_dir)
