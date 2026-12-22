@@ -4,7 +4,7 @@ import argparse
 import re
 import sys
 
-from pkgmgr.cli.helptext import add_command
+from pkgmgr.cli.helptext import ExamplesHelpFormatter, add_command, examples
 from pkgmgr.core.credentials.github_readonly import (
     WARN_DAYS,
     owner_dir,
@@ -150,7 +150,12 @@ def _add_gh(actions: argparse._SubParsersAction) -> None:
         metavar="OWNER/REPO",
         help="Picks the owner only; it is not handed to gh.",
     )
-    run.add_argument("gh_args", nargs=argparse.REMAINDER, metavar="-- GH_ARGS")
+    run.add_argument(
+        "gh_args",
+        nargs=argparse.REMAINDER,
+        metavar="-- GH_ARGS",
+        help="The gh command and its arguments, after `--`.",
+    )
 
 
 def add_github_readonly_subparser(subparsers: argparse._SubParsersAction) -> None:
@@ -160,10 +165,23 @@ def add_github_readonly_subparser(subparsers: argparse._SubParsersAction) -> Non
         description=(
             "Keep one read-only GitHub token per owner in its own gh config dir "
             "under $XDG_CONFIG_HOME/pkgmgr/credentials/github-readonly/OWNER. "
-            "Exit 0 means OK (WARN lines allowed), 1 FAIL, 2 a usage error."
+            "setup, check and path exit with 0 for OK (WARN lines allowed), "
+            "1 for FAIL and 2 for a usage error. gh exits with the exit code "
+            "of gh, or with 1 when it refuses to run gh."
         ),
+        epilog=examples(
+            "pkgmgr credentials github-readonly setup --owner alice",
+            "pkgmgr credentials github-readonly check",
+            "pkgmgr credentials github-readonly gh --repo alice/mytool -- pr list",
+        ),
+        formatter_class=ExamplesHelpFormatter,
     )
-    actions = parser.add_subparsers(dest="github_readonly_action", required=True)
+    actions = parser.add_subparsers(
+        dest="github_readonly_action",
+        title="subcommands",
+        metavar="<subcommand>",
+        required=True,
+    )
     _add_setup(actions)
     _add_check(actions)
     path = add_command(
