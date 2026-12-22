@@ -21,6 +21,8 @@ Goals:
 from __future__ import annotations
 
 import io
+import os
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
@@ -201,9 +203,10 @@ class TestReposCommand(unittest.TestCase):
         )
 
         with (
+            tempfile.TemporaryDirectory() as working_copy,
             patch(
                 "pkgmgr.cli.commands.repos.get_repo_dir",
-                return_value="/resolved/for/shell",
+                return_value=working_copy,
             ) as mock_get_repo_dir,
             patch("pkgmgr.cli.commands.repos.run_command") as mock_run_command,
         ):
@@ -219,8 +222,31 @@ class TestReposCommand(unittest.TestCase):
         called_args, called_kwargs = mock_run_command.call_args
 
         self.assertEqual("echo hello", called_args[0])  # command string
-        self.assertEqual("/resolved/for/shell", called_kwargs["cwd"])
+        self.assertEqual(working_copy, called_kwargs["cwd"])
         self.assertFalse(called_kwargs["preview"])
+
+    def test_shell_in_a_missing_directory_fails_and_runs_nothing(self) -> None:
+        repos: list[Repository] = [
+            {"provider": "github.com", "account": "alice", "repository": "demo"}
+        ]
+        args = SimpleNamespace(
+            command="shell", preview=False, shell_command=["echo", "hello"]
+        )
+        missing = os.path.join(tempfile.gettempdir(), "pkgmgr-test-never-created")
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch("pkgmgr.cli.commands.repos.get_repo_dir", return_value=missing),
+            patch("pkgmgr.cli.commands.repos.run_command") as mock_run_command,
+            redirect_stdout(out),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            handle_repos_command(args, self._make_ctx(repos), selected=repos)
+
+        self.assertEqual(raised.exception.code, 1)
+        self.assertEqual(out.getvalue(), "")
+        self.assertTrue(err.getvalue().strip())
+        mock_run_command.assert_not_called()
 
     def test_shell_without_command_exits_with_error(self) -> None:
         """
@@ -274,10 +300,6 @@ class TestReposCommand(unittest.TestCase):
         self.assertTrue(err.getvalue().strip())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestEmptySelection(unittest.TestCase):
     def _ctx(self) -> CLIContext:
         return CLIContext(
@@ -327,3 +349,7 @@ class TestEmptySelection(unittest.TestCase):
         self.assertEqual(stdout.getvalue(), "")
         self.assertNotEqual(stderr.getvalue(), "")
         run.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

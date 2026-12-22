@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from typing import Any
 
@@ -13,6 +14,7 @@ from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.errors import fail, fail_without_selection, report_empty_selection
 from pkgmgr.core.command.run import run_command
 from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.core.repository.identifier import get_repo_identifier
 
 Repository = dict[str, Any]
 CHANGES_SELECTED_REPOSITORIES = frozenset({"install", "deinstall", "delete"})
@@ -200,7 +202,8 @@ def _run_shell(args, ctx: CLIContext, selected: list[Repository]) -> None:
 
     Raises:
         SystemExit: with code 2 without a command, 1 when no repository is
-            selected, or the exit code of the first failing command.
+            selected or the directory of one is missing, or the exit code
+            of the first failing command.
     """
     if not args.shell_command:
         fail(
@@ -214,6 +217,13 @@ def _run_shell(args, ctx: CLIContext, selected: list[Repository]) -> None:
     command_to_run = " ".join(args.shell_command)
     for repository in selected:
         repo_dir = _resolve_repository_directory(repository, ctx)
+        if not args.preview and not os.path.isdir(repo_dir):
+            identifier = get_repo_identifier(repository, ctx.all_repositories)
+            fail(
+                f"shell: {identifier} has no directory {repo_dir}; the "
+                "command did not run there or in the repositories after it. "
+                f"`pkgmgr clone {identifier}` clones it."
+            )
         print(f"Executing in '{repo_dir}': {command_to_run}")
         run_command(
             command_to_run,
