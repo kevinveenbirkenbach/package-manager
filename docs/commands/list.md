@@ -14,12 +14,13 @@ current directory. Everywhere else it prints `No repositories matched the
 given filters.` Use `--all` for every repository.
 
 The table has the columns identifier, status, categories, tags and
-directory. The status names what is true for the repository:
+directory. The status joins what is true for the repository with commas, for
+example `present,alias,ignored`:
 
 | Status | Meaning |
 | --- | --- |
 | `present` or `absent` | the directory exists on disk, or not |
-| `alias` or `alias-missing` | the command link exists in the binaries directory, or not |
+| `alias` or `alias-missing` | the entry has an alias, and its command link exists in the binaries directory, or not |
 | `ignored` | the entry is marked `ignore` |
 
 | Option | Meaning |
