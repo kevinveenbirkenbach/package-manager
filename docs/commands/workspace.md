@@ -23,7 +23,11 @@ pkgmgr code mytool
 `open` creates, when it is missing,
 `<directories.workspaces>/<identifiers>.code-workspace` with the
 repositories as folders and opens it with VS Code. The default directory
-is `~/Workspaces`. `pkgmgr code` is the same command.
+is `~/Workspaces`. The identifiers are sorted and joined with `_`.
+`pkgmgr code` is the same command.
+
+A file that exists is opened as it is. pkgmgr warns when it lacks one of
+the repositories.
 
 The folders `open` writes are the absolute directories of the
 repositories.
