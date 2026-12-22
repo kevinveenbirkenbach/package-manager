@@ -3,12 +3,11 @@ from __future__ import annotations
 import io
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from pkgmgr.actions import proxy
 
@@ -19,6 +18,7 @@ case $name in
   b) echo "err $name" >&2; echo "out $name"; exit 3 ;;
   c) echo "warning $name" >&2 ;;
   d) printf 'no newline'; exit 0 ;;
+  silent) exit 4 ;;
   slow) exec sleep 60 ;;
 esac
 echo "out $name"
@@ -75,10 +75,10 @@ class TestStatusOverManyRepositories(unittest.TestCase):
 
         def start(_extra_args, repo_dir):
             events.append(f"start {os.path.basename(repo_dir)}")
-            return os.path.basename(repo_dir)
+            return MagicMock(repo=os.path.basename(repo_dir))
 
-        def finish(name):
-            events.append(f"finish {name}")
+        def finish(process):
+            events.append(f"finish {process.repo}")
             return ""
 
         def run(_command, cwd, preview):
@@ -117,10 +117,23 @@ class TestStatusOverManyRepositories(unittest.TestCase):
 
         self.assertEqual(self._events(), ["start a", "finish a"])
 
+    def test_nothing_starts_after_a_path_that_is_no_directory(self) -> None:
+        self._fake_git()
+        (self.base / "p" / "o" / "file").touch()
+        self.repos.insert(1, self._repo("file", exists=False))
+
+        with (
+            patch.object(proxy, "Popen", wraps=subprocess.Popen) as popen,
+            self.assertRaises(NotADirectoryError),
+        ):
+            self._exec()
+        started = [os.path.basename(call.kwargs["cwd"]) for call in popen.mock_calls]
+        self.assertEqual(started, ["a", "file"])
+
     def test_the_output_is_the_one_of_a_serial_run(self) -> None:
         self._fake_git()
         self.repos.insert(1, self._repo("absent", exists=False))
-        self.repos.append({"provider": "p", "account": "o"})
+        self.repos += [self._repo("silent"), {"provider": "p", "account": "o"}]
         with patch.object(proxy, "_start_status", return_value=None):
             serial = self._exec()
 
@@ -128,20 +141,29 @@ class TestStatusOverManyRepositories(unittest.TestCase):
 
         self.assertEqual(ahead, serial)
         self.assertEqual(ahead[2], 3)
+        self.assertIn("Command failed in silent with exit code 4", ahead[0])
         self.assertIn("absent' not found", ahead[0])
         self.assertIn("Key 'repository' is missing.", ahead[0])
         self.assertIn("err b", ahead[1])
         self.assertIn("warning c", ahead[1])
 
-    def test_a_status_started_ahead_has_no_terminal_to_ask_on(self) -> None:
+    def test_a_status_started_ahead_cannot_ask_for_anything(self) -> None:
         self._fake_git(
-            f"#!{sys.executable}\n"
-            "import os, sys\n"
-            "print(os.getsid(0) == os.getpid(), repr(sys.stdin.read()))\n"
+            "#!/bin/sh\ncat\n"
+            'echo "$GIT_NO_LAZY_FETCH $GIT_TERMINAL_PROMPT $GIT_ASKPASS"\n'
+            'echo "$GIT_SSH_COMMAND"\n'
         )
         process = proxy._start_status([], str(self.base))
 
-        self.assertEqual(proxy._clean_output(process), "True ''\n")
+        self.assertEqual(
+            proxy._clean_output(process), "1 0 /bin/false\nssh -oBatchMode=yes\n"
+        )
+
+    def test_undecodable_output_is_left_to_the_run_in_turn(self) -> None:
+        process = MagicMock()
+        process.communicate.side_effect = UnicodeDecodeError("utf-8", b"", 0, 1, "")
+
+        self.assertIsNone(proxy._clean_output(process))
 
     def test_an_aborted_run_leaves_no_status_behind(self) -> None:
         self._fake_git()

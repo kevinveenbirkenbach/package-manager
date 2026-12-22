@@ -5,7 +5,6 @@ import shlex
 import sys
 from collections import deque
 from collections.abc import Iterator
-from contextlib import closing
 from subprocess import DEVNULL, PIPE, Popen
 from typing import Any
 
@@ -14,6 +13,12 @@ from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
 MAX_AHEAD = min(os.cpu_count() or 4, 8)
+NO_PROMPT = {
+    "GIT_NO_LAZY_FETCH": "1",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_ASKPASS": "/bin/false",
+    "GIT_SSH_COMMAND": "ssh -oBatchMode=yes",
+}
 
 
 def _start_status(extra_args: list[str], repo_dir: str) -> Popen | None:
@@ -21,12 +26,11 @@ def _start_status(extra_args: list[str], repo_dir: str) -> Popen | None:
         return Popen(
             ["git", "status", *extra_args],
             cwd=repo_dir,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            env={**os.environ, **NO_PROMPT},
             stdin=DEVNULL,
             stdout=PIPE,
             stderr=PIPE,
             text=True,
-            start_new_session=True,
         )
     except OSError:
         return None
@@ -35,13 +39,10 @@ def _start_status(extra_args: list[str], repo_dir: str) -> Popen | None:
 def _clean_output(process: Popen | None) -> str | None:
     if process is None:
         return None
-    with process:
-        try:
-            output, errors = process.communicate()
-        except UnicodeDecodeError:
-            return None
-        finally:
-            process.terminate()
+    try:
+        output, errors = process.communicate()
+    except UnicodeDecodeError:
+        return None
     return None if process.returncode or errors else output
 
 
@@ -57,8 +58,8 @@ def _status_ahead(
     Yields:
         The output for each repository in order; None where the caller has to
         run the command itself. That is every status that failed or wrote to
-        stderr: started ahead it has no terminal, so it cannot ask for a
-        password while another one does.
+        stderr: started ahead it may not fetch or ask for a password, because
+        another one could ask at the same time.
     """
     window: deque[Popen | None] = deque()
     try:
@@ -66,11 +67,16 @@ def _status_ahead(
             if not all(repo.get(key) for key in ("provider", "account", "repository")):
                 break
             repo_dir = get_repo_dir(repositories_base_dir, repo)
-            window.append(_start_status(extra_args, repo_dir))
+            process = _start_status(extra_args, repo_dir)
+            if process is None and os.path.exists(repo_dir):
+                break
+            window.append(process)
             if len(window) == MAX_AHEAD:
-                yield _clean_output(window.popleft())
+                yield _clean_output(window[0])
+                window.popleft()
         while window:
-            yield _clean_output(window.popleft())
+            yield _clean_output(window[0])
+            window.popleft()
         while True:
             yield None
     finally:
@@ -92,37 +98,32 @@ def exec_proxy_command(
     error_repos = []
     max_exit_code = 0
     full_cmd = f"{proxy_prefix} {proxy_command} {' '.join(extra_args)}"
-    reads_only = full_cmd == f"git status {shlex.join(extra_args)}"
-    outputs = (
-        _status_ahead(extra_args, selected_repos, repositories_base_dir)
-        if reads_only and not preview
-        else (None for _ in selected_repos)
+    reads_only = full_cmd == f"git status {shlex.join(extra_args)}" and not preview
+    outputs = _status_ahead(
+        extra_args, selected_repos if reads_only else [], repositories_base_dir
     )
 
-    with closing(outputs):
-        for repo, output in zip(selected_repos, outputs):
-            repo_identifier = get_repo_identifier(repo, all_repos)
-            repo_dir = get_repo_dir(repositories_base_dir, repo)
+    for repo, output in zip(selected_repos, outputs):
+        repo_identifier = get_repo_identifier(repo, all_repos)
+        repo_dir = get_repo_dir(repositories_base_dir, repo)
 
-            if not os.path.exists(repo_dir):
-                print(
-                    f"Repository directory '{repo_dir}' not found for {repo_identifier}."
-                )
-                continue
+        if not os.path.exists(repo_dir):
+            print(f"Repository directory '{repo_dir}' not found for {repo_identifier}.")
+            continue
 
-            if output is not None:
-                print(f"Running in '{repo_dir}': {full_cmd}")
-                print(output, end="")
-                continue
+        if output is not None:
+            print(f"Running in '{repo_dir}': {full_cmd}")
+            sys.stdout.writelines(output.splitlines(keepends=True))
+            continue
 
-            try:
-                run_command(full_cmd, cwd=repo_dir, preview=preview)
-            except SystemExit as e:
-                print(
-                    f"[ERROR] Command failed in {repo_identifier} with exit code {e.code}."
-                )
-                error_repos.append((repo_identifier, e.code))
-                max_exit_code = max(max_exit_code, e.code)
+        try:
+            run_command(full_cmd, cwd=repo_dir, preview=preview)
+        except SystemExit as e:
+            print(
+                f"[ERROR] Command failed in {repo_identifier} with exit code {e.code}."
+            )
+            error_repos.append((repo_identifier, e.code))
+            max_exit_code = max(max_exit_code, e.code)
 
     if error_repos:
         print("\nSummary of failed commands:")
