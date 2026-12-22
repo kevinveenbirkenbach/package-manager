@@ -4,10 +4,16 @@ import sys
 from typing import Any
 
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.lazy import lazy
 from pkgmgr.core.command.run import run_command
 from pkgmgr.core.repository.dir import get_repo_dir
 
 Repository = dict[str, Any]
+install_repos = lazy("pkgmgr.actions.install", "install_repos")
+create_repo = lazy("pkgmgr.actions.repository.create", "create_repo")
+deinstall_repos = lazy("pkgmgr.actions.repository.deinstall", "deinstall_repos")
+delete_repos = lazy("pkgmgr.actions.repository.delete", "delete_repos")
+list_repositories = lazy("pkgmgr.actions.repository.list", "list_repositories")
 
 
 def _resolve_repository_directory(repository: Repository, ctx: CLIContext) -> str:
@@ -47,8 +53,6 @@ def handle_repos_command(
     # install
     # ------------------------------------------------------------
     if args.command == "install":
-        from pkgmgr.actions.install import install_repos
-
         install_repos(
             selected,
             ctx.repositories_base_dir,
@@ -68,8 +72,6 @@ def handle_repos_command(
     # deinstall
     # ------------------------------------------------------------
     if args.command == "deinstall":
-        from pkgmgr.actions.repository.deinstall import deinstall_repos
-
         deinstall_repos(
             selected,
             ctx.repositories_base_dir,
@@ -83,8 +85,6 @@ def handle_repos_command(
     # delete
     # ------------------------------------------------------------
     if args.command == "delete":
-        from pkgmgr.actions.repository.delete import delete_repos
-
         delete_repos(
             selected,
             ctx.repositories_base_dir,
@@ -153,8 +153,6 @@ def handle_repos_command(
     # list
     # ------------------------------------------------------------
     if args.command == "list":
-        from pkgmgr.actions.repository.list import list_repositories
-
         list_repositories(
             selected,
             ctx.repositories_base_dir,
@@ -179,8 +177,6 @@ def _create_all(args, ctx: CLIContext) -> None:
         SystemExit: with code 1 after every identifier was attempted, when
             any of them was refused; each refusal is printed to stderr.
     """
-    from pkgmgr.actions.repository.create import create_repo
-
     refused = 0
     for identifier in args.identifiers:
         try:

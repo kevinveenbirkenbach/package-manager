@@ -13,6 +13,8 @@ REPOS_COMMANDS = frozenset(
     {"install", "deinstall", "delete", "path", "shell", "create", "list"}
 )
 TOOLS_COMMANDS = frozenset({"explore", "terminal", "code", "workspace"})
+maybe_handle_proxy = lazy("pkgmgr.cli.proxy", "maybe_handle_proxy")
+handle_mirror_command = lazy("pkgmgr.cli.commands.mirror", "handle_mirror_command")
 _HANDLERS_WITHOUT_SELECTION = {
     "actions": lazy("pkgmgr.cli.github_actions.command", "handle_actions"),
     "archive": lazy("pkgmgr.cli.commands.archive", "handle_archive"),
@@ -58,8 +60,6 @@ def dispatch_command(args, ctx: CLIContext) -> None:
 
     handler = _HANDLERS_WITH_SELECTION.get(args.command)
     if handler is None:
-        from pkgmgr.cli.proxy import maybe_handle_proxy
-
         if maybe_handle_proxy(args, ctx):
             return
         print(f"Unknown command: {args.command}")
@@ -92,8 +92,6 @@ def _run_update(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
 
 
 def _handle_mirror(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
-    from pkgmgr.cli.commands.mirror import handle_mirror_command
-
     handle_mirror_command(ctx, args, selected)
 
 

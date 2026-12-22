@@ -11,10 +11,8 @@ from importlib import import_module
 from pathlib import Path
 
 import pkgmgr
-from pkgmgr.cli.dispatch import (
-    _HANDLERS_WITH_SELECTION,
-    _HANDLERS_WITHOUT_SELECTION,
-)
+from pkgmgr.cli import dispatch
+from pkgmgr.cli.commands import repos
 from pkgmgr.cli.parser import _REGISTRARS, create_parser
 
 _REPORT = """
@@ -73,13 +71,19 @@ class TestImportedModules(unittest.TestCase):
         for command in ("archive", "pull", "worktree"):
             self.assertIn(command, result.stderr.partition("error:")[0])
 
-    def test_every_handler_named_in_the_tables_exists(self) -> None:
-        handlers = {**_HANDLERS_WITH_SELECTION, **_HANDLERS_WITHOUT_SELECTION}
-        for command, handler in handlers.items():
-            if isinstance(handler, partial):
-                with self.subTest(command=command):
-                    module, name = handler.args
-                    self.assertTrue(callable(getattr(import_module(module), name)))
+    def test_every_function_named_as_a_string_exists(self) -> None:
+        candidates = [
+            *vars(dispatch).values(),
+            *dispatch._HANDLERS_WITH_SELECTION.values(),
+            *dispatch._HANDLERS_WITHOUT_SELECTION.values(),
+            *vars(repos).values(),
+        ]
+        names = {item.args for item in candidates if isinstance(item, partial)}
+        self.assertIn(("pkgmgr.cli.proxy", "maybe_handle_proxy"), names)
+        self.assertIn(("pkgmgr.actions.install", "install_repos"), names)
+        for module, name in names:
+            with self.subTest(module=module):
+                self.assertTrue(callable(getattr(import_module(module), name)))
 
 
 class TestParserOfOneCommand(unittest.TestCase):
