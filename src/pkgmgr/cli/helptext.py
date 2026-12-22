@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+import argparse
+import textwrap
+
+EXAMPLES_HEADING = "examples:"
+
+
+class ExamplesHelpFormatter(argparse.HelpFormatter):
+    """
+    Attributes:
+        _width: the line width argparse wraps to. Description and epilog
+            are wrapped paragraph by paragraph; a paragraph with an
+            indented line, such as ``examples:`` and its commands, keeps
+            its line breaks. No line breaks inside a word, so an option
+            such as ``--no-sign`` stays in one piece.
+    """
+
+    def _split_lines(self, text: str, width: int) -> list[str]:
+        return textwrap.wrap(
+            " ".join(text.split()),
+            width,
+            break_on_hyphens=False,
+            break_long_words=False,
+        )
+
+    def _fill_text(self, text: str, width: int, indent: str) -> str:
+        return "\n\n".join(
+            "\n".join(indent + line for line in paragraph.splitlines())
+            if "\n  " in paragraph
+            else "\n".join(
+                indent + line
+                for line in self._split_lines(paragraph, width - len(indent))
+            )
+            for paragraph in text.strip("\n").split("\n\n")
+        )
+
+
+def examples(*commands: str) -> str:
+    """
+    Args:
+        commands: example command lines, most common first.
+
+    Returns:
+        The epilog paragraph ``examples:`` with one indented line each,
+        which ExamplesHelpFormatter prints without rewrapping.
+    """
+    return "\n".join([EXAMPLES_HEADING, *(f"  {command}" for command in commands)])

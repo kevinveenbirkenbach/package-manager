@@ -2,7 +2,15 @@ from __future__ import annotations
 
 import argparse
 
-EXAMPLES_HEADING = "examples:"
+from pkgmgr.cli.helptext import ExamplesHelpFormatter, examples
+
+__all__ = [
+    "ExamplesHelpFormatter",
+    "SortedSubParsersAction",
+    "add_identifier_arguments",
+    "add_install_update_arguments",
+    "examples",
+]
 
 IDENTIFIERS_HELP = (
     "Repository identifier: provider/account/repository, the repository "
@@ -28,45 +36,15 @@ class SortedSubParsersAction(argparse._SubParsersAction):
     """
     Attributes:
         _choices_actions: the subcommands, kept sorted by name so the help
-            lists them alphabetically.
+            lists them alphabetically. Each command gets
+            ExamplesHelpFormatter unless it names a formatter of its own.
     """
 
     def add_parser(self, name, **kwargs):
+        kwargs.setdefault("formatter_class", ExamplesHelpFormatter)
         parser = super().add_parser(name, **kwargs)
         self._choices_actions.sort(key=lambda a: a.dest)
         return parser
-
-
-class ExamplesHelpFormatter(argparse.HelpFormatter):
-    """
-    Attributes:
-        _width: the line width argparse wraps to. Description and epilog
-            are wrapped paragraph by paragraph; a paragraph with an
-            indented line, such as ``examples:`` and its commands, keeps
-            its line breaks.
-    """
-
-    def _fill_text(self, text: str, width: int, indent: str) -> str:
-        wrap = super()._fill_text
-        return "\n\n".join(
-            "\n".join(indent + line for line in paragraph.splitlines())
-            if "\n  " in paragraph
-            else wrap(paragraph, width, indent)
-            for paragraph in text.strip("\n").split("\n\n")
-        )
-
-
-def examples(*commands: str) -> str:
-    """
-    Args:
-        commands: example command lines, most common first; a line that
-            starts with ``#`` explains the command below it.
-
-    Returns:
-        The epilog paragraph ``examples:`` with one indented line each,
-        which ExamplesHelpFormatter prints without rewrapping.
-    """
-    return "\n".join([EXAMPLES_HEADING, *(f"  {command}" for command in commands)])
 
 
 def _has_action(
