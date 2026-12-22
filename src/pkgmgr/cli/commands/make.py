@@ -17,8 +17,7 @@ def handle_make(
 ) -> None:
     """
     Args:
-        args: the parsed ``pkgmgr make`` arguments; --preview counts
-            before and after the subcommand.
+        args: the parsed ``pkgmgr make`` arguments.
         ctx: the CLI context.
         selected: the repositories whose make target runs.
 
@@ -35,7 +34,6 @@ def handle_make(
         ctx.all_repositories,
         args.subcommand,
         getattr(args, "extra_args", []),
-        getattr(args, "preview", False)
-        or getattr(args, "preview_before_subcommand", False),
+        getattr(args, "preview", False),
     )
     sys.exit(0)

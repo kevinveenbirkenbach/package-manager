@@ -32,10 +32,10 @@ class MakeTests(unittest.TestCase):
             make_cmd.handle_make(args, _ctx(), selected)
         return raised.exception.code, proxy, err.getvalue()
 
-    def test_a_dry_run_flag_before_the_subcommand_still_previews(self):
+    def test_a_dry_run_flag_behind_the_subcommand_previews(self):
         for argv in (
-            ["make", "--preview", "install"],
             ["make", "install", "--preview"],
+            ["make", "deinstall", "--preview", "demo"],
         ):
             with self.subTest(argv=argv):
                 code, proxy, _err = self._run(argv, [REPOSITORY])

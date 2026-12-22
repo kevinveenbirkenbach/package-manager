@@ -4,25 +4,28 @@
 repository.
 
 ```bash
-pkgmgr make install --preview
-pkgmgr make install --string mytool
+pkgmgr make install --preview mytool
+pkgmgr make install --all
 pkgmgr make deinstall --all --preview
-pkgmgr make install -a PREFIX=/usr/local
+pkgmgr make install --string mytool -a PREFIX=/usr/local
 ```
 
 A repository whose directory is missing is skipped. When a run fails the
 others still run, and pkgmgr exits with the highest exit code.
 
-## Where the options go
+## Where names and options go
 
-Put every option after `install` or `deinstall`.
+Identifiers and options stand behind `install` or `deinstall`:
 
-An identifier cannot be given. Before the subcommand it is dropped, and
-after it argparse reports a usage error. Select with `--all`, `--string`,
-`--category` or `--tag` after the subcommand, or run the command inside
-the repository.
+```text
+pkgmgr make install [options] [identifiers]
+pkgmgr make deinstall [options] [identifiers]
+```
 
-`--preview` works before and after the subcommand. The other selection
-options are dropped when they stand before it.
+Without an identifier, `--all` or a filter, the command runs in the
+repository that holds the current directory. When nothing is selected it
+exits 1 and runs nothing.
+
+`--preview` prints each `make` call and runs nothing.
 
 Everything after `-a` goes to `make`.
