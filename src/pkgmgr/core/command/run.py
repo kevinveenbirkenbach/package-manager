@@ -48,18 +48,19 @@ def run_command(
     assert process.stdout is not None
     assert process.stderr is not None
 
+    sel = selectors.DefaultSelector()
+    sel.register(process.stdout, selectors.EVENT_READ, data="stdout")
+    sel.register(process.stderr, selectors.EVENT_READ, data="stderr")
+
     stdout_lines: list[str] = []
     stderr_lines: list[str] = []
-
-    sel = selectors.DefaultSelector()
-    sel.register(process.stdout, selectors.EVENT_READ, data=(stdout_lines, sys.stdout))
-    sel.register(process.stderr, selectors.EVENT_READ, data=(stderr_lines, sys.stderr))
+    lines = {"stdout": stdout_lines, "stderr": stderr_lines}
 
     try:
         while sel.get_map():
             for key, _ in sel.select():
                 stream = key.fileobj
-                lines, target = key.data
+                which = key.data
 
                 line = stream.readline()
                 if line == "":
@@ -68,8 +69,8 @@ def run_command(
                         sel.unregister(stream)
                     continue
 
-                lines.append(line)
-                print(line, end="", file=target)
+                lines[which].append(line)
+                print(line, end="", file=getattr(sys, which))
     finally:
         # Ensure we don't leak FDs
         try:

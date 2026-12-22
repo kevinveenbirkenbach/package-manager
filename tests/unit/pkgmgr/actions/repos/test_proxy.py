@@ -149,6 +149,7 @@ class TestStatusOverManyRepositories(unittest.TestCase):
     def test_the_output_is_the_one_of_a_serial_run(self) -> None:
         self._fake_git(_FAKE_GIT)
         self.repos.insert(1, self._repo("absent", missing=True))
+        self.repos.insert(2, self._repo("no\0path", missing=True))
         self.repos += [self._repo("silent"), {"provider": "p", "account": "o"}]
         with patch.object(proxy, "_start_status", return_value=None):
             serial = self._exec()
@@ -162,6 +163,22 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         self.assertIn("Key 'repository' is missing.", ahead[0])
         self.assertIn("err b", ahead[1])
         self.assertIn("warning c", ahead[1])
+
+    def test_a_closed_stdout_does_not_end_the_run(self) -> None:
+        self._fake_git(_FAKE_GIT)
+        err = io.StringIO()
+
+        with (
+            redirect_stdout(None),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as stop,
+        ):
+            proxy.exec_proxy_command(
+                "git", self.repos, str(self.base), self.repos, "status", [], False
+            )
+
+        self.assertEqual(stop.exception.code, 3)
+        self.assertIn("warning c", err.getvalue())
 
     def test_a_status_started_ahead_cannot_ask_for_anything(self) -> None:
         self._fake_git(

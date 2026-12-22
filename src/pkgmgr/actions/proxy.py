@@ -5,6 +5,7 @@ import shlex
 import sys
 from collections import deque
 from collections.abc import Iterator
+from io import StringIO
 from itertools import islice
 from subprocess import DEVNULL, PIPE, Popen
 from typing import Any
@@ -34,7 +35,7 @@ def _start_status(extra_args: list[str], repo_dir: str) -> Popen | None:
             stderr=PIPE,
             text=True,
         )
-    except OSError:
+    except (OSError, ValueError):
         return None
 
 
@@ -117,7 +118,8 @@ def _run_in_turn(
             full_cmd, cwd=repo_dir, preview=preview, announced=process is not None
         )
     else:
-        sys.stdout.writelines(output.splitlines(keepends=True))
+        for line in StringIO(output):
+            print(line, end="")
 
 
 def _reads_only(full_cmd: str, extra_args: list[str], preview: bool) -> bool:
