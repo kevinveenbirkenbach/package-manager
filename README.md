@@ -51,7 +51,10 @@ the setup modes and the virtual environment.
 
 ## The five everyday commands
 
-`mytool` stands for the identifier of one of your repositories.
+`mytool` stands for the identifier of one of your repositories. They are
+in `~/.config/pkgmgr/config.yaml`, and `pkgmgr config add` adds one. The
+config also holds a default list with the repositories of the author from
+the start. [More on the config](docs/commands/config.md).
 
 ### 1. list: see your repositories
 
@@ -59,30 +62,32 @@ the setup modes and the virtual environment.
 pkgmgr list --all
 ```
 
-Prints every repository of the config with its identifier and its status,
-for example whether it is cloned. It only reads.
+Prints every repository of the config that is not marked `ignore`, with
+its name and its status, for example whether it is cloned. It only reads.
 [More on list](docs/commands/list.md).
 
 ### 2. install: get a repository and its command
 
 ```bash
-pkgmgr install mytool --preview
 pkgmgr install mytool
 ```
 
 Clones the repository when it is missing, installs it and links its
-command. `--preview` prints the steps and changes nothing.
+command. `--preview` prints the steps of a repository that is cloned. For
+one that is not cloned yet it shows only the clone and exits 1.
 [More on install](docs/commands/install.md).
 
 ### 3. update: pull and install again
 
 ```bash
+pkgmgr update mytool
 pkgmgr update --all
 ```
 
-Runs `git pull` in every repository and installs each one again. One
-failure does not stop the others. pkgmgr lists the failures at the end and
-exits 1. [More on update](docs/commands/install.md#update).
+Runs `git pull` and installs again. A repository that is not on disk yet
+is cloned, so `update --all` also clones the default list. One failure
+does not stop the others; pkgmgr lists the failures at the end and exits 1.
+[More on update](docs/commands/install.md#update).
 
 ### 4. push: publish your commits
 
@@ -117,8 +122,8 @@ it does the release. [More on release](docs/commands/release.md).
 | `--all` | every repository of the config that is not marked `ignore` |
 | `--string TEXT`, `--category TEXT`, `--tag TEXT` | the repositories that match |
 
-When an identifier or a filter matches nothing, the command changes
-nothing and exits 1.
+When the selection matches nothing, the command changes nothing and
+exits 1. Of several identifiers, a wrong one is only reported on stderr.
 
 ## Before a command changes something
 
@@ -126,11 +131,13 @@ Most commands that change something take `--preview`. It prints what
 would be run or written and changes nothing. The cleanup commands work the
 other way: they only print a plan until you pass `--apply`.
 
-`pkgmgr <command> --help` says in its first line what the command changes
-and how to preview it.
+`pkgmgr <command> --help` describes below the usage line what the command
+changes and how to preview it. `install`, `update`, `deinstall` and
+`delete` have no such text yet. Read [their page](docs/commands/install.md)
+first: `delete` removes the whole directory of a repository.
 
-An error is one line on stderr that starts with `[ERROR]`, names what
-failed and says what to do next. The exit code is then not 0.
+Most errors are printed on stderr, start with `[ERROR]`, name what failed
+and say what to do next. The exit code is then not 0.
 
 [Selecting repositories, dry runs and errors](docs/concepts.md) has the
 details.

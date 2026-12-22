@@ -13,7 +13,10 @@ A repository is named by its identifier. Three forms are accepted:
 - the repository name alone, when only one repository in the config has it
 - the alias of the repository
 
-`pkgmgr list --all` prints the identifier of every repository.
+`pkgmgr list --all` prints the name of every repository that is not marked
+`ignore`. Its DIR column normally ends in `provider/account/repository`.
+When two repositories share a name, the name alone is not accepted: use
+the long form or the alias.
 
 ## Which repositories a command selects
 
@@ -37,7 +40,9 @@ The commands that run git, docker or docker compose take `--string` and
 
 When identifiers, filters or `--all` select nothing, the command changes
 nothing, prints the reason on stderr and exits with code 1. This also
-holds when an identifier has a typing error.
+holds when the only identifier has a typing error. Of several identifiers,
+one that matches nothing is reported on stderr, and the command runs for
+the others.
 
 Without any of them, outside every configured repository, most commands
 fail in the same way. Four only warn on stderr and exit 0: `install`,
@@ -73,26 +78,45 @@ honours it. Every other command accepts and ignores it.
 
 ## Errors and exit codes
 
-An error is one line on stderr that starts with `[ERROR]`, names the command
-and, where one is known, the repository, and says what to do next. A refusal
-or a failed tool does not print a Python traceback. A traceback means a bug
-in pkgmgr.
+Most errors are printed on stderr and start with `[ERROR]`. The message
+names the command and, where one is known, the repository, and says what
+to do next. It can span several lines, for example when it quotes git. A
+refusal or a failed tool does not print a Python traceback. A traceback
+means a bug in pkgmgr.
+
+Two kinds of errors look different. A usage error has the form of the
+argument parser: the usage line and then `pkgmgr: error:`. The commands
+that run git, docker or make in several repositories print their failures
+and a summary on stdout.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | the command did its work |
+| 0 | the command ran and reported no failure |
 | 1 | the command failed or refused, or nothing was selected |
 | 2 | usage error: a wrong or missing argument |
 | 130 | interrupted with Ctrl-C |
 
 Some commands define more precise codes. Their pages list them.
 
+Exit code 0 does not always mean that every selected repository was
+handled:
+
+- The git, docker and make commands skip a repository whose directory is
+  missing and print a line about it.
+- `clone` reports a failed clone as a warning and goes on.
+- `config init` prints an error and exits 0 when the base directory is
+  missing.
+
 A command that asks a question needs a terminal. When the input is closed it
 stops with an error. To answer every question with yes, pipe the answers in:
 
 ```bash
-yes | pkgmgr delete --all
+yes | pkgmgr deinstall mytool
 ```
+
+`yes` answers every question, also the one before `pkgmgr delete` removes
+a directory and the one after a failed verification. Use it only for a
+command whose questions you know.
 
 ## Output for scripts
 
