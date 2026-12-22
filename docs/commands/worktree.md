@@ -6,11 +6,14 @@ one is merged, and removes the ones that are finished.
 | Subcommand | Does | Dry run |
 | --- | --- | --- |
 | `up <branch>` | checks a branch out as a worktree and prepares it | none |
-| `flow [PATH]` | shows the merge flow of a worktree | reads only |
+| `flow [PATH]` | shows the merge flow of the worktree at `PATH`, default `.` | reads only |
 | `flow set [PATH]` | replaces both lists of the merge flow | none |
 | `flow clear [PATH]` | removes the merge flow | none |
 | `cleanup` | removes clean worktrees whose commits are merged or pushed | a plan until `--apply` |
 | `orphans` | lists merged and abandoned branches and worktrees | reads only |
+
+The [agent skills](https://github.com/kevinveenbirkenbach/skills) wrap
+these commands. See [AGENTS.md](../../AGENTS.md) for the split.
 
 ## up
 
