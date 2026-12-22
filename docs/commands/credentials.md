@@ -351,6 +351,10 @@ that the keyring holds the new value, because PyPI offers no token check.
 For `llm` it checks the keyring value and the update time of the GitHub
 secret. For `github-secret` it checks the update time.
 
+`verify` changes no credential, but it saves its result in the rotation
+state. `complete` needs a passed check, and a failed check withdraws an
+earlier pass.
+
 `complete` prints the name `<NAME>_LAST_ROTATED` with the date, with the
 target in the name where one exists, such as `LLM_OPENAI_LAST_ROTATED`.
 The state file stores the date as `last_rotated`.

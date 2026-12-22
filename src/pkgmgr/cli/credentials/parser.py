@@ -140,14 +140,17 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
         "verify",
         parents=[parent],
         help=(
-            "Check the new credential as far as its provider allows. Changes nothing."
+            "Check the new credential as far as its provider allows; changes "
+            "no credential and records the result."
         ),
         description=(
             "Check the new credential of a started rotation. Most credentials "
             "are tried against their provider. pypi is only compared with the "
             "keyring entry, because PyPI offers no token check; llm and "
             "github-secret are checked by the keyring entry and the update "
-            "time of the GitHub secret. Changes nothing."
+            "time of the GitHub secret. No credential changes. The result "
+            "is saved in the rotation state: `complete` needs a passed "
+            "check, and a failed check withdraws an earlier pass."
         ),
     )
     actions.add_parser(
