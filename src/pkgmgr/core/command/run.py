@@ -31,7 +31,25 @@ def run_command(
         return subprocess.CompletedProcess(cmd, 0)  # type: ignore[arg-type]
 
     print(f"Running in '{where}': {display}")
+    return stream_command(cmd, cwd, allow_failure)
 
+
+def stream_command(
+    cmd: CommandType, cwd: str | None, allow_failure: bool = False
+) -> subprocess.CompletedProcess:
+    """
+    Args:
+        cmd: the command, already announced by the caller.
+        cwd: the directory it runs in.
+        allow_failure: return a failed command instead of exiting.
+
+    Returns:
+        The finished command with its captured output.
+
+    Raises:
+        SystemExit: The command failed and allow_failure is not set.
+    """
+    display = cmd if isinstance(cmd, str) else " ".join(cmd)
     process = subprocess.Popen(
         cmd,
         cwd=cwd,

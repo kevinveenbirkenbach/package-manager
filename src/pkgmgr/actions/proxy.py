@@ -9,7 +9,7 @@ from itertools import islice
 from subprocess import DEVNULL, PIPE, Popen
 from typing import Any
 
-from pkgmgr.core.command.run import run_command
+from pkgmgr.core.command.run import run_command, stream_command
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
@@ -38,9 +38,7 @@ def _start_status(extra_args: list[str], repo_dir: str) -> Popen | None:
         return None
 
 
-def _clean_output(process: Popen | None) -> str | None:
-    if process is None:
-        return None
+def _clean_output(process: Popen) -> str | None:
     try:
         output, errors = process.communicate()
     except UnicodeDecodeError:
@@ -71,22 +69,20 @@ def _start_each(
         yield process
 
 
-def _status_ahead(processes: Iterator[Popen | None]) -> Iterator[str | None]:
+def _status_ahead(processes: Iterator[Popen | None]) -> Iterator[Popen | None]:
     """
     Args:
         processes: starts the status of the next repository when asked for it.
 
     Yields:
-        The output for each repository in order, with up to MAX_AHEAD running
-        at once; None where the caller has to run the command itself. That is
-        every status that failed or wrote to stderr: started ahead, git may
-        not fetch, and git, ssh and the pinentry of gpg may not prompt.
+        The process of each repository in order, with up to MAX_AHEAD running
+        at once; None where the caller has to run the command itself.
     """
     window: deque[Popen | None] = deque()
     try:
         window.extend(islice(processes, MAX_AHEAD))
         while window:
-            yield _clean_output(window[0])
+            yield window[0]
             window.popleft()
             window.extend(islice(processes, 1))
         while True:
@@ -95,6 +91,32 @@ def _status_ahead(processes: Iterator[Popen | None]) -> Iterator[str | None]:
         for process in filter(None, window):
             with process:
                 process.terminate()
+
+
+def _run_in_turn(
+    full_cmd: str, repo_dir: str, preview: bool, process: Popen | None
+) -> None:
+    """
+    Args:
+        full_cmd: the command line.
+        repo_dir: the repository it runs in.
+        preview: only print the command.
+        process: the same command started ahead, or None. It runs again when
+            it failed or wrote to stderr: started ahead, git may not fetch,
+            and git, ssh and the pinentry of gpg may not prompt.
+
+    Raises:
+        SystemExit: The command failed.
+    """
+    if process is None:
+        run_command(full_cmd, cwd=repo_dir, preview=preview)
+        return
+    print(f"Running in '{repo_dir}': {full_cmd}")
+    output = _clean_output(process)
+    if output is None:
+        stream_command(full_cmd, repo_dir)
+    else:
+        sys.stdout.writelines(output.splitlines(keepends=True))
 
 
 def _reads_only(full_cmd: str, extra_args: list[str], preview: bool) -> bool:
@@ -115,9 +137,9 @@ def exec_proxy_command(
     max_exit_code = 0
     full_cmd = f"{proxy_prefix} {proxy_command} {' '.join(extra_args)}"
     ahead = selected_repos if _reads_only(full_cmd, extra_args, preview) else []
-    outputs = _status_ahead(_start_each(extra_args, ahead, repositories_base_dir))
+    processes = _status_ahead(_start_each(extra_args, ahead, repositories_base_dir))
 
-    for repo, output in zip(selected_repos, outputs):
+    for repo, process in zip(selected_repos, processes):
         repo_identifier = get_repo_identifier(repo, all_repos)
         repo_dir = get_repo_dir(repositories_base_dir, repo)
 
@@ -125,13 +147,8 @@ def exec_proxy_command(
             print(f"Repository directory '{repo_dir}' not found for {repo_identifier}.")
             continue
 
-        if output is not None:
-            print(f"Running in '{repo_dir}': {full_cmd}")
-            sys.stdout.writelines(output.splitlines(keepends=True))
-            continue
-
         try:
-            run_command(full_cmd, cwd=repo_dir, preview=preview)
+            _run_in_turn(full_cmd, repo_dir, preview, process)
         except SystemExit as e:
             print(
                 f"[ERROR] Command failed in {repo_identifier} with exit code {e.code}."

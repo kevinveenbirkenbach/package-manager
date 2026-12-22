@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -95,6 +96,24 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         ]
         self.assertEqual(self._events(), expected)
         self.assertEqual(self._events(extra_args=("-s", "--branch")), expected)
+
+    def test_a_repository_is_named_before_its_status_is_waited_for(self) -> None:
+        last_lines = []
+
+        def wait(_process):
+            last_lines.append(sys.stdout.getvalue().splitlines()[-1])
+            return ""
+
+        with (
+            patch.object(proxy, "_start_status", return_value=MagicMock()),
+            patch.object(proxy, "_clean_output", side_effect=wait),
+        ):
+            self._exec()
+
+        places = [self.base / "p" / "o" / name for name in "abcd"]
+        self.assertEqual(
+            last_lines, [f"Running in '{place}': git status " for place in places]
+        )
 
     def test_everything_but_a_plain_status_runs_one_after_the_other(self) -> None:
         serial = [f"run {name}" for name in "abcd"]
