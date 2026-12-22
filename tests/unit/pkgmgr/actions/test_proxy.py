@@ -2,25 +2,50 @@ from __future__ import annotations
 
 import io
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions import proxy
-from pkgmgr.core.command.run import start_command
+
+_FAKE_GIT = """#!/bin/sh
+name=$(basename "$PWD")
+case $name in
+  a) sleep 0.05 ;;
+  b) echo "err $name" >&2; echo "out $name"; exit 3 ;;
+  c) echo "warning $name" >&2 ;;
+  d) printf 'no newline'; exit 0 ;;
+  slow) exec sleep 60 ;;
+esac
+echo "out $name"
+"""
 
 
 class TestStatusOverManyRepositories(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
         self.repos = [self._repo(name) for name in "abcd"]
 
     def _repo(self, name: str, exists: bool = True) -> dict[str, str]:
         if exists:
-            os.makedirs(os.path.join(self._tmp.name, "p", "o", name))
+            (self.base / "p" / "o" / name).mkdir(parents=True)
         return {"provider": "p", "account": "o", "repository": name}
+
+    def _fake_git(self, script: str = _FAKE_GIT) -> None:
+        git = self.base / "bin" / "git"
+        git.parent.mkdir()
+        git.write_text(script, encoding="utf-8")
+        git.chmod(0o755)
+        path = f"{git.parent}{os.pathsep}{os.environ['PATH']}"
+        env = patch.dict(os.environ, {"PATH": path})
+        env.start()
+        self.addCleanup(env.stop)
 
     def _exec(
         self,
@@ -28,30 +53,40 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         command: str = "status",
         extra_args: tuple[str, ...] = (),
         preview: bool = False,
-    ) -> None:
-        proxy.exec_proxy_command(
-            prefix,
-            self.repos,
-            self._tmp.name,
-            self.repos,
-            command,
-            list(extra_args),
-            preview,
-        )
+    ) -> tuple[str, str, int]:
+        out, err, code = io.StringIO(), io.StringIO(), 0
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                proxy.exec_proxy_command(
+                    prefix,
+                    self.repos,
+                    str(self.base),
+                    self.repos,
+                    command,
+                    list(extra_args),
+                    preview,
+                )
+            except SystemExit as exc:
+                code = exc.code
+        return out.getvalue(), err.getvalue(), code
 
     def _events(self, **call) -> list[str]:
         events = []
 
-        def start(_command, cwd):
-            events.append(f"start {os.path.basename(cwd)}")
-            return object()
+        def start(_extra_args, repo_dir):
+            events.append(f"start {os.path.basename(repo_dir)}")
+            return os.path.basename(repo_dir)
 
-        def run(_command, cwd, preview, process):
-            state = "started" if process else "own"
-            events.append(f"print {os.path.basename(cwd)} {state}")
+        def finish(name):
+            events.append(f"finish {name}")
+            return ""
+
+        def run(_command, cwd, preview):
+            events.append(f"run {os.path.basename(cwd)}")
 
         with (
-            patch.object(proxy, "start_command", side_effect=start),
+            patch.object(proxy, "_start_status", side_effect=start),
+            patch.object(proxy, "_clean_output", side_effect=finish),
             patch.object(proxy, "run_command", side_effect=run),
             patch.object(proxy, "MAX_AHEAD", 3),
         ):
@@ -60,15 +95,14 @@ class TestStatusOverManyRepositories(unittest.TestCase):
 
     def test_each_status_starts_once_and_ahead_of_its_turn_to_print(self) -> None:
         expected = [
-            *("start a", "start b", "start c", "print a started"),
-            *("start d", "print b started"),
-            *("print c started", "print d started"),
+            *("start a", "start b", "start c", "finish a"),
+            *("start d", "finish b", "finish c", "finish d"),
         ]
         self.assertEqual(self._events(), expected)
         self.assertEqual(self._events(extra_args=("-s", "--branch")), expected)
 
     def test_everything_but_a_plain_status_runs_one_after_the_other(self) -> None:
-        serial = [f"print {name} own" for name in "abcd"]
+        serial = [f"run {name}" for name in "abcd"]
         for call in (
             {"command": "commit"},
             {"prefix": "docker", "command": "status"},
@@ -78,39 +112,56 @@ class TestStatusOverManyRepositories(unittest.TestCase):
             with self.subTest(call=call):
                 self.assertEqual(self._events(**call), serial)
 
-    def _output(self) -> tuple[str, str, int]:
-        out, err = io.StringIO(), io.StringIO()
-        with redirect_stdout(out), redirect_stderr(err):
-            try:
-                self._exec()
-            except SystemExit as exc:
-                return out.getvalue(), err.getvalue(), exc.code
-        return out.getvalue(), err.getvalue(), 0
+    def test_nothing_starts_after_an_entry_the_run_stops_at(self) -> None:
+        self.repos.insert(1, {"provider": "p", "account": "o"})
+
+        self.assertEqual(self._events(), ["start a", "finish a"])
 
     def test_the_output_is_the_one_of_a_serial_run(self) -> None:
+        self._fake_git()
         self.repos.insert(1, self._repo("absent", exists=False))
         self.repos.append({"provider": "p", "account": "o"})
+        with patch.object(proxy, "_start_status", return_value=None):
+            serial = self._exec()
 
-        def fake(_command, cwd):
-            name = os.path.basename(cwd)
-            wait = "sleep 0.05; " if name == "a" else ""
-            code = 3 if name == "b" else 0
-            return start_command(
-                f"{wait}echo out {name}; echo err {name} >&2; exit {code}", cwd
-            )
-
-        with (
-            patch.object(proxy, "start_command", side_effect=fake),
-            patch("pkgmgr.core.command.run.start_command", side_effect=fake),
-        ):
-            with patch.object(proxy, "_start", return_value=None):
-                serial = self._output()
-            ahead = self._output()
+        ahead = self._exec()
 
         self.assertEqual(ahead, serial)
         self.assertEqual(ahead[2], 3)
         self.assertIn("absent' not found", ahead[0])
         self.assertIn("Key 'repository' is missing.", ahead[0])
+        self.assertIn("err b", ahead[1])
+        self.assertIn("warning c", ahead[1])
+
+    def test_a_status_started_ahead_has_no_terminal_to_ask_on(self) -> None:
+        self._fake_git(
+            f"#!{sys.executable}\n"
+            "import os, sys\n"
+            "print(os.getsid(0) == os.getpid(), repr(sys.stdin.read()))\n"
+        )
+        process = proxy._start_status([], str(self.base))
+
+        self.assertEqual(proxy._clean_output(process), "True ''\n")
+
+    def test_an_aborted_run_leaves_no_status_behind(self) -> None:
+        self._fake_git()
+        self.repos = [self.repos[0], self._repo("slow")]
+        started = []
+
+        def popen(*args, **kwargs):
+            started.append(subprocess.Popen(*args, **kwargs))
+            return started[-1]
+
+        with (
+            patch.object(proxy, "Popen", side_effect=popen),
+            patch.object(proxy, "MAX_AHEAD", 2),
+            patch("builtins.print", side_effect=BrokenPipeError),
+            self.assertRaises(BrokenPipeError),
+        ):
+            self._exec()
+
+        self.assertEqual(len(started), 2)
+        self.assertNotIn(None, [process.returncode for process in started])
 
 
 if __name__ == "__main__":

@@ -9,28 +9,11 @@ from typing import Union
 CommandType = Union[str, list[str]]
 
 
-def start_command(cmd: CommandType, cwd: str | None = None) -> subprocess.Popen:
-    """
-    Returns:
-        The running command, for run_command() to print and wait for.
-    """
-    return subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        shell=isinstance(cmd, str),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        bufsize=1,
-    )
-
-
 def run_command(
     cmd: CommandType,
     cwd: str | None = None,
     preview: bool = False,
     allow_failure: bool = False,
-    process: subprocess.Popen | None = None,
 ) -> subprocess.CompletedProcess:
     """
     Run a command with live output while capturing stdout/stderr.
@@ -49,7 +32,15 @@ def run_command(
 
     print(f"Running in '{where}': {display}")
 
-    process = process or start_command(cmd, cwd)
+    process = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        shell=isinstance(cmd, str),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
 
     assert process.stdout is not None
     assert process.stderr is not None
