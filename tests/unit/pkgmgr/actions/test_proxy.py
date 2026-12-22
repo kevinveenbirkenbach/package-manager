@@ -151,12 +151,13 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         self._fake_git(
             "#!/bin/sh\ncat\n"
             'echo "$GIT_NO_LAZY_FETCH $GIT_TERMINAL_PROMPT $GIT_ASKPASS"\n'
-            'echo "$GIT_SSH_COMMAND"\n'
+            'echo "$GIT_SSH_COMMAND, gpg on ${GPG_TTY-inherited}."\n'
         )
         process = proxy._start_status([], str(self.base))
 
         self.assertEqual(
-            proxy._clean_output(process), "1 0 /bin/false\nssh -oBatchMode=yes\n"
+            proxy._clean_output(process),
+            "1 0 /bin/false\nssh -oBatchMode=yes, gpg on .\n",
         )
 
     def test_undecodable_output_is_left_to_the_run_in_turn(self) -> None:

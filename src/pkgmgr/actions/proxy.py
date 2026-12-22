@@ -18,6 +18,7 @@ NO_PROMPT = {
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_ASKPASS": "/bin/false",
     "GIT_SSH_COMMAND": "ssh -oBatchMode=yes",
+    "GPG_TTY": "",
 }
 
 
