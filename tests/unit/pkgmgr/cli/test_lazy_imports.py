@@ -10,7 +10,6 @@ from functools import partial
 from importlib import import_module
 from pathlib import Path
 
-import pkgmgr
 from pkgmgr import cli
 from pkgmgr.cli import dispatch
 from pkgmgr.cli.commands import repos
@@ -37,7 +36,7 @@ def _subparsers(parser: argparse.ArgumentParser) -> argparse._SubParsersAction:
 
 class TestImportedModules(unittest.TestCase):
     def _run(self, *argv: str) -> subprocess.CompletedProcess:
-        source = str(Path(pkgmgr.__file__).resolve().parents[1])
+        source = str(Path(cli.__file__).resolve().parents[2])
         path = os.pathsep.join([source, *filter(None, sys.path)])
         with tempfile.TemporaryDirectory() as home:
             return subprocess.run(
