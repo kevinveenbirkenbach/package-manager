@@ -5,6 +5,7 @@ import signal
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure.declaration import DeclarationError
 from pkgmgr.actions.repository.configure.live import LiveError
@@ -139,9 +140,21 @@ class TestSourcePolicy(unittest.TestCase):
             {"repo_configure": {"secret_sources": {"a/b": ["bots/"]}}},
             {"repo_configure": {"secret_sources": {"a/b": {"env": ["X"]}}}},
             {"repo_configure": {"secret_sources": {"a/b": {"pass": ["/"]}}}},
+            {"repo_configure": {"secret_sources": {123: ["bots/"]}}},
+            {"repo_configure": {"secret_sources": {"a/b": {1: [], "pass": []}}}},
+            {"repo_configure": {"secret_sources": {"o/r/": {"pass": ["b/"]}}}},
+            {"repo_configure": {"secret_sources": {"/r": {"pass": ["b/"]}}}},
+            {"repo_configure": {"secret_sources": {"o/r/x": {"pass": ["b/"]}}}},
         ):
             with self.subTest(config), self.assertRaises(DeclarationError):
                 source_policy(config, "o/r")
+
+    def test_files_directory_that_cannot_be_resolved_is_refused(self) -> None:
+        loop = RuntimeError("Symlink loop")
+        for sources in ({"files": ["/keys"]}, {"a/b": {"files": ["/keys"]}}):
+            with self.subTest(sources), self.assertRaises(DeclarationError):
+                with patch.object(Path, "resolve", side_effect=loop):
+                    self._policy(**sources)
 
 
 if __name__ == "__main__":

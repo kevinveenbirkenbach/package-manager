@@ -300,6 +300,20 @@ class TestRepoConfigureCli(unittest.TestCase):
                     )
                 self.assertEqual(got, code)
 
+    def test_allow_list_and_writes_use_one_origin_read(self) -> None:
+        self._declare("secrets:\n  - name: KEY\n    source: pass\n    entry: bots/k\n")
+        self.user_config.write_text(
+            "repo_configure:\n  secret_sources:\n    o/r:\n      pass: [bots/]\n",
+            encoding="utf-8",
+        )
+        routes = {"repos/o/r": {"id": 1}, "repos/o/r/actions/secrets": {"secrets": []}}
+        fake = FakeGh(routes, GITHUB_ORIGIN)
+        with patch("subprocess.run", fake):
+            code, _, _ = self._run("repo", "configure", str(self.repo), "--dry-run")
+        self.assertEqual(code, 0)
+        origin_reads = [call for call in fake.calls if call[:2] == ["git", "remote"]]
+        self.assertEqual(len(origin_reads), 1)
+
     def test_unreadable_secret_source_stops_before_any_write(self) -> None:
         missing = self.repo / "missing.pem"
         self.user_config.write_text(

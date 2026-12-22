@@ -32,14 +32,14 @@ def handle_repo(args, ctx: CLIContext) -> None:
     directory = Path(args.directory)
     rotation = Rotation(tuple(args.rotate), args.rotate_all)
     try:
-        declaration, policy = _declaration(directory, rotation, args.check, ctx)
+        declaration, policy, slug = _declaration(directory, rotation, args.check, ctx)
     except (DeclarationError, LiveError) as exc:
         _fail(str(exc))
     if declaration is None:
         print(f"[repo configure] {directory}: not configured")
         return
     try:
-        slug = origin_slug(directory)
+        slug = slug or origin_slug(directory)
         if args.check:
             _check(slug, declaration)
         elif args.dry_run:
@@ -52,16 +52,17 @@ def handle_repo(args, ctx: CLIContext) -> None:
 
 def _declaration(
     directory: Path, rotation: Rotation, check_only: bool, ctx: CLIContext
-) -> tuple[dict | None, SourcePolicy]:
+) -> tuple[dict | None, SourcePolicy, str | None]:
     if check_only and (rotation.selectors or rotation.everything):
         raise DeclarationError("--rotate and --rotate-all need --dry-run or --apply")
     declaration = load(directory)
     check_rotation(declaration or {}, rotation)
     if declaration is None or check_only:
-        return declaration, SourcePolicy((), ())
-    policy = _policy(ctx.user_config_path, origin_slug(directory))
+        return declaration, SourcePolicy((), ()), None
+    slug = origin_slug(directory)
+    policy = _policy(ctx.user_config_path, slug)
     check_sources(declared_secrets(declaration), policy)
-    return declaration, policy
+    return declaration, policy, slug
 
 
 def _policy(user_config_path: str, slug: str) -> SourcePolicy:

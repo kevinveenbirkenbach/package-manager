@@ -38,13 +38,18 @@ def source_policy(user_config: dict[str, Any], slug: str) -> SourcePolicy:
 
     Raises:
         DeclarationError: The allow-list is not a mapping of pass, files and
-            owner/name slugs to lists of non-empty strings.
+            owner/name slugs to lists of non-empty strings, a slug key has
+            not exactly two non-empty parts, or a files directory cannot be
+            resolved.
     """
     section = _mapping(user_config, "repo_configure", "repo_configure")
     sources = _mapping(section, "secret_sources", SOURCES_KEY)
-    policy = _scope({k: v for k, v in sources.items() if "/" not in k}, SOURCES_KEY)
-    for key in sorted(k for k in sources if "/" in k):
+    slugs = {k for k in sources if isinstance(k, str) and "/" in k}
+    policy = _scope({k: v for k, v in sources.items() if k not in slugs}, SOURCES_KEY)
+    for key in sorted(slugs):
         label = f"{SOURCES_KEY}.{key}"
+        if len(key.split("/")) != 2 or not all(key.split("/")):
+            raise DeclarationError(f"user config: {label}: must be one owner/name")
         scoped = _scope(_mapping(sources, key, label), label)
         if key.casefold() == slug.casefold():
             policy = SourcePolicy(
@@ -55,7 +60,7 @@ def source_policy(user_config: dict[str, Any], slug: str) -> SourcePolicy:
 
 
 def _scope(scope: dict[str, Any], label: str) -> SourcePolicy:
-    unknown = sorted(set(scope) - {"pass", "files"})
+    unknown = sorted(str(key) for key in set(scope) - {"pass", "files"})
     if unknown:
         raise DeclarationError(f"user config: {label}.{unknown[0]}: unknown key")
     prefixes = [entry.strip("/") for entry in _strings(scope, "pass", label)]
@@ -63,8 +68,15 @@ def _scope(scope: dict[str, Any], label: str) -> SourcePolicy:
         raise DeclarationError(f"user config: {label}.pass: a prefix names no entry")
     files = _strings(scope, "files", label)
     return SourcePolicy(
-        tuple(prefixes), tuple(Path(entry).expanduser().resolve() for entry in files)
+        tuple(prefixes), tuple(_directory(entry, label) for entry in files)
     )
+
+
+def _directory(entry: str, label: str) -> Path:
+    path = _resolved(entry)
+    if path is None:
+        raise DeclarationError(f"user config: {label}.files: {entry} cannot be resolved")
+    return path
 
 
 def _mapping(parent: dict[str, Any], key: str, label: str) -> dict[str, Any]:
