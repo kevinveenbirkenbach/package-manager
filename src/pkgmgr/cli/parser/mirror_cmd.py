@@ -28,6 +28,11 @@ def _add_readers(mirror_subparsers: argparse._SubParsersAction) -> None:
     mirror_list = mirror_subparsers.add_parser(
         "list",
         help="Print the mirrors of each selected repository. Reads only.",
+        description=(
+            "Print the mirrors of each selected repository by name and URL: "
+            "those of the config, those of the MIRRORS file, and the result "
+            "pkgmgr uses. Reads only."
+        ),
         epilog=examples(
             "pkgmgr mirror list",
             "pkgmgr mirror list --all --source file",
@@ -50,6 +55,12 @@ def _add_readers(mirror_subparsers: argparse._SubParsersAction) -> None:
         help=(
             "Print how the mirrors of the config and of the MIRRORS file "
             "differ. Reads only."
+        ),
+        description=(
+            "Print, for each selected repository, the mirrors that only the "
+            "config has, those that only the MIRRORS file has, and those "
+            "whose URL differs. Reads only. `pkgmgr mirror merge` brings the "
+            "two in line."
         ),
     )
     add_identifier_arguments(mirror_diff)
