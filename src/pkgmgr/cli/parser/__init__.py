@@ -89,11 +89,13 @@ def _needed_registrars(argv: Sequence[str]) -> list[Callable[..., None]]:
 
     Returns:
         The registrar of the command argv starts with, none for a bare
-        --version, else all of them.
+        --version, else all of them. An argument that starts with --= also gets
+        all: Python before 3.13 reports it with the usage of the whole parser.
     """
     if {"--version"} <= set(argv) <= {"--version", "--json"}:
         return []
-    command = argv[0] if argv else None
+    whole = not argv or any(arg.startswith("--=") for arg in argv)
+    command = None if whole else argv[0]
     named = [register for names, register in _REGISTRARS if command in names]
     return named or [register for _names, register in _REGISTRARS]
 

@@ -99,7 +99,10 @@ class TestParserOfOneCommand(unittest.TestCase):
     def test_only_a_bare_version_call_leaves_the_commands_out(self) -> None:
         for argv in (["--version"], ["--json", "--version"]):
             self.assertEqual(_subparsers(create_parser("d", argv)).choices, {})
-        for argv in ([], ["--json"], ["--version", "list"], ["--version", "-h"]):
+        for argv in (
+            *([], ["--json"], ["--version", "list"], ["--version", "-h"]),
+            ["pull", "--=x"],
+        ):
             with self.subTest(argv=argv):
                 self.assertIn("list", _subparsers(create_parser("d", argv)).choices)
 
