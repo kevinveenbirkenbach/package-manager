@@ -187,11 +187,9 @@ def get_installed_nix_profile_version(
     rc, out, _ = environment.run_nix(("nix", "profile", "list"))
     if rc != 0:
         return None
-    for line in ANSI_ESCAPE.sub("", out).splitlines():
-        found = _from_profile_line(line, norm_candidates)
-        if found:
-            return found
-    return None
+    lines = ANSI_ESCAPE.sub("", out).splitlines()
+    found_in = (_from_profile_line(line, norm_candidates) for line in lines)
+    return next(filter(None, found_in), None)
 
 
 def _version_after(path: str, name: str) -> str | None:

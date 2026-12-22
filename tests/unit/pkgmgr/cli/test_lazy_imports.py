@@ -11,6 +11,7 @@ from importlib import import_module
 from pathlib import Path
 
 import pkgmgr
+from pkgmgr import cli
 from pkgmgr.cli import dispatch
 from pkgmgr.cli.commands import repos
 from pkgmgr.cli.parser import _REGISTRARS, create_parser
@@ -73,6 +74,7 @@ class TestImportedModules(unittest.TestCase):
 
     def test_every_function_named_as_a_string_exists(self) -> None:
         candidates = [
+            *vars(cli).values(),
             *vars(dispatch).values(),
             *dispatch._HANDLERS_WITH_SELECTION.values(),
             *dispatch._HANDLERS_WITHOUT_SELECTION.values(),

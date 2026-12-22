@@ -32,12 +32,12 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         self.base = Path(tmp.name)
         self.repos = [self._repo(name) for name in "abcd"]
 
-    def _repo(self, name: str, exists: bool = True) -> dict[str, str]:
-        if exists:
+    def _repo(self, name: str, missing: bool = False) -> dict[str, str]:
+        if not missing:
             (self.base / "p" / "o" / name).mkdir(parents=True)
         return {"provider": "p", "account": "o", "repository": name}
 
-    def _fake_git(self, script: str = _FAKE_GIT) -> None:
+    def _fake_git(self, script: str) -> None:
         git = self.base / "bin" / "git"
         git.parent.mkdir()
         git.write_text(script, encoding="utf-8")
@@ -47,24 +47,19 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def _exec(
-        self,
-        prefix: str = "git",
-        command: str = "status",
-        extra_args: tuple[str, ...] = (),
-        preview: bool = False,
-    ) -> tuple[str, str, int]:
+    def _exec(self, **call) -> tuple[str, str, int]:
+        call = {"prefix": "git", "command": "status", **call}
         out, err, code = io.StringIO(), io.StringIO(), 0
         with redirect_stdout(out), redirect_stderr(err):
             try:
                 proxy.exec_proxy_command(
-                    prefix,
+                    call["prefix"],
                     self.repos,
                     str(self.base),
                     self.repos,
-                    command,
-                    list(extra_args),
-                    preview,
+                    call["command"],
+                    list(call.get("extra_args", ())),
+                    call.get("preview", False),
                 )
             except SystemExit as exc:
                 code = exc.code
@@ -118,9 +113,9 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         self.assertEqual(self._events(), ["start a", "finish a"])
 
     def test_nothing_starts_after_a_path_that_is_no_directory(self) -> None:
-        self._fake_git()
+        self._fake_git(_FAKE_GIT)
         (self.base / "p" / "o" / "file").touch()
-        self.repos.insert(1, self._repo("file", exists=False))
+        self.repos.insert(1, self._repo("file", missing=True))
 
         with (
             patch.object(proxy, "Popen", wraps=subprocess.Popen) as popen,
@@ -131,8 +126,8 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         self.assertEqual(started, ["a", "file"])
 
     def test_the_output_is_the_one_of_a_serial_run(self) -> None:
-        self._fake_git()
-        self.repos.insert(1, self._repo("absent", exists=False))
+        self._fake_git(_FAKE_GIT)
+        self.repos.insert(1, self._repo("absent", missing=True))
         self.repos += [self._repo("silent"), {"provider": "p", "account": "o"}]
         with patch.object(proxy, "_start_status", return_value=None):
             serial = self._exec()
@@ -167,7 +162,7 @@ class TestStatusOverManyRepositories(unittest.TestCase):
         self.assertIsNone(proxy._clean_output(process))
 
     def test_an_aborted_run_leaves_no_status_behind(self) -> None:
-        self._fake_git()
+        self._fake_git(_FAKE_GIT)
         self.repos = [self.repos[0], self._repo("slow")]
         started = []
 

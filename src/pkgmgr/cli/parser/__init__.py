@@ -94,9 +94,9 @@ def _needed_registrars(argv: Sequence[str]) -> list[Callable[..., None]]:
     """
     if {"--version"} <= set(argv) <= {"--version", "--json"}:
         return []
-    whole = not argv or any(arg.startswith("--=") for arg in argv)
-    command = None if whole else argv[0]
-    named = [register for names, register in _REGISTRARS if command in names]
+    whole = any(arg.startswith("--=") for arg in argv)
+    command = set() if whole else set(argv[:1])
+    named = [register for names, register in _REGISTRARS if command & set(names)]
     return named or [register for _names, register in _REGISTRARS]
 
 

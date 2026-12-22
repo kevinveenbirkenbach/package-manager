@@ -16,7 +16,7 @@ class TestGitProcessesOfOnePull(unittest.TestCase):
         self.base = isolated_root(self, {})
         account = os.path.join(self.base, "p", "a")
         os.makedirs(account)
-        _origin, self.repo_dir = origin_and_repo(account)
+        self.repo_dir = origin_and_repo(account)[1]
 
     def _pull(self, verified: dict | None) -> tuple[list[str], str]:
         repo = {

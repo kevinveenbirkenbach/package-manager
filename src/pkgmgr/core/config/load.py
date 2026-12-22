@@ -42,7 +42,7 @@ from typing import Any
 import yaml
 
 Repo = dict[str, Any]
-SHIPPED_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+SHIPPED_LOADER = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
 
 
 # ---------------------------------------------------------------------------
@@ -147,11 +147,11 @@ def _is_directory(path: Path) -> bool:
     return mode is not None and stat.S_ISDIR(mode)
 
 
-def _load_yaml_file(path: Path, loader: type = yaml.SafeLoader) -> dict[str, Any]:
+def _load_yaml_file(path: Path, shipped: bool = False) -> dict[str, Any]:
     """
     Args:
       path: The YAML file.
-      loader: The safe YAML loader that parses it.
+      shipped: The file belongs to the package; libyaml parses it.
 
     Returns:
       The parsed mapping; {} for a missing file or anything but a mapping.
@@ -159,6 +159,7 @@ def _load_yaml_file(path: Path, loader: type = yaml.SafeLoader) -> dict[str, Any
     if not _is_regular_file(path):
         return {}
     with path.open("r", encoding="utf-8") as f:
+        loader = SHIPPED_LOADER if shipped else yaml.SafeLoader
         data = yaml.load(f, Loader=loader) or {}
     if not isinstance(data, dict):
         return {}
@@ -251,7 +252,7 @@ def load_user_config(user_config_path: str) -> dict[str, Any]:
 def _load_layer_dir(
     config_dir: Path,
     skip_filename: str | None = None,
-    loader: type = yaml.SafeLoader,
+    shipped: bool = False,
 ) -> dict[str, Any]:
     """
     Load all *.yml/*.yaml from a directory as layered defaults.
@@ -259,8 +260,8 @@ def _load_layer_dir(
     Args:
       config_dir: directory to read; a missing one gives empty defaults.
       skip_filename: filename (e.g. "config.yaml") to ignore.
-      loader: safe YAML loader. libyaml's SHIPPED_LOADER is for files of the
-        package only: it accepts some invalid YAML, such as a trailing tab, that
+      shipped: the directory belongs to the package, so SHIPPED_LOADER reads
+        it. libyaml accepts some invalid YAML, such as a trailing tab, that
         yaml.SafeLoader refuses in a file a user wrote.
 
     Returns:
@@ -288,7 +289,7 @@ def _load_layer_dir(
     yaml_files.sort(key=lambda p: p.name)
 
     for path in yaml_files:
-        data = _load_yaml_file(path, loader)
+        data = _load_yaml_file(path, shipped)
         repos = data.pop("repositories", None)
         if isinstance(repos, list):
             _merge_repo_lists(
@@ -329,7 +330,7 @@ def _load_defaults_from_package_or_project() -> dict[str, Any]:
         candidates.append(repo_root / "config")
 
     for cand in candidates:
-        defaults = _load_layer_dir(cand, loader=SHIPPED_LOADER)
+        defaults = _load_layer_dir(cand, shipped=True)
         if defaults["directories"] or defaults["repositories"]:
             return defaults
 

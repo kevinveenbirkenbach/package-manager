@@ -7,9 +7,11 @@ from pkgmgr.core.config.load import load_config
 
 from .context import CLIContext
 from .dispatch import dispatch_command
+from .lazy import lazy
 from .parser import create_parser
 
 __all__ = ["CLIContext", "create_parser", "dispatch_command", "main"]
+print_own_version = lazy("pkgmgr.cli.commands.version", "print_own_version")
 
 
 # User config lives in the home directory:
@@ -42,8 +44,6 @@ def main() -> None:
         create_parser(DESCRIPTION_TEXT).parse_args(argv)
 
     if args.version:
-        from .commands.version import print_own_version
-
         print_own_version(as_json=args.version_json)
         return
     if args.version_json:
