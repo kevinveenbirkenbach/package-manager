@@ -86,3 +86,8 @@ mirror. Making a repository public publishes its whole history.
 `provision` and `visibility` need an API token for the provider. pkgmgr
 reads it from a `PKGMGR_*_TOKEN` environment variable, from the `gh` CLI
 or from the keyring. Otherwise it asks for it.
+
+With `--preview` both commands list the mirrors and change nothing at the
+provider. They do not print the API calls. They look up the token in the
+same way as a real run, so a dry run in a terminal can ask for the token
+and store it in the keyring.

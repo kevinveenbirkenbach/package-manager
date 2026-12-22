@@ -17,6 +17,10 @@ TOKEN_SOURCES = (
     "PKGMGR_*_TOKEN environment variable, the gh CLI or the keyring, and "
     "asks for it otherwise."
 )
+DRY_RUN_TOKEN = (
+    " A dry run changes nothing at the provider, but it looks up the token "
+    "in the same way and can ask for it and store it in the keyring."
+)
 
 
 def _add_readers(mirror_subparsers: argparse._SubParsersAction) -> None:
@@ -151,13 +155,14 @@ def _add_writers(mirror_subparsers: argparse._SubParsersAction) -> None:
         "provision",
         help=(
             "Create the repositories that are missing at the git mirrors "
-            "through the provider APIs; --preview prints the calls."
+            "through the provider APIs; --preview lists the mirrors and "
+            "creates nothing."
         ),
         description=(
             "For every git mirror of each selected repository, create the "
             "remote repository when it does not exist, then test that it "
             "answers. A new repository is private unless its config entry "
-            "sets private: false. " + TOKEN_SOURCES
+            "sets private: false. " + TOKEN_SOURCES + DRY_RUN_TOKEN
         ),
         epilog=examples(
             "pkgmgr mirror provision mytool --preview",
@@ -179,12 +184,13 @@ def _add_writers(mirror_subparsers: argparse._SubParsersAction) -> None:
         "visibility",
         help=(
             "Make every git mirror of each selected repository private or "
-            "public through the provider APIs; --preview prints the calls."
+            "public through the provider APIs; --preview lists the "
+            "mirrors and changes none."
         ),
         description=(
             "Set the visibility of the remote repository behind every git "
             "mirror. Making a repository public publishes its whole "
-            "history. " + TOKEN_SOURCES
+            "history. " + TOKEN_SOURCES + DRY_RUN_TOKEN
         ),
         epilog=examples(
             "pkgmgr mirror visibility private mytool --preview",
