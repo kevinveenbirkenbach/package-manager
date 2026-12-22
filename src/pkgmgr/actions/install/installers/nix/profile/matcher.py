@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import os
+from urllib.parse import unquote, urlsplit
+
 from .models import NixProfileEntry
+
+LOCAL_SCHEMES = ("git+file", "path")
 
 
 def entry_matches_output(entry: NixProfileEntry, output: str) -> bool:
@@ -40,6 +45,24 @@ def entry_matches_output(entry: NixProfileEntry, output: str) -> bool:
             return True
 
     return False
+
+
+def entry_from_other_flake(entry: NixProfileEntry, repo_dir: str | None) -> bool:
+    """
+    Args:
+      entry: a profile entry.
+      repo_dir: the repository being installed, if known.
+
+    Returns:
+      True when the entry records the flake it was installed from and that
+      flake is not repo_dir.
+    """
+    if not entry.origin or not repo_dir:
+        return False
+    url = urlsplit(entry.origin)
+    if url.scheme not in LOCAL_SCHEMES:
+        return True
+    return os.path.realpath(unquote(url.path)) != os.path.realpath(repo_dir)
 
 
 def entry_matches_store_path(entry: NixProfileEntry, store_path: str) -> bool:

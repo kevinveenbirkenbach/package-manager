@@ -14,3 +14,4 @@ class NixProfileEntry:
     name: str
     attr_path: str
     store_paths: list[str]
+    origin: str = ""

@@ -123,6 +123,7 @@ def normalize_elements(data: dict[str, Any]) -> list[NixProfileEntry]:
                 name=name,
                 attr_path=attr,
                 store_paths=store_paths,
+                origin=str(entry.get("originalUrl") or entry.get("url") or ""),
             )
         )
 

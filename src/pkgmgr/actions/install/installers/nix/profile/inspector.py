@@ -3,10 +3,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .matcher import (
+    entry_from_other_flake,
     entry_matches_output,
     entry_matches_store_path,
     stable_unique_ints,
 )
+from .models import NixProfileEntry
 from .normalizer import normalize_elements
 from .parser import parse_profile_list_json
 from .result import extract_stdout_text
@@ -29,6 +31,19 @@ class NixProfileInspector:
       - find_remove_tokens_for_store_prefixes()
     """
 
+    @staticmethod
+    def _own(ctx: RepoContext, entries: list[NixProfileEntry]) -> list[NixProfileEntry]:
+        """
+        Args:
+          ctx: the repository being installed.
+          entries: the profile entries.
+
+        Returns:
+          The entries that were not installed from another flake.
+        """
+        repo_dir = getattr(ctx, "repo_dir", None)
+        return [e for e in entries if not entry_from_other_flake(e, repo_dir)]
+
     def list_json(self, ctx: RepoContext, runner: CommandRunner) -> dict[str, Any]:
         res = runner.run(ctx, "nix profile list --json", allow_failure=False)
         raw = extract_stdout_text(res)
@@ -48,7 +63,7 @@ class NixProfileInspector:
         entries = normalize_elements(data)
 
         hits: list[int] = []
-        for e in entries:
+        for e in self._own(ctx, entries):
             if e.index is None:
                 continue
             if entry_matches_output(e, output):
@@ -105,7 +120,7 @@ class NixProfileInspector:
             out
         ]  # critical: matches nix's own suggestion for conflicts
 
-        for e in entries:
+        for e in self._own(ctx, entries):
             if entry_matches_output(e, out):
                 # Prefer removing by key/name (non-index) when possible.
                 # New nix rejects numeric indices; these tokens are safer.
