@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import sys
 from typing import Any
 
 from pkgmgr.cli.commands import (
@@ -23,6 +22,7 @@ from pkgmgr.cli.commands import (
 )
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.credentials import handle_credentials
+from pkgmgr.cli.errors import fail
 from pkgmgr.cli.github_actions import handle_actions
 from pkgmgr.cli.proxy import maybe_handle_proxy
 from pkgmgr.cli.repo import handle_repo
@@ -32,6 +32,7 @@ from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_sel
 REPOS_COMMANDS = frozenset(
     {"install", "deinstall", "delete", "status", "path", "shell", "create", "list"}
 )
+NAMES_NEW_REPOSITORIES = frozenset({"create"})
 TOOLS_COMMANDS = frozenset({"explore", "terminal", "code", "workspace"})
 COMMANDS_WITH_SELECTION = (
     REPOS_COMMANDS
@@ -88,8 +89,10 @@ def dispatch_command(args, ctx: CLIContext) -> None:
 
     handler = _HANDLERS_WITH_SELECTION.get(args.command)
     if handler is None:
-        print(f"Unknown command: {args.command}")
-        sys.exit(2)
+        fail(f"unknown command {args.command}; see `pkgmgr --help`.", 2)
+    if args.command in NAMES_NEW_REPOSITORIES:
+        handler(args, ctx, [])
+        return
     selected = (
         get_selected_repos(args, ctx.all_repositories)
         if has_explicit_selection(args)

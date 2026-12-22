@@ -128,11 +128,11 @@ def handle_repos_command(
     # ------------------------------------------------------------
     if args.command == "create":
         if not args.identifiers:
-            print(
-                "[ERROR] 'create' requires at least one identifier "
-                "in the format provider/account/repository."
+            fail(
+                "create: no identifier given. Name the new repository as "
+                "provider/account/repository.",
+                2,
             )
-            sys.exit(1)
 
         _create_all(args, ctx)
         return
@@ -151,8 +151,7 @@ def handle_repos_command(
         )
         return
 
-    print(f"[ERROR] Unknown repos command: {args.command}")
-    sys.exit(2)
+    fail(f"unknown command {args.command}; see `pkgmgr --help`.", 2)
 
 
 def _print_paths(args, ctx: CLIContext, selected: list[Repository]) -> None:
@@ -218,6 +217,49 @@ def _run_shell(args, ctx: CLIContext, selected: list[Repository]) -> None:
         )
 
 
+def _create_one(identifier: str, args, ctx: CLIContext) -> bool:
+    """
+    Args:
+        identifier: the repository to create, as the user gave it.
+        args: the parsed create arguments with remote and preview.
+        ctx: the CLI context with the merged config and paths.
+
+    Returns:
+        False when the create was refused; the reason is on stderr.
+    """
+    try:
+        create_repo(
+            identifier,
+            ctx.config_merged,
+            ctx.user_config_path,
+            ctx.binaries_dir,
+            remote=args.remote,
+            preview=args.preview,
+        )
+    except SystemExit as exc:
+        print(exc.code, file=sys.stderr)
+        return False
+    except ValueError as error:
+        print(
+            f"[ERROR] create: {identifier} was not created: {error} "
+            "Give it as provider/account/repository, for example "
+            "github.com/alice/mytool.",
+            file=sys.stderr,
+        )
+        return False
+    except FileNotFoundError as error:
+        if not args.preview:
+            raise
+        print(
+            f"[ERROR] create: the dry run for {identifier} ends at the check "
+            "of the remote, which needs the directory that only a real run "
+            f"creates ({error}). The steps above are complete.",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
 def _create_all(args, ctx: CLIContext) -> None:
     """
     Args:
@@ -228,19 +270,6 @@ def _create_all(args, ctx: CLIContext) -> None:
         SystemExit: with code 1 after every identifier was attempted, when
             any of them was refused; each refusal is printed to stderr.
     """
-    refused = 0
-    for identifier in args.identifiers:
-        try:
-            create_repo(
-                identifier,
-                ctx.config_merged,
-                ctx.user_config_path,
-                ctx.binaries_dir,
-                remote=args.remote,
-                preview=args.preview,
-            )
-        except SystemExit as exc:
-            print(exc.code, file=sys.stderr)
-            refused += 1
-    if refused:
+    created = [_create_one(identifier, args, ctx) for identifier in args.identifiers]
+    if not all(created):
         sys.exit(1)
