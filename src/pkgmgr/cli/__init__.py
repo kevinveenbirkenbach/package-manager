@@ -10,7 +10,7 @@ from pkgmgr.core.config.load import load_config
 from .commands.version import print_own_version
 from .context import CLIContext
 from .dispatch import dispatch_command
-from .errors import USER_ERRORS, fail, fail_for
+from .errors import BUGS, USER_ERRORS, fail, fail_for
 from .parser import create_parser
 
 __all__ = ["CLIContext", "create_parser", "dispatch_command", "main"]
@@ -51,15 +51,24 @@ def _load_config() -> dict[str, Any]:
         The merged configuration.
 
     Raises:
-        SystemExit: with code 1 when a config file is not valid YAML or
-            cannot be read, with the file and the position in the message.
+        SystemExit: with code 1 when a config file cannot be read, is not
+            valid YAML or UTF-8, or has the wrong shape, such as a
+            `repositories` key without a list.
     """
     try:
         return load_config(USER_CONFIG_PATH)
-    except (yaml.YAMLError, OSError) as error:
+    except (yaml.YAMLError, OSError, UnicodeDecodeError) as error:
         fail(
             f"config: cannot load the configuration: {error}\n"
             f"Nothing was run. Fix the file in an editor; the user config is "
+            f"{USER_CONFIG_PATH}."
+        )
+    except (TypeError, AttributeError) as error:
+        fail(
+            f"config: the configuration has the wrong shape: {error}\n"
+            "Nothing was run. `directories` must be a mapping and "
+            "`repositories` a list of entries; a key without a value is not "
+            f"allowed. Fix the file in an editor; the user config is "
             f"{USER_CONFIG_PATH}."
         )
 
@@ -108,6 +117,8 @@ def main() -> None:
 
     try:
         dispatch_command(args, ctx)
+    except BUGS:
+        raise
     except USER_ERRORS as error:
         fail_for(args.command, error)
 

@@ -71,6 +71,40 @@ class MainErrorTests(unittest.TestCase):
         ):
             cli.main()
 
+    def test_a_missing_implementation_still_raises(self):
+        for bug in (NotImplementedError(), RecursionError("too deep")):
+            with (
+                self.subTest(bug=type(bug).__name__),
+                patch("sys.argv", ["pkgmgr", "list"]),
+                patch.multiple(
+                    cli,
+                    load_config=lambda _path: {},
+                    dispatch_command=Mock(side_effect=bug),
+                ),
+                self.assertRaises(type(bug)),
+            ):
+                cli.main()
+
+    def test_a_config_with_the_wrong_shape_names_the_file_and_runs_nothing(self):
+        for content in ("repositories:\n", "directories:\n", b"\xff\xfe: 1\n"):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "config.yaml")
+                mode = "wb" if isinstance(content, bytes) else "w"
+                with open(path, mode) as handle:
+                    handle.write(content)
+                dispatched = Mock()
+
+                code, out, err = self._main(
+                    ["list", "--all"],
+                    USER_CONFIG_PATH=path,
+                    dispatch_command=dispatched,
+                )
+
+                self.assertEqual(code, 1)
+                self.assertEqual(out, "")
+                self.assertIn(path, err)
+                dispatched.assert_not_called()
+
     def test_a_config_that_is_not_yaml_names_the_file_and_runs_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "config.yaml")

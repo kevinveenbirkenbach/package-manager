@@ -13,6 +13,7 @@ USER_ERRORS = (
     EOFError,
     KeyboardInterrupt,
 )
+BUGS = (NotImplementedError, RecursionError)
 INTERRUPTED = 130
 
 
