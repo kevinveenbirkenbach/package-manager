@@ -539,14 +539,14 @@ class TestReleaseFileWriteDegradation(unittest.TestCase):
             update_changelog(path, "2.0.0", message="Fix things", preview=True)
         self.assertIn("Could not read existing CHANGELOG.md", buf.getvalue())
 
-    def test_undecodable_debian_changelog_is_reported(self) -> None:
+    def test_undecodable_debian_changelog_keeps_its_bytes(self) -> None:
         from pkgmgr.actions.release.files.debian import update_debian_changelog
 
         path = _write(os.path.join(self.dir, "changelog"), BAD_UTF8)
-        buf = io.StringIO()
-        with patch("sys.stdout", buf):
+        with patch("sys.stdout", io.StringIO()):
             update_debian_changelog(path, "demo", "2.0.0", message="Fix", preview=False)
-        self.assertIn("Could not read debian/changelog", buf.getvalue())
+        with open(path, "rb") as handle:
+            self.assertTrue(handle.read().endswith(BAD_UTF8))
 
     def test_undecodable_spec_changelog_is_reported(self) -> None:
         from pkgmgr.actions.release.files.rpm_changelog import update_spec_changelog

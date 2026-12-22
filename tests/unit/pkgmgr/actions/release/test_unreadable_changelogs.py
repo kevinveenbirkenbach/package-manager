@@ -26,11 +26,27 @@ class TestUnreadableChangelogs(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), LATIN1_HISTORY)
         self.assertEqual(body, "Fix things")
 
-    def test_an_undecodable_debian_changelog_keeps_its_history(self) -> None:
+    def test_an_undecodable_debian_changelog_gains_the_entry(self) -> None:
         with redirect_stdout(io.StringIO()):
             update_debian_changelog(str(self.path), "demo", "2.0.0", message="Fix")
 
-        self.assertEqual(self.path.read_bytes(), LATIN1_HISTORY)
+        written = self.path.read_bytes()
+        self.assertTrue(written.startswith(b"demo (2.0.0-1) "))
+        self.assertTrue(written.endswith(LATIN1_HISTORY))
+
+    def test_a_preview_announces_an_entry_only_when_one_is_written(self) -> None:
+        def run(preview: bool) -> str:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                update_changelog(
+                    str(self.path), "2.0.0", message="Fix things", preview=preview
+                )
+            return out.getvalue()
+
+        announced = "Would insert" in run(preview=True)
+        run(preview=False)
+
+        self.assertEqual(announced, self.path.read_bytes() != LATIN1_HISTORY)
 
     def test_a_readable_changelog_gains_the_entry_above_its_history(self) -> None:
         self.path.write_text("# Changelog\n\n## [1.0.0] - 2026-01-01\n\nFirst\n")

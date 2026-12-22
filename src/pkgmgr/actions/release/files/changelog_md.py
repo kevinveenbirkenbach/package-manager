@@ -148,12 +148,12 @@ def update_changelog(
     print(entry.rstrip())
     print("=================================================\n")
 
-    if preview:
-        print(f"[PREVIEW] Would insert new entry for {new_version} into CHANGELOG.md")
-        return body
-
     if existing is None:
         print("[WARN] CHANGELOG.md is unreadable and stays unchanged.")
+        return body
+
+    if preview:
+        print(f"[PREVIEW] Would insert new entry for {new_version} into CHANGELOG.md")
         return body
 
     with open(changelog_path, "w", encoding="utf-8") as f:
