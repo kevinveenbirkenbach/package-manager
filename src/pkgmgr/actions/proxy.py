@@ -59,8 +59,8 @@ def _status_ahead(
     Yields:
         The output for each repository in order; None where the caller has to
         run the command itself. That is every status that failed or wrote to
-        stderr: started ahead it may not fetch or ask for a password, because
-        another one could ask at the same time.
+        stderr: started ahead, git may not fetch, and git, ssh and the
+        pinentry of gpg may not prompt.
     """
     window: deque[Popen | None] = deque()
     try:
