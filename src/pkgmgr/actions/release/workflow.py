@@ -249,22 +249,30 @@ def _release_impl(options: ReleaseOptions) -> None:
         _close_released_branch(branch, options.force)
 
 
-def release(options: ReleaseOptions) -> None:
+def release(options: ReleaseOptions) -> bool:
+    """
+    Args:
+      options: what to release and how.
+
+    Returns:
+      False when the user declined the release after its preview, else True.
+    """
     if options.retry:
         ensure_head_tree(options.expect_tree)
         retry_release(pyproject_path=options.pyproject_path, preview=options.preview)
-        return
+        return True
 
     if options.preview or options.force or not sys.stdin.isatty():
         _release_impl(options)
-        return
+        return True
 
     print("[INFO] Running preview before actual release...\n")
     _release_impl(replace(options, preview=True))
 
     if not confirm_proceed_release():
         print()
-        return
+        return False
 
     print("\n[INFO] Running REAL release...\n")
     _release_impl(options)
+    return True

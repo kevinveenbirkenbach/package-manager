@@ -106,9 +106,9 @@ def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> Non
     cwd_before = os.getcwd()
     try:
         os.chdir(repo_dir)
-        run_release(options)
+        released = run_release(options)
 
-        if not getattr(args, "no_publish", False):
+        if released and not getattr(args, "no_publish", False):
             print(f"[pkgmgr] Running publish for repository {identifier}...")
             is_tty = sys.stdin.isatty()
             run_publish(
