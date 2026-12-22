@@ -68,7 +68,7 @@ def update_pyproject_version(
         raise RuntimeError("Missing [project] section in pyproject.toml")
 
     project_block = m.group(0)
-    ver_pat = r'(?m)^(\s*version\s*=\s*")([^"]+)(")\s*$'
+    ver_pat = r'(?m)^(\s*version\s*=\s*")([^"]+)(")[ \t]*$'
 
     new_block, count = re.subn(
         ver_pat,
