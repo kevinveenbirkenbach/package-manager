@@ -77,7 +77,7 @@ class TestStatusOverManyRepositories(unittest.TestCase):
             events.append(f"finish {process.repo}")
             return ""
 
-        def run(_command, cwd, preview):
+        def run(_command, cwd, **_call):
             events.append(f"run {os.path.basename(cwd)}")
 
         with (

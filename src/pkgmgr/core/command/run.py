@@ -14,6 +14,7 @@ def run_command(
     cwd: str | None = None,
     preview: bool = False,
     allow_failure: bool = False,
+    announced: bool = False,
 ) -> subprocess.CompletedProcess:
     """
     Run a command with live output while capturing stdout/stderr.
@@ -22,6 +23,7 @@ def run_command(
     - Output is captured in memory.
     - On failure, captured stdout/stderr are printed again so errors are never lost.
     - Command is executed exactly once.
+    - announced: the caller has printed the "Running in" line already.
     """
     display = cmd if isinstance(cmd, str) else " ".join(cmd)
     where = cwd or "."
@@ -30,26 +32,9 @@ def run_command(
         print(f"[Preview] In '{where}': {display}")
         return subprocess.CompletedProcess(cmd, 0)  # type: ignore[arg-type]
 
-    print(f"Running in '{where}': {display}")
-    return stream_command(cmd, cwd, allow_failure)
+    if not announced:
+        print(f"Running in '{where}': {display}")
 
-
-def stream_command(
-    cmd: CommandType, cwd: str | None, allow_failure: bool = False
-) -> subprocess.CompletedProcess:
-    """
-    Args:
-        cmd: the command, already announced by the caller.
-        cwd: the directory it runs in.
-        allow_failure: return a failed command instead of exiting.
-
-    Returns:
-        The finished command with its captured output.
-
-    Raises:
-        SystemExit: The command failed and allow_failure is not set.
-    """
-    display = cmd if isinstance(cmd, str) else " ".join(cmd)
     process = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -63,18 +48,18 @@ def stream_command(
     assert process.stdout is not None
     assert process.stderr is not None
 
-    sel = selectors.DefaultSelector()
-    sel.register(process.stdout, selectors.EVENT_READ, data="stdout")
-    sel.register(process.stderr, selectors.EVENT_READ, data="stderr")
-
     stdout_lines: list[str] = []
     stderr_lines: list[str] = []
+
+    sel = selectors.DefaultSelector()
+    sel.register(process.stdout, selectors.EVENT_READ, data=(stdout_lines, sys.stdout))
+    sel.register(process.stderr, selectors.EVENT_READ, data=(stderr_lines, sys.stderr))
 
     try:
         while sel.get_map():
             for key, _ in sel.select():
                 stream = key.fileobj
-                which = key.data
+                lines, target = key.data
 
                 line = stream.readline()
                 if line == "":
@@ -83,12 +68,8 @@ def stream_command(
                         sel.unregister(stream)
                     continue
 
-                if which == "stdout":
-                    stdout_lines.append(line)
-                    print(line, end="")
-                else:
-                    stderr_lines.append(line)
-                    print(line, end="", file=sys.stderr)
+                lines.append(line)
+                print(line, end="", file=target)
     finally:
         # Ensure we don't leak FDs
         try:

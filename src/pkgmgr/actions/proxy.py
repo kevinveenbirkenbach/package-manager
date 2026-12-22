@@ -9,7 +9,7 @@ from itertools import islice
 from subprocess import DEVNULL, PIPE, Popen
 from typing import Any
 
-from pkgmgr.core.command.run import run_command, stream_command
+from pkgmgr.core.command.run import run_command
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
@@ -108,13 +108,14 @@ def _run_in_turn(
     Raises:
         SystemExit: The command failed.
     """
-    if process is None:
-        run_command(full_cmd, cwd=repo_dir, preview=preview)
-        return
-    print(f"Running in '{repo_dir}': {full_cmd}")
-    output = _clean_output(process)
+    output = None
+    if process is not None:
+        print(f"Running in '{repo_dir}': {full_cmd}")
+        output = _clean_output(process)
     if output is None:
-        stream_command(full_cmd, repo_dir)
+        run_command(
+            full_cmd, cwd=repo_dir, preview=preview, announced=process is not None
+        )
     else:
         sys.stdout.writelines(output.splitlines(keepends=True))
 
