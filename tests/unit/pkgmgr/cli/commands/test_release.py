@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from unittest.mock import call, patch
 
 from pkgmgr.actions.release import ReleaseOptions
+from pkgmgr.core.git.errors import GitNotRepositoryError
 
 
 class TestReleaseCommand(unittest.TestCase):
@@ -231,6 +232,33 @@ class TestReleaseCommand(unittest.TestCase):
     @patch("pkgmgr.cli.commands.release.os.getcwd", return_value="/repos/unknown")
     def test_unconfigured_current_directory_fails_naming_it(self, _getcwd) -> None:
         self.assertIn("/repos/unknown", self._release_nothing(["release", "patch"]))
+
+    def _checkout(self, argv: list[str], toplevel_effect) -> list[dict]:
+        from pkgmgr.cli.commands.release import _at_cwd_checkout
+
+        repo = {"provider": "github.com", "account": "alice", "repository": "demo"}
+        with patch("pkgmgr.cli.commands.release.run", side_effect=toplevel_effect):
+            return _at_cwd_checkout(self._parse_release_args(argv), [repo])
+
+    def test_without_a_selection_the_release_runs_in_the_current_checkout(self):
+        released = self._checkout(["release", "patch"], ["/nested/clone"])
+
+        self.assertEqual([repo["directory"] for repo in released], ["/nested/clone"])
+
+    def test_a_directory_git_does_not_know_is_not_released_elsewhere(self):
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit) as exit_:
+            self._checkout(["release", "patch"], GitNotRepositoryError("dangling"))
+
+        self.assertEqual(exit_.exception.code, 1)
+        self.assertTrue(err.getvalue().strip())
+
+    def test_an_identifier_releases_the_configured_checkout(self):
+        released = self._checkout(
+            ["release", "patch", "demo"], AssertionError("git must not be asked")
+        )
+
+        self.assertNotIn("directory", released[0])
 
     def _release(self, argv: list[str], run_release_effect=None):
         from pkgmgr.cli.commands.release import handle_release

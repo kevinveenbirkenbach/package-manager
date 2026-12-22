@@ -10,7 +10,7 @@ from pkgmgr.actions.release import release as run_release
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.errors import USER_ERRORS, fail, fail_for, fail_without_selection
 from pkgmgr.core.git import run
-from pkgmgr.core.git.errors import GitBaseError
+from pkgmgr.core.git.errors import GitNotRepositoryError, GitRunError
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.repository.selected import has_explicit_selection
@@ -25,16 +25,28 @@ def _at_cwd_checkout(args, selected: list[Repository]) -> list[Repository]:
       selected: the repositories dispatch picked.
 
     Returns:
-      selected unchanged after an explicit selection or outside git; else each
-      repository pointed at the current directory's git toplevel, so a release
-      from a nested clone never commits in the configured main checkout.
+      selected unchanged after an explicit selection or when it is empty; else
+      each repository pointed at the current directory's git toplevel, so a
+      release from a nested clone never commits in the configured main
+      checkout.
+
+    Raises:
+      SystemExit: with code 1 when git sees no working copy in the current
+        directory although it lies inside a configured repository, for
+        example below a worktree whose registration is gone.
 
     """
-    if has_explicit_selection(args):
+    if has_explicit_selection(args) or not selected:
         return selected
     try:
         toplevel = run(["rev-parse", "--show-toplevel"])
-    except GitBaseError:
+    except GitNotRepositoryError:
+        fail(
+            f"release: git sees no working copy in the current directory "
+            f"{os.getcwd()}; nothing was released. Change into the working "
+            "copy to release, or pass the identifier of the repository."
+        )
+    except GitRunError:
         return selected
     return [{**repo, "directory": toplevel} for repo in selected]
 
