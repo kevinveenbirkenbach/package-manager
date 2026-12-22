@@ -106,6 +106,11 @@ class ConfigEntryTests(unittest.TestCase):
             "repository": "demo",
             "alias": "dm",
         }
+        self.shipped = {
+            "provider": "github.com",
+            "account": "alice",
+            "repository": "shipped",
+        }
         with open(self.path, "w", encoding="utf-8") as handle:
             yaml.safe_dump({"repositories": [self.entry]}, handle)
 
@@ -122,7 +127,11 @@ class ConfigEntryTests(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(err):
             try:
                 config_cmd.handle_config(
-                    args, types.SimpleNamespace(user_config_path=self.path)
+                    args,
+                    types.SimpleNamespace(
+                        user_config_path=self.path,
+                        all_repositories=[self.entry, self.shipped],
+                    ),
                 )
             except SystemExit as exit_:
                 code = exit_.code
@@ -191,6 +200,25 @@ class ConfigEntryTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertTrue(err.strip())
+
+    def test_show_of_an_entry_from_the_defaults_prints_no_entry_and_succeeds(self):
+        code, out, err = self._run("show", ["shipped"])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "")
+        self.assertTrue(err.strip())
+
+    def test_a_user_config_that_is_a_list_fails_without_a_traceback(self):
+        with open(self.path, "w", encoding="utf-8") as handle:
+            yaml.safe_dump([self.entry], handle)
+
+        for subcommand, options in (("show", {}), ("delete", {})):
+            with self.subTest(subcommand=subcommand):
+                code, out, err = self._run(subcommand, ["dm"], **options)
+
+                self.assertEqual(code, 1)
+                self.assertEqual(out, "")
+                self.assertTrue(err.strip())
 
     def test_show_prints_the_named_entry(self):
         code, out, _err = self._run("show", ["dm"])

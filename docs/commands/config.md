@@ -38,9 +38,10 @@ pkgmgr config show mytool
 
 Without identifiers, or with `--all`, `show` prints the whole merged
 config as YAML. With identifiers it prints those entries as the user config
-holds them. An entry that only a default file defines is not found, and
-the command exits 1. The filters `--category`, `--string` and `--tag` have
-no effect here.
+holds them. For an entry that only a default file defines it prints a
+warning on stderr and no entry, with exit code 0. When no identifier
+matches a repository of the config, the command exits 1. The filters
+`--category`, `--string` and `--tag` have no effect here.
 
 ### add
 

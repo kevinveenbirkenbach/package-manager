@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
 import sys
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stderr
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
+
+import yaml
 
 from pkgmgr.actions.config.add import config_add
 from pkgmgr.actions.config.init import config_init
 from pkgmgr.actions.config.show import show_config
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.errors import fail
 from pkgmgr.core.config.load import load_user_config
 from pkgmgr.core.config.save import save_user_config, user_config_lock
 from pkgmgr.core.repository.resolve import resolve_repos
@@ -26,20 +30,17 @@ def _load_user_config(user_config_path: str) -> dict[str, Any]:
       The parsed user config, or {"repositories": []} when the file is absent.
 
     Raises:
-      OSError, UnicodeDecodeError, yaml.YAMLError, TypeError: As
-        load_user_config raises them for an unusable or invalid config.
+      SystemExit: with code 1 when the file cannot be read, is not valid
+        YAML or UTF-8, or does not hold a mapping.
     """
-    return load_user_config(user_config_path) or {"repositories": []}
-
-
-def _fail(message: str, code: int) -> NoReturn:
-    """
-    Args:
-        message: what failed and the next step, printed to stderr.
-        code: the exit code, 2 for a usage error, else 1.
-    """
-    print(f"[ERROR] {message}", file=sys.stderr)
-    sys.exit(code)
+    try:
+        return load_user_config(user_config_path) or {"repositories": []}
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, TypeError) as error:
+        fail(
+            f"config: cannot read the user config: {error} Nothing was "
+            f"changed. Fix {user_config_path} in an editor; it must hold a "
+            "mapping with the key `repositories`."
+        )
 
 
 def _entry_id(entry: dict[str, Any]) -> str:
@@ -59,7 +60,7 @@ def _explicit_identifiers(args, subcommand: str) -> list[str]:
         SystemExit: with code 2 when --all or no identifier was given.
     """
     if args.all or not args.identifiers:
-        _fail(
+        fail(
             f"config {subcommand}: name each entry by its identifier; --all is "
             "not accepted here. `pkgmgr config show` prints the config.",
             2,
@@ -85,7 +86,7 @@ def _matching_entries(
     """
     entries = resolve_repos(identifiers, user_config.get("repositories", []))
     if not entries:
-        _fail(
+        fail(
             f"config {subcommand}: no entry of {path} matches "
             f"{', '.join(identifiers)}; nothing was changed. `pkgmgr config "
             "show` prints the config, which also holds the defaults that "
@@ -220,7 +221,7 @@ def _edit_user_config(user_config_path: str) -> None:
     try:
         returncode = subprocess.call(["nano", edit_path])
     except FileNotFoundError:
-        _fail(
+        fail(
             "config edit: the editor nano is not installed. Install nano, or "
             f"open {edit_path} in another editor.",
             1,
@@ -229,29 +230,42 @@ def _edit_user_config(user_config_path: str) -> None:
         sys.exit(returncode)
 
 
-def _show(args, user_config_path: str) -> None:
+def _show(args, ctx: CLIContext) -> None:
     """
     Args:
         args: the parsed ``config show`` arguments.
-        user_config_path: the user config.
+        ctx: the CLI context with the user config path and every repository
+            of the merged config.
 
     Raises:
-        SystemExit: with code 1 when identifiers were given and none names an
-            entry of the user config.
+        SystemExit: with code 1 when identifiers were given and none names a
+            repository of the config.
     """
+    user_config_path = ctx.user_config_path
     if args.all or (not args.identifiers):
         show_config([], user_config_path, full_config=True)
         return
     user_config = _load_user_config(user_config_path)
     selected = resolve_repos(args.identifiers, user_config.get("repositories", []))
-    if not selected:
-        _fail(
-            f"config show: no entry of {user_config_path} matches "
-            f"{', '.join(args.identifiers)}. `pkgmgr config show` without an "
-            "identifier prints the whole config, the defaults included.",
-            1,
+    if selected:
+        show_config(selected, user_config_path, full_config=False)
+        return
+    named = ", ".join(args.identifiers)
+    with redirect_stderr(io.StringIO()):
+        from_defaults = resolve_repos(args.identifiers, ctx.all_repositories)
+    if not from_defaults:
+        fail(
+            f"config show: no repository of the config matches {named}. "
+            "`pkgmgr config show` without an identifier prints the whole "
+            "config."
         )
-    show_config(selected, user_config_path, full_config=False)
+    print(
+        f"[WARN] config show: {named} comes from a default file, so "
+        f"{user_config_path} has no entry to print. `pkgmgr config show` "
+        "without an identifier prints the whole config, the defaults "
+        "included.",
+        file=sys.stderr,
+    )
 
 
 def _write_entries(args, user_config_path: str) -> None:
@@ -286,7 +300,7 @@ def handle_config(args, ctx: CLIContext) -> None:
     user_config_path = ctx.user_config_path
 
     if args.subcommand == "show":
-        _show(args, user_config_path)
+        _show(args, ctx)
         return
 
     if args.subcommand == "add":
@@ -315,4 +329,4 @@ def handle_config(args, ctx: CLIContext) -> None:
         _update_default_configs(user_config_path)
         return
 
-    _fail(f"config: unknown subcommand {args.subcommand}", 2)
+    fail(f"config: unknown subcommand {args.subcommand}", 2)

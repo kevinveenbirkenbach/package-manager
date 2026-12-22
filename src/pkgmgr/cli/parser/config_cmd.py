@@ -94,9 +94,10 @@ def _add_config_show(config_subparsers: argparse._SubParsersAction) -> None:
             "Without identifiers, or with --all, print the whole config as "
             "YAML: the defaults that ship with pkgmgr merged with "
             f"{USER_CONFIG}. With identifiers, print those entries as the "
-            "user config holds them; an entry that only the defaults "
-            "define is not found. Reads only. The filters --category, "
-            "--string and --tag have no effect here."
+            "user config holds them; for an entry that only the defaults "
+            "define it prints a warning and no entry. Exit code 1 when no "
+            "identifier matches a repository. Reads only. The filters "
+            "--category, --string and --tag have no effect here."
         ),
         epilog=examples(
             "pkgmgr config show",
