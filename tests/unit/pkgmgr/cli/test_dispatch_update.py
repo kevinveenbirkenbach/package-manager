@@ -22,11 +22,13 @@ class UpdateEmptySelectionTests(unittest.TestCase):
             user_config_path="~/.config/pkgmgr/config.yaml",
         )
 
-    def _args(self, identifiers: list[str], system: bool) -> SimpleNamespace:
+    def _args(
+        self, identifiers: list[str], system: bool, everything: bool = False
+    ) -> SimpleNamespace:
         return SimpleNamespace(
             command="update",
             identifiers=identifiers,
-            all=False,
+            all=everything,
             category=[],
             string="",
             tag=[],
@@ -48,11 +50,25 @@ class UpdateEmptySelectionTests(unittest.TestCase):
         self.assertNotEqual(stderr.getvalue(), "")
         manager.return_value.run.assert_not_called()
 
+    def test_an_unknown_identifier_fails_before_the_system_update(self):
+        with patch(MANAGER) as manager:
+            stderr = io.StringIO()
+            with redirect_stderr(stderr), self.assertRaises(SystemExit) as raised:
+                dispatch_command(self._args(["nope"], system=True), self._ctx())
+        self.assertEqual(raised.exception.code, 1)
+        self.assertNotEqual(stderr.getvalue(), "")
+        manager.return_value.run.assert_not_called()
+
     def test_the_system_update_runs_without_a_repository(self):
         with patch(MANAGER) as manager:
             dispatch_command(self._args([], system=True), self._ctx())
         manager.return_value.run.assert_called_once()
         self.assertTrue(manager.return_value.run.call_args.kwargs["system_update"])
+
+    def test_the_system_update_runs_with_all_and_no_repository(self):
+        with patch(MANAGER) as manager:
+            dispatch_command(self._args([], system=True, everything=True), self._ctx())
+        manager.return_value.run.assert_called_once()
 
 
 if __name__ == "__main__":

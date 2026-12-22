@@ -101,10 +101,27 @@ def dispatch_command(args, ctx: CLIContext) -> None:
     handler(args, ctx, selected)
 
 
+def _names_repositories(args) -> bool:
+    """
+    Args:
+        args: parsed CLI arguments.
+
+    Returns:
+        True when an identifier or a filter names the repositories; --all
+        alone names none.
+    """
+    return bool(
+        getattr(args, "identifiers", [])
+        or getattr(args, "category", [])
+        or getattr(args, "tag", [])
+        or getattr(args, "string", "")
+    )
+
+
 def _run_update(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
     from pkgmgr.actions.update import UpdateManager
 
-    if not selected and not args.system:
+    if not selected and (_names_repositories(args) or not args.system):
         report_empty_selection("update", args)
         return
     UpdateManager().run(
