@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from pkgmgr.core.config.load import load_config
 
-from .commands.version import print_own_version
 from .context import CLIContext
 from .dispatch import dispatch_command
 from .parser import create_parser
@@ -35,10 +35,15 @@ def main() -> None:
     Entry point for the pkgmgr CLI.
     """
 
-    parser = create_parser(DESCRIPTION_TEXT)
-    args = parser.parse_args()
+    argv = sys.argv[1:]
+    parser = create_parser(DESCRIPTION_TEXT, argv)
+    args, unknown = parser.parse_known_args(argv)
+    if unknown:
+        create_parser(DESCRIPTION_TEXT).parse_args(argv)
 
     if args.version:
+        from .commands.version import print_own_version
+
         print_own_version(as_json=args.version_json)
         return
     if args.version_json:

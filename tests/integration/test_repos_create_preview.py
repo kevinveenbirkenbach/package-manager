@@ -41,7 +41,7 @@ class TestIntegrationReposCreatePreview(unittest.TestCase):
         out = io.StringIO()
         with (
             redirect_stdout(out),
-            patch("pkgmgr.cli.commands.repos.create_repo") as create_repo,
+            patch("pkgmgr.actions.repository.create.create_repo") as create_repo,
         ):
             handle(args, ctx, selected=[])
 
@@ -70,7 +70,7 @@ class TestIntegrationReposCreatePreview(unittest.TestCase):
 
         with (
             patch(
-                "pkgmgr.cli.commands.repos.create_repo",
+                "pkgmgr.actions.repository.create.create_repo",
                 side_effect=[SystemExit("occupied"), None],
             ) as create_repo,
             redirect_stdout(io.StringIO()),

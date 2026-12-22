@@ -4,53 +4,26 @@ import os
 import sys
 from typing import Any
 
-from pkgmgr.cli.commands import (
-    handle_archive,
-    handle_branch,
-    handle_changelog,
-    handle_code_scanning,
-    handle_config,
-    handle_gc,
-    handle_make,
-    handle_mirror_command,
-    handle_publish,
-    handle_repos_command,
-    handle_review,
-    handle_tools_command,
-    handle_version,
-    handle_worktree,
-    release_at_cwd,
-)
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.cli.credentials import handle_credentials
-from pkgmgr.cli.github_actions import handle_actions
-from pkgmgr.cli.proxy import maybe_handle_proxy
-from pkgmgr.cli.repo import handle_repo
+from pkgmgr.cli.lazy import lazy
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
 
 REPOS_COMMANDS = frozenset(
-    {"install", "deinstall", "delete", "status", "path", "shell", "create", "list"}
+    {"install", "deinstall", "delete", "path", "shell", "create", "list"}
 )
 TOOLS_COMMANDS = frozenset({"explore", "terminal", "code", "workspace"})
-COMMANDS_WITH_SELECTION = (
-    REPOS_COMMANDS
-    | TOOLS_COMMANDS
-    | frozenset(
-        {"update", "make", "release", "publish", "version", "changelog", "mirror"}
-    )
-)
 _HANDLERS_WITHOUT_SELECTION = {
-    "actions": handle_actions,
-    "archive": handle_archive,
-    "branch": handle_branch,
-    "code-scanning": handle_code_scanning,
-    "config": handle_config,
-    "credentials": handle_credentials,
-    "gc": handle_gc,
-    "repo": handle_repo,
-    "review": handle_review,
-    "worktree": handle_worktree,
+    "actions": lazy("pkgmgr.cli.github_actions.command", "handle_actions"),
+    "archive": lazy("pkgmgr.cli.commands.archive", "handle_archive"),
+    "branch": lazy("pkgmgr.cli.commands.branch", "handle_branch"),
+    "code-scanning": lazy("pkgmgr.cli.commands.code_scanning", "handle_code_scanning"),
+    "config": lazy("pkgmgr.cli.commands.config", "handle_config"),
+    "credentials": lazy("pkgmgr.cli.credentials.command", "handle_credentials"),
+    "gc": lazy("pkgmgr.cli.commands.worktree", "handle_gc"),
+    "repo": lazy("pkgmgr.cli.repo.command", "handle_repo"),
+    "review": lazy("pkgmgr.cli.commands.review", "handle_review"),
+    "worktree": lazy("pkgmgr.cli.commands.worktree", "handle_worktree"),
 }
 
 
@@ -78,9 +51,6 @@ def _select_repo_for_current_directory(ctx: CLIContext) -> list[dict[str, Any]]:
 
 
 def dispatch_command(args, ctx: CLIContext) -> None:
-    if maybe_handle_proxy(args, ctx):
-        return
-
     direct = _HANDLERS_WITHOUT_SELECTION.get(args.command)
     if direct is not None:
         direct(args, ctx)
@@ -88,6 +58,10 @@ def dispatch_command(args, ctx: CLIContext) -> None:
 
     handler = _HANDLERS_WITH_SELECTION.get(args.command)
     if handler is None:
+        from pkgmgr.cli.proxy import maybe_handle_proxy
+
+        if maybe_handle_proxy(args, ctx):
+            return
         print(f"Unknown command: {args.command}")
         sys.exit(2)
     selected = (
@@ -118,17 +92,23 @@ def _run_update(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
 
 
 def _handle_mirror(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
+    from pkgmgr.cli.commands.mirror import handle_mirror_command
+
     handle_mirror_command(ctx, args, selected)
 
 
 _HANDLERS_WITH_SELECTION = {
-    **dict.fromkeys(REPOS_COMMANDS, handle_repos_command),
-    **dict.fromkeys(TOOLS_COMMANDS, handle_tools_command),
-    "changelog": handle_changelog,
-    "make": handle_make,
+    **dict.fromkeys(
+        REPOS_COMMANDS, lazy("pkgmgr.cli.commands.repos", "handle_repos_command")
+    ),
+    **dict.fromkeys(
+        TOOLS_COMMANDS, lazy("pkgmgr.cli.commands.tools", "handle_tools_command")
+    ),
+    "changelog": lazy("pkgmgr.cli.commands.changelog", "handle_changelog"),
+    "make": lazy("pkgmgr.cli.commands.make", "handle_make"),
     "mirror": _handle_mirror,
-    "publish": handle_publish,
-    "release": release_at_cwd,
+    "publish": lazy("pkgmgr.cli.commands.publish", "handle_publish"),
+    "release": lazy("pkgmgr.cli.commands.release", "release_at_cwd"),
     "update": _run_update,
-    "version": handle_version,
+    "version": lazy("pkgmgr.cli.commands.version", "handle_version"),
 }

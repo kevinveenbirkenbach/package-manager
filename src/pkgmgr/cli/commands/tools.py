@@ -5,9 +5,8 @@ from pathlib import Path
 from typing import Any
 
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.cli.tools import open_vscode_workspace
 from pkgmgr.cli.tools.paths import resolve_repository_path
-from pkgmgr.cli.tools.vscode import resolve_workspaces_dir
+from pkgmgr.cli.tools.vscode import open_vscode_workspace, resolve_workspaces_dir
 from pkgmgr.cli.tools.workspace import (
     AGENT_SETTINGS,
     WorkspaceError,
