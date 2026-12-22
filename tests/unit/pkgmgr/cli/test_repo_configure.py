@@ -171,6 +171,28 @@ class TestRepoConfigureCli(unittest.TestCase):
         leaks = [arg for call in fake.calls for arg in call] + [out, err]
         self.assertFalse(any("unique-secret-value" in text for text in leaks))
 
+    def test_apply_rechecks_the_pinned_id_before_the_first_secret_write(self) -> None:
+        self._declare("secrets:\n  - name: TOKEN\n    source: stdin\n")
+        self.user_config.write_text(
+            "repo_configure:\n  secret_sources:\n    o/r:\n      id: 1\n",
+            encoding="utf-8",
+        )
+        fake = FakeGh(
+            {"repos/o/r": {"id": 1}, "repos/o/r/actions/secrets": {"secrets": []}},
+            GITHUB_ORIGIN,
+            writable=True,
+        )
+        swapped = {"id": 2}
+        with (
+            patch("subprocess.run", fake),
+            patch("sys.stdin", io.StringIO("unique-secret-value\n")),
+            patch("pkgmgr.cli.repo.command.repository", return_value=swapped),
+        ):
+            code, _, err = self._run("repo", "configure", str(self.repo), "--apply")
+        self.assertEqual(code, 2)
+        self.assertIn("pins repository 1", err)
+        self.assertEqual(fake.secrets, [])
+
     def _guided_run(self, mode: str, installations: list) -> tuple[int, str, FakeGh]:
         self._declare("apps:\n  - name: merge\n")
         routes = {
@@ -275,8 +297,65 @@ class TestRepoConfigureCli(unittest.TestCase):
         ):
             with self.subTest(item):
                 self._declare(f"secrets:\n  - name: KEY\n{item}")
-                code, _, _ = self._run("repo", "configure", str(self.repo), mode)
+                fake = FakeGh({}, GITHUB_ORIGIN)
+                with patch("subprocess.run", fake):
+                    code, _, _ = self._run("repo", "configure", str(self.repo), mode)
                 self.assertEqual(code, 2)
+                self.assertEqual({call[0] for call in fake.calls}, {"git"})
+
+    def test_repository_scoped_sources_widen_only_their_own_repository(self) -> None:
+        self._declare("secrets:\n  - name: KEY\n    source: pass\n    entry: bots/k\n")
+        routes = {
+            "repos/o/r": {"id": 1},
+            "repos/o/r/actions/secrets": {"secrets": []},
+        }
+        for owner, code in (("O/R", 0), ("someone/else", 2)):
+            with self.subTest(owner):
+                self.user_config.write_text(
+                    f"repo_configure:\n  secret_sources:\n    {owner}:\n"
+                    "      id: 1\n      pass: [bots/]\n",
+                    encoding="utf-8",
+                )
+                with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
+                    got, _, _ = self._run(
+                        "repo", "configure", str(self.repo), "--dry-run"
+                    )
+                self.assertEqual(got, code)
+
+    def test_allow_list_and_writes_use_one_origin_read(self) -> None:
+        self._declare("secrets:\n  - name: KEY\n    source: pass\n    entry: bots/k\n")
+        self.user_config.write_text(
+            "repo_configure:\n  secret_sources:\n    o/r:\n      id: 1\n"
+            "      pass: [bots/]\n",
+            encoding="utf-8",
+        )
+        routes = {"repos/o/r": {"id": 1}, "repos/o/r/actions/secrets": {"secrets": []}}
+        fake = FakeGh(routes, GITHUB_ORIGIN)
+        with patch("subprocess.run", fake):
+            code, _, _ = self._run("repo", "configure", str(self.repo), "--dry-run")
+        self.assertEqual(code, 0)
+        origin_reads = [call for call in fake.calls if call[:2] == ["git", "remote"]]
+        self.assertEqual(len(origin_reads), 1)
+
+    def test_scoped_grant_for_another_repository_id_reads_nothing(self) -> None:
+        self._declare("secrets:\n  - name: KEY\n    source: pass\n    entry: bots/k\n")
+        self.user_config.write_text(
+            "repo_configure:\n  secret_sources:\n    o/r:\n      id: 2\n"
+            "      pass: [bots/]\n",
+            encoding="utf-8",
+        )
+        routes = {"repos/o/r": {"id": 1}, "repos/o/r/actions/secrets": {"secrets": []}}
+        for mode in ("--dry-run", "--apply"):
+            with self.subTest(mode):
+                fake = FakeGh(routes, GITHUB_ORIGIN, writable=True)
+                with patch("subprocess.run", fake):
+                    code, _, err = self._run("repo", "configure", str(self.repo), mode)
+                self.assertEqual(code, 2)
+                self.assertIn("pins repository 2", err)
+                self.assertFalse([c for c in fake.calls if c[0] == "pass"])
+                self.assertFalse(
+                    [c for c in fake.calls if any("secret" in arg for arg in c)]
+                )
 
     def test_unreadable_secret_source_stops_before_any_write(self) -> None:
         missing = self.repo / "missing.pem"

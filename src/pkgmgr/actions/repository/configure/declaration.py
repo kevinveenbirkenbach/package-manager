@@ -337,7 +337,9 @@ def _merge_named(base: list[dict], override: list[dict]) -> list[dict]:
     merged = {_identity(item): item for item in base}
     for item in override:
         key = _identity(item)
-        merged[key] = _merge(merged.get(key, {}), item)
+        base_item = merged.get(key, {})
+        moved = "source" in item and base_item.get("source") != item["source"]
+        merged[key] = item if moved else _merge(base_item, item)
     return list(merged.values())
 
 

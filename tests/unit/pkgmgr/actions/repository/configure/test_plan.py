@@ -21,7 +21,17 @@ class TestPlan(unittest.TestCase):
         routes = copy.deepcopy(ROUTES)
         routes.update(changes)
         with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
-            return plan(declaration, SLUG, Rotation((), False))
+            return plan(declaration, SLUG, Rotation((), False), None)
+
+    def test_pinned_id_of_another_repository_stops_before_secrets(self) -> None:
+        live_id = ROUTES["repos/o/r"]["id"]
+        declaration = {"secrets": [NEW_SECRET]}
+        fake = FakeGh(copy.deepcopy(ROUTES), GITHUB_ORIGIN)
+        with patch("subprocess.run", fake), self.assertRaises(LiveError):
+            plan(declaration, SLUG, Rotation((), False), live_id + 1)
+        self.assertFalse([c for c in fake.calls if any("secret" in a for a in c)])
+        with patch("subprocess.run", FakeGh(copy.deepcopy(ROUTES), GITHUB_ORIGIN)):
+            plan(declaration, SLUG, Rotation((), False), live_id)
 
     def _writes(self, declaration: dict[str, Any], **changes: Any) -> list[tuple]:
         return [
@@ -114,6 +124,9 @@ class TestPlan(unittest.TestCase):
         result = self._plan(declaration, **{"repos/o/r": live})
         self.assertEqual((result.calls, result.secrets), ([], []))
         self.assertEqual(result.holding, ["secrets"])
+        self.assertEqual(
+            [line.split(":")[0] for line in result.skipped], ["secrets.NEW"]
+        )
 
     def test_stdin_readers_of_a_repository_that_stays_archived_are_held(self) -> None:
         readers = [{"name": n, "source": "stdin"} for n in ("A", "B")]
@@ -129,7 +142,7 @@ class TestPlan(unittest.TestCase):
             patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)),
             self.assertRaises(LiveError),
         ):
-            plan(declaration, SLUG, Rotation(("NEW",), False))
+            plan(declaration, SLUG, Rotation(("NEW",), False), None)
 
     def test_secrets_follow_an_unarchiving_write(self) -> None:
         result = self._archive_plan(False, {}, secrets=[NEW_SECRET])

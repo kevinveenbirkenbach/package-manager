@@ -19,41 +19,90 @@ class SourcePolicy:
         pass_prefixes: pass entry prefixes declared secrets may read, without
             a trailing slash.
         file_dirs: Resolved directories declared file secrets may read from.
+        repository_id: The GitHub repository id a matching owner/name scope
+            pins, or None when no scope matched.
     """
 
     pass_prefixes: tuple[str, ...]
     file_dirs: tuple[Path, ...]
+    repository_id: int | None = None
 
 
-def source_policy(user_config: dict[str, Any]) -> SourcePolicy:
+def source_policy(user_config: dict[str, Any], slug: str) -> SourcePolicy:
     """
     Args:
         user_config: The user's own config, as load_user_config() returns it.
+        slug: The repository's owner/name; its own allow-list under
+            repo_configure.secret_sources.<owner/name> adds to the global one.
 
     Returns:
-        The allow-list under repo_configure.secret_sources; an absent key
+        The allow-list under repo_configure.secret_sources for this
+        repository, with the repository id its scope pins; an absent key
         allows no pass entry and no file.
 
     Raises:
-        DeclarationError: The allow-list is not a mapping of pass and files
-            to lists of non-empty strings.
+        DeclarationError: The allow-list is not a mapping of pass, files and
+            owner/name slugs to lists of non-empty strings, a slug key has
+            not exactly two non-empty parts or no positive integer id, two
+            scopes matching this repository pin different ids, or a files
+            directory cannot be resolved.
     """
     section = _mapping(user_config, "repo_configure", "repo_configure")
     sources = _mapping(section, "secret_sources", SOURCES_KEY)
-    unknown = sorted(set(sources) - {"pass", "files"})
-    if unknown:
-        raise DeclarationError(f"user config: {SOURCES_KEY}.{unknown[0]}: unknown key")
-    prefixes = [entry.strip("/") for entry in _strings(sources, "pass")]
-    if not all(prefixes):
-        raise DeclarationError(
-            f"user config: {SOURCES_KEY}.pass: a prefix names no entry"
-        )
+    slugs = _slug_keys(sources)
+    policy = _scope({k: v for k, v in sources.items() if k not in slugs}, SOURCES_KEY)
+    for key in sorted(slugs):
+        scoped = _slug_scope(sources, key)
+        if key.casefold() == slug.casefold():
+            policy = _combine(policy, scoped, f"{SOURCES_KEY}.{key}")
+    return policy
+
+
+def _combine(policy: SourcePolicy, scoped: SourcePolicy, label: str) -> SourcePolicy:
+    if policy.repository_id not in (None, scoped.repository_id):
+        raise DeclarationError(f"user config: {label}.id: differs for one repository")
     return SourcePolicy(
-        tuple(prefixes),
-        tuple(
-            Path(entry).expanduser().resolve() for entry in _strings(sources, "files")
-        ),
+        policy.pass_prefixes + scoped.pass_prefixes,
+        policy.file_dirs + scoped.file_dirs,
+        scoped.repository_id,
     )
+
+
+def _slug_keys(sources: dict[Any, Any]) -> set[str]:
+    return {key for key in sources if isinstance(key, str) and "/" in key}
+
+
+def _slug_scope(sources: dict[str, Any], key: str) -> SourcePolicy:
+    label = f"{SOURCES_KEY}.{key}"
+    parts = key.split("/")
+    if len(parts) != 2 or not all(parts):
+        raise DeclarationError(f"user config: {label}: must be one owner/name")
+    scope = dict(_mapping(sources, key, label))
+    pinned = scope.pop("id", None)
+    if isinstance(pinned, bool) or not isinstance(pinned, int) or pinned <= 0:
+        raise DeclarationError(f"user config: {label}.id: must be the repository id")
+    found = _scope(scope, label)
+    return SourcePolicy(found.pass_prefixes, found.file_dirs, pinned)
+
+
+def _scope(scope: dict[str, Any], label: str) -> SourcePolicy:
+    unknown = sorted(str(key) for key in set(scope) - {"pass", "files"})
+    if unknown:
+        raise DeclarationError(f"user config: {label}.{unknown[0]}: unknown key")
+    prefixes = [entry.strip("/") for entry in _strings(scope, "pass", label)]
+    if not all(prefixes):
+        raise DeclarationError(f"user config: {label}.pass: a prefix names no entry")
+    files = _strings(scope, "files", label)
+    return SourcePolicy(
+        tuple(prefixes), tuple(_directory(entry, label) for entry in files)
+    )
+
+
+def _directory(entry: str, label: str) -> Path:
+    path = _resolved(entry)
+    if path is None:
+        raise DeclarationError(f"user config: {label}.files: cannot resolve {entry}")
+    return path
 
 
 def _mapping(parent: dict[str, Any], key: str, label: str) -> dict[str, Any]:
@@ -64,16 +113,14 @@ def _mapping(parent: dict[str, Any], key: str, label: str) -> dict[str, Any]:
     return parent[key]
 
 
-def _strings(sources: dict[str, Any], key: str) -> list[str]:
+def _strings(sources: dict[str, Any], key: str, label: str) -> list[str]:
     if key not in sources:
         return []
     value = sources[key]
     if not isinstance(value, list) or not all(
         isinstance(entry, str) and entry for entry in value
     ):
-        raise DeclarationError(
-            f"user config: {SOURCES_KEY}.{key}: must be a list of strings"
-        )
+        raise DeclarationError(f"user config: {label}.{key}: must be a list of strings")
     return value
 
 
@@ -132,7 +179,7 @@ def _file_allowed(declared: str, policy: SourcePolicy) -> bool:
 def _resolved(declared: str) -> Path | None:
     try:
         return Path(declared).expanduser().resolve()
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, ValueError):
         return None
 
 

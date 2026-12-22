@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import os
+import signal
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure.declaration import DeclarationError
 from pkgmgr.actions.repository.configure.live import LiveError
@@ -17,10 +19,10 @@ def _write(**item: object) -> SecretWrite:
 
 class TestSourcePolicy(unittest.TestCase):
     def _policy(self, **sources: object):
-        return source_policy({"repo_configure": {"secret_sources": sources}})
+        return source_policy({"repo_configure": {"secret_sources": sources}}, "o/r")
 
     def test_no_config_allows_no_pass_entry_and_no_file(self) -> None:
-        policy = source_policy({})
+        policy = source_policy({}, "o/r")
         for write in (
             _write(source="pass", entry="bots/token"),
             _write(source="file", path="/keys/a.pem"),
@@ -31,7 +33,7 @@ class TestSourcePolicy(unittest.TestCase):
     def test_prompt_stdin_and_a_typed_file_path_need_no_allow_list(self) -> None:
         check_sources(
             [_write(source="prompt"), _write(source="stdin"), _write(source="file")],
-            source_policy({}),
+            source_policy({}, "o/r"),
         )
 
     def test_pass_prefix_matches_whole_segments_only(self) -> None:
@@ -79,6 +81,13 @@ class TestSourcePolicy(unittest.TestCase):
                 read_allowed(str(link), policy)
 
     def test_read_refuses_a_fifo_or_folder_and_closes_it(self) -> None:
+        def blocked(_signum: int, _frame: object) -> None:
+            raise AssertionError("reading the FIFO blocked")
+
+        previous = signal.signal(signal.SIGALRM, blocked)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        self.addCleanup(signal.alarm, 0)
+        signal.alarm(5)
         with tempfile.TemporaryDirectory() as tmp:
             keys = Path(tmp).resolve()
             os.mkfifo(keys / "pipe.pem")
@@ -96,12 +105,32 @@ class TestSourcePolicy(unittest.TestCase):
             SecretWrite("prod", {"name": "B", "source": "file", "path": "/etc/y"}),
         ]
         with self.assertRaises(DeclarationError) as caught:
-            check_sources(writes, source_policy({}))
+            check_sources(writes, source_policy({}, "o/r"))
         self.assertIn(str(writes[0]), str(caught.exception))
         self.assertIn(str(writes[1]), str(caught.exception))
 
+    def test_repository_scope_adds_to_the_global_list_for_its_slug_only(self) -> None:
+        policy = self._policy(
+            **{"pass": ["shared/"], "O/R": {"id": 7, "pass": ["bots/"]}}
+        )
+        check_sources(
+            [
+                _write(source="pass", entry="shared/token"),
+                _write(source="pass", entry="bots/token"),
+            ],
+            policy,
+        )
+        self.assertEqual(policy.repository_id, 7)
+        other = source_policy(
+            {"repo_configure": {"secret_sources": {"o/r": {"id": 7, "pass": ["b/"]}}}},
+            "x/y",
+        )
+        self.assertIsNone(other.repository_id)
+        with self.assertRaises(DeclarationError):
+            check_sources([_write(source="pass", entry="b/token")], other)
+
     def test_empty_section_allows_nothing(self) -> None:
-        policy = source_policy({"repo_configure": None})
+        policy = source_policy({"repo_configure": None}, "o/r")
         with self.assertRaises(DeclarationError):
             check_sources([_write(source="pass", entry="bots/token")], policy)
 
@@ -112,9 +141,41 @@ class TestSourcePolicy(unittest.TestCase):
             {"repo_configure": {"secret_sources": {"pass": ["/"]}}},
             {"repo_configure": {"secret_sources": {"files": [""]}}},
             {"repo_configure": {"secret_sources": {"env": ["X"]}}},
+            {"repo_configure": {"secret_sources": {"a/b": ["bots/"]}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": 1, "env": ["X"]}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": 1, "pass": ["/"]}}}},
+            {"repo_configure": {"secret_sources": {123: ["bots/"]}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": 1, 1: []}}}},
+            {"repo_configure": {"secret_sources": {"o/r/": {"id": 1}}}},
+            {"repo_configure": {"secret_sources": {"/r": {"id": 1}}}},
+            {"repo_configure": {"secret_sources": {"o/r/x": {"id": 1}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"pass": ["b/"]}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": True}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": "1"}}}},
+            {"repo_configure": {"secret_sources": {"a/b": {"id": 0}}}},
+            {
+                "repo_configure": {
+                    "secret_sources": {"o/r": {"id": 1}, "O/R": {"id": 2}}
+                }
+            },
         ):
             with self.subTest(config), self.assertRaises(DeclarationError):
-                source_policy(config)
+                source_policy(config, "o/r")
+
+    def test_files_directory_that_cannot_be_resolved_is_refused(self) -> None:
+        loop = RuntimeError("Symlink loop")
+        for sources in ({"files": ["/keys"]}, {"a/b": {"id": 1, "files": ["/keys"]}}):
+            resolve = patch.object(Path, "resolve", side_effect=loop)
+            with self.subTest(sources), resolve, self.assertRaises(DeclarationError):
+                self._policy(**sources)
+
+    def test_path_with_a_null_byte_is_refused_not_raised(self) -> None:
+        for sources in ({"files": ["/keys\0"]}, {"a/b": {"id": 1, "files": ["/k\0"]}}):
+            with self.subTest(sources), self.assertRaises(DeclarationError):
+                self._policy(**sources)
+        policy = self._policy(files=["/keys"])
+        with self.assertRaises(DeclarationError):
+            check_sources([_write(source="file", path="/keys/a\0.pem")], policy)
 
 
 if __name__ == "__main__":

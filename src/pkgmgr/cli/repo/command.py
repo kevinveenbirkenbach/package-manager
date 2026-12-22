@@ -6,7 +6,11 @@ from pathlib import Path
 import yaml
 
 from pkgmgr.actions.repository.configure import DeclarationError, load
-from pkgmgr.actions.repository.configure.check import NAMES_ONLY_NOTE, check
+from pkgmgr.actions.repository.configure.check import (
+    NAMES_ONLY_NOTE,
+    check,
+    repository,
+)
 from pkgmgr.actions.repository.configure.guided import Step
 from pkgmgr.actions.repository.configure.live import (
     LiveError,
@@ -14,7 +18,7 @@ from pkgmgr.actions.repository.configure.live import (
     gh_write,
     origin_slug,
 )
-from pkgmgr.actions.repository.configure.plan import plan
+from pkgmgr.actions.repository.configure.plan import plan, require_pinned
 from pkgmgr.actions.repository.configure.secrets import (
     Rotation,
     SecretWrite,
@@ -32,18 +36,18 @@ def handle_repo(args, ctx: CLIContext) -> None:
     directory = Path(args.directory)
     rotation = Rotation(tuple(args.rotate), args.rotate_all)
     try:
-        declaration, policy = _declaration(directory, rotation, args.check, ctx)
-    except DeclarationError as exc:
+        declaration, policy, slug = _declaration(directory, rotation, args.check, ctx)
+    except (DeclarationError, LiveError) as exc:
         _fail(str(exc))
     if declaration is None:
         print(f"[repo configure] {directory}: not configured")
         return
     try:
-        slug = origin_slug(directory)
+        slug = slug or origin_slug(directory)
         if args.check:
             _check(slug, declaration)
         elif args.dry_run:
-            _dry_run(slug, declaration, rotation)
+            _dry_run(slug, declaration, rotation, policy.repository_id)
         else:
             _apply(slug, declaration, rotation, policy)
     except LiveError as exc:
@@ -52,24 +56,30 @@ def handle_repo(args, ctx: CLIContext) -> None:
 
 def _declaration(
     directory: Path, rotation: Rotation, check_only: bool, ctx: CLIContext
-) -> tuple[dict | None, SourcePolicy]:
+) -> tuple[dict | None, SourcePolicy, str | None]:
     if check_only and (rotation.selectors or rotation.everything):
         raise DeclarationError("--rotate and --rotate-all need --dry-run or --apply")
     declaration = load(directory)
     check_rotation(declaration or {}, rotation)
     if declaration is None or check_only:
-        return declaration, SourcePolicy((), ())
-    policy = _policy(ctx.user_config_path)
+        return declaration, SourcePolicy((), ()), None
+    slug = origin_slug(directory)
+    policy = _policy(ctx.user_config_path, slug)
     check_sources(declared_secrets(declaration), policy)
-    return declaration, policy
+    return declaration, policy, slug
 
 
-def _policy(user_config_path: str) -> SourcePolicy:
+def _recheck_pinned(slug: str, pinned: int | None) -> bool:
+    require_pinned(slug, repository(slug), pinned)
+    return True
+
+
+def _policy(user_config_path: str, slug: str) -> SourcePolicy:
     try:
         user_config = load_user_config(user_config_path)
     except (OSError, UnicodeDecodeError, yaml.YAMLError, TypeError) as exc:
         raise DeclarationError(f"user config: {exc}") from exc
-    return source_policy(user_config)
+    return source_policy(user_config, slug)
 
 
 def _label(step: Step) -> str:
@@ -81,8 +91,10 @@ def _fail(message: str) -> None:
     sys.exit(2)
 
 
-def _dry_run(slug: str, declaration: dict, rotation: Rotation) -> None:
-    writes = plan(declaration, slug, rotation)
+def _dry_run(
+    slug: str, declaration: dict, rotation: Rotation, pinned: int | None
+) -> None:
+    writes = plan(declaration, slug, rotation, pinned)
     print(yaml.safe_dump(declaration, sort_keys=False), end="")
     ordered = writes.ordered()
     for item in ordered:
@@ -101,11 +113,14 @@ def _comment(text: str) -> str:
 def _apply(
     slug: str, declaration: dict, rotation: Rotation, policy: SourcePolicy
 ) -> None:
-    writes = plan(declaration, slug, rotation)
+    pinned = policy.repository_id
+    writes = plan(declaration, slug, rotation, pinned)
     values = iter([read_value(secret, policy) for secret in writes.secrets])
     ordered = writes.ordered()
+    checked = pinned is None
     for item in ordered:
         if isinstance(item, SecretWrite):
+            checked = checked or _recheck_pinned(slug, pinned)
             gh_secret_set(slug, item.environment, item.item["name"], next(values))
         else:
             gh_write(item.method, item.path, item.body)

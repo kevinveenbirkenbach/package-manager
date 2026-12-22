@@ -178,7 +178,7 @@ class TestDeclaration(unittest.TestCase):
         )
         self.assertNotIn("extends", merged)
 
-    def test_merged_secret_is_validated_again(self) -> None:
+    def test_override_with_another_source_replaces_the_secret(self) -> None:
         base = {
             "environments": [
                 {
@@ -193,8 +193,10 @@ class TestDeclaration(unittest.TestCase):
             "extends: [base]\nenvironments:\n  - name: env\n"
             "    secrets:\n      - name: S\n        source: stdin\n"
         )
-        with self.assertRaises(DeclarationError):
-            self._with_profiles(text, {"base": base})
+        merged = self._with_profiles(text, {"base": base})
+        self.assertEqual(
+            merged["environments"][0]["secrets"], [{"name": "S", "source": "stdin"}]
+        )
 
     def test_names_differing_only_in_case_are_refused(self) -> None:
         cases = {
