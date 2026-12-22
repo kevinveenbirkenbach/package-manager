@@ -1,7 +1,5 @@
-# src/pkgmgr/cli/commands/mirror.py
 from __future__ import annotations
 
-import sys
 from contextlib import nullcontext
 from typing import Any
 
@@ -13,6 +11,7 @@ from pkgmgr.actions.mirror import (
     setup_mirrors,
 )
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.errors import fail, fail_without_selection
 from pkgmgr.core.config.save import user_config_lock
 
 Repository = dict[str, Any]
@@ -31,10 +30,12 @@ def _merge(ctx: CLIContext, args: Any, selected: list[Repository]) -> None:
     preview = getattr(args, "preview", False)
 
     if source == target:
-        print(
-            "[ERROR] For 'mirror merge', source and target must differ (config vs file)."
+        fail(
+            f"mirror merge: source and target are both {source}; give one as "
+            "config and the other as file, e.g. `pkgmgr mirror merge config "
+            "file`.",
+            2,
         )
-        sys.exit(2)
 
     explicit_config_path = getattr(args, "config_path", None)
     user_config_path = explicit_config_path or getattr(ctx, "user_config_path", None)
@@ -58,22 +59,18 @@ def handle_mirror_command(
     selected: list[Repository],
 ) -> None:
     """
-    Entry point for 'pkgmgr mirror' subcommands.
+    Args:
+        ctx: the CLI context.
+        args: the parsed ``pkgmgr mirror`` arguments.
+        selected: the repositories whose mirrors are shown or changed.
 
-    Subcommands:
-      - mirror list
-      - mirror diff
-      - mirror merge
-      - mirror setup
-      - mirror check
-      - mirror provision
-      - mirror visibility
+    Raises:
+        SystemExit: with code 1 when no repository is selected, 2 on a
+            usage error.
     """
-    if not selected:
-        print("[INFO] No repositories selected for 'mirror' command.")
-        sys.exit(1)
-
     subcommand = getattr(args, "subcommand", None)
+    if not selected:
+        fail_without_selection(f"mirror {subcommand}", args)
 
     if subcommand == "list":
         source = getattr(args, "source", "all")
@@ -145,8 +142,7 @@ def handle_mirror_command(
         preview = getattr(args, "preview", False)
         visibility = getattr(args, "visibility", None)
         if visibility not in ("private", "public"):
-            print("[ERROR] mirror visibility expects 'private' or 'public'.")
-            sys.exit(2)
+            fail("mirror visibility: give private or public.", 2)
 
         set_mirror_visibility(
             selected_repos=selected,
@@ -157,5 +153,4 @@ def handle_mirror_command(
         )
         return
 
-    print(f"[ERROR] Unknown mirror subcommand: {subcommand}")
-    sys.exit(2)
+    fail(f"mirror: unknown subcommand {subcommand}", 2)
