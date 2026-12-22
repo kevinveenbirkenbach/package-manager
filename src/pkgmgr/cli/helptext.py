@@ -46,3 +46,22 @@ def examples(*commands: str) -> str:
         which ExamplesHelpFormatter prints without rewrapping.
     """
     return "\n".join([EXAMPLES_HEADING, *(f"  {command}" for command in commands)])
+
+
+def add_command(
+    subparsers: argparse._SubParsersAction, name: str, summary: str, **kwargs
+) -> argparse.ArgumentParser:
+    """
+    Args:
+        subparsers: the subparsers that get the command.
+        name: the name of the command.
+        summary: its one-line help in the list of commands.
+        kwargs: passed on to ``add_parser``.
+
+    Returns:
+        The new parser. Its own help page starts with the summary unless a
+        description is given, and it keeps the paragraphs of its texts.
+    """
+    kwargs.setdefault("description", summary)
+    kwargs.setdefault("formatter_class", ExamplesHelpFormatter)
+    return subparsers.add_parser(name, help=summary, **kwargs)

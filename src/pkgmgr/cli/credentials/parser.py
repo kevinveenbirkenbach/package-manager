@@ -83,6 +83,11 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
             "Store read-only GitHub tokens and replace credentials step by "
             "step: github-readonly, rotate."
         ),
+        description=(
+            "github-readonly keeps one GitHub token per owner and stores it "
+            "only after proving that it lacks the probed write permissions. "
+            "rotate replaces a credential in guided steps."
+        ),
     )
     credentials_sub = credentials.add_subparsers(
         dest="credentials_command",
@@ -98,10 +103,12 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
             "complete. complete revokes the old one."
         ),
         description=(
-            "Guided credential rotation. start issues the new credential and keeps "
-            "the old one usable; complete revokes the old one after the grace window "
-            "and stamps <NAME>_LAST_ROTATED. Values are read from a hidden prompt "
-            "or written by the tool itself, never taken from arguments or printed."
+            "Guided credential rotation. start issues the new credential and "
+            "keeps the old one usable; complete revokes the old one after the "
+            "grace window and records the rotation date. gh-cli and "
+            "provider-token are different: their start already ends the old "
+            "value. Values are read from a hidden prompt or written by the "
+            "tool itself, never taken from arguments or printed."
         ),
         epilog=examples(
             "pkgmgr credentials rotate list",
@@ -117,12 +124,11 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
         metavar="<subcommand>",
         required=True,
     )
+    list_summary = (
+        "List the credentials with their last rotation and any pending one. Reads only."
+    )
     list_parser = actions.add_parser(
-        "list",
-        help=(
-            "List the credentials with their last rotation and any pending "
-            "one. Reads only."
-        ),
+        "list", help=list_summary, description=list_summary
     )
     list_parser.add_argument(
         "--json", action="store_true", help="Print the rows as JSON."
@@ -133,14 +139,31 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
     actions.add_parser(
         "verify",
         parents=[parent],
-        help="Check that the new credential works. Changes nothing.",
+        help=(
+            "Check the new credential as far as its provider allows. Changes nothing."
+        ),
+        description=(
+            "Check the new credential of a started rotation. Most credentials "
+            "are tried against their provider. pypi is only compared with the "
+            "keyring entry, because PyPI offers no token check; llm and "
+            "github-secret are checked by the keyring entry and the update "
+            "time of the GitHub secret. Changes nothing."
+        ),
     )
     actions.add_parser(
         "complete",
         parents=[parent],
         help=(
-            "Revoke the old credential and record the rotation date. The "
-            "old credential stops working."
+            "Revoke the old credential, unless start ended it already, and "
+            "record the rotation date."
+        ),
+        description=(
+            "Finish a rotation after its grace window: revoke the old "
+            "credential, which then stops working, and record the rotation "
+            "date. For gh-cli and provider-token start ended the old value "
+            "already, so complete only checks or asks for a confirmation. A "
+            "rotation that never passed verify is refused unless --force is "
+            "given."
         ),
     )
 
@@ -159,7 +182,16 @@ def _add_start_parser(
         parents=[parent],
         help=(
             "Issue the new credential and store it where the old one is "
-            "used; the old one keeps working."
+            "used; the old one keeps working, except for gh-cli and "
+            "provider-token."
+        ),
+        description=(
+            "Issue the new credential, store it where the old one is used, "
+            "and verify it. The old credential keeps working until complete. "
+            "Two credentials are different: gh-cli revokes every gh token "
+            "first, and provider-token ends the old value at the provider. "
+            "Steps that need a terminal, such as gh auth login, ssh-keygen "
+            "and gpg, refuse to run without one."
         ),
     )
     start.add_argument(

@@ -4,6 +4,7 @@ import argparse
 import re
 import sys
 
+from pkgmgr.cli.helptext import add_command
 from pkgmgr.core.credentials.github_readonly import (
     WARN_DAYS,
     owner_dir,
@@ -89,27 +90,25 @@ def _owner_option(parser: argparse.ArgumentParser) -> None:
 
 
 def _add_setup(actions: argparse._SubParsersAction) -> None:
-    setup = actions.add_parser(
+    setup = add_command(
+        actions,
         "setup",
-        help=(
-            "Store OWNER's token: guided on a terminal, else read from stdin. "
-            "Refused unless it is a classic token with only read: scopes or a "
-            "fine-grained one GitHub proves to lack every probed write "
-            "permission."
-        ),
+        "Store OWNER's token: guided on a terminal, else read from stdin. "
+        "Refused unless it is a classic token with only read: scopes or a "
+        "fine-grained one GitHub proves to lack every probed write "
+        "permission.",
     )
     _owner_option(setup)
     setup.add_argument("stray", nargs="*", help=argparse.SUPPRESS)
 
 
 def _add_check(actions: argparse._SubParsersAction) -> None:
-    check = actions.add_parser(
+    check = add_command(
+        actions,
         "check",
-        help=(
-            "Verify each stored owner (or the given ones): modes, the token gh "
-            "answers with, keyring shadowing, the read-only proof, expiry, and "
-            "read, job-log and artifact access per repository."
-        ),
+        "Verify each stored owner (or the given ones): modes, the token gh "
+        "answers with, keyring shadowing, the read-only proof, expiry, and "
+        "read, job-log and artifact access per repository.",
     )
     check.add_argument(
         "--owner",
@@ -137,14 +136,13 @@ def _add_check(actions: argparse._SubParsersAction) -> None:
 
 
 def _add_gh(actions: argparse._SubParsersAction) -> None:
-    run = actions.add_parser(
+    run = add_command(
+        actions,
         "gh",
-        help=(
-            "Run gh with the token of the owner of --repo, else of the gh "
-            "-R/--repo option, else of GH_REPO, else of the current clone's "
-            "origin remote when it is its only github.com remote and no gh "
-            "default repository is set."
-        ),
+        "Run gh with the token of the owner of --repo, else of the gh "
+        "-R/--repo option, else of GH_REPO, else of the current clone's "
+        "origin remote when it is its only github.com remote and no gh "
+        "default repository is set.",
     )
     run.add_argument(
         "--repo",
@@ -168,8 +166,8 @@ def add_github_readonly_subparser(subparsers: argparse._SubParsersAction) -> Non
     actions = parser.add_subparsers(dest="github_readonly_action", required=True)
     _add_setup(actions)
     _add_check(actions)
-    path = actions.add_parser(
-        "path", help="Print OWNER's gh config dir; exit 1 when it holds no token."
+    path = add_command(
+        actions, "path", "Print OWNER's gh config dir; exit 1 when it holds no token."
     )
     _owner_option(path)
     _add_gh(actions)
