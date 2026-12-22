@@ -58,6 +58,16 @@ class TestRejectedMessage(unittest.TestCase):
         self.assertEqual(self.pyproject.read_text(), PYPROJECT)
         self.assertEqual(self.changelog.read_text(), CHANGELOG)
 
+    def test_a_pyproject_without_a_version_leaves_every_file_untouched(self) -> None:
+        unversioned = '[project]\nname = "demo"\n'
+        self.pyproject.write_text(unversioned)
+
+        with self.assertRaises(RuntimeError):
+            self._release("- a list item")
+
+        self.assertEqual(self.pyproject.read_text(), unversioned)
+        self.assertEqual(self.changelog.read_text(), CHANGELOG)
+
     def test_an_accepted_message_bumps_version_and_changelog(self) -> None:
         self._release("- a list item")
 

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import io
 import os
 import sys
+from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
 
 from pkgmgr.actions.branch import close_branch
@@ -154,6 +156,29 @@ def _update_files(
     return message, cargo_files
 
 
+def _rehearse(
+    options: ReleaseOptions, repo_root: str, paths: RepoPaths, version: str
+) -> None:
+    """
+    Args:
+      options: the release to run.
+      repo_root: the repository directory.
+      paths: the packaging files of the repository.
+      version: the version to release.
+
+    Raises:
+      Exception: what a file update would raise, before any file is
+        written. Only then is the output of the rehearsal shown.
+    """
+    out = io.StringIO()
+    try:
+        with redirect_stdout(out):
+            _update_files(replace(options, preview=True), repo_root, paths, version)
+    except BaseException:
+        print(out.getvalue(), end="")
+        raise
+
+
 def _prepare(options: ReleaseOptions, branch: str) -> _Prepared:
     repo_root = os.path.dirname(os.path.abspath(options.pyproject_path))
     paths = resolve_repo_paths(repo_root)
@@ -163,6 +188,8 @@ def _prepare(options: ReleaseOptions, branch: str) -> _Prepared:
     )
     new_ver = _next_version(options, repo_root)
     version = str(new_ver)
+    if not options.preview:
+        _rehearse(options, repo_root, paths, version)
     message, cargo_files = _update_files(options, repo_root, paths, version)
     return _Prepared(
         branch=branch,
