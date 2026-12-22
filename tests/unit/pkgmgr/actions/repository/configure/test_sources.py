@@ -156,6 +156,14 @@ class TestSourcePolicy(unittest.TestCase):
                 with patch.object(Path, "resolve", side_effect=loop):
                     self._policy(**sources)
 
+    def test_path_with_a_null_byte_is_refused_not_raised(self) -> None:
+        for sources in ({"files": ["/keys\0"]}, {"a/b": {"files": ["/keys\0"]}}):
+            with self.subTest(sources), self.assertRaises(DeclarationError):
+                self._policy(**sources)
+        policy = self._policy(files=["/keys"])
+        with self.assertRaises(DeclarationError):
+            check_sources([_write(source="file", path="/keys/a\0.pem")], policy)
+
 
 if __name__ == "__main__":
     unittest.main()

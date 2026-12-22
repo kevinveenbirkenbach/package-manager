@@ -153,7 +153,7 @@ def _file_allowed(declared: str, policy: SourcePolicy) -> bool:
 def _resolved(declared: str) -> Path | None:
     try:
         return Path(declared).expanduser().resolve()
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, ValueError):
         return None
 
 
