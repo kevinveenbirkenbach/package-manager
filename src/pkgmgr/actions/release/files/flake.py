@@ -19,15 +19,21 @@ def update_flake_version(
         return
 
     pattern = r'(version\s*=\s*")([^"]+)(")'
-    new_content, count = re.subn(
-        pattern,
-        lambda m: f"{m.group(1)}{new_version}{m.group(3)}",
-        content,
-    )
-
-    if count == 0:
+    first = re.search(pattern, content)
+    if first is None:
         print("[WARN] No version found in flake.nix.")
         return
+
+    current = first.group(2)
+    new_content = re.sub(
+        pattern,
+        lambda m: (
+            f"{m.group(1)}{new_version}{m.group(3)}"
+            if m.group(2) == current
+            else m.group(0)
+        ),
+        content,
+    )
 
     if preview:
         print(f"[PREVIEW] Would update flake.nix version to {new_version}")
