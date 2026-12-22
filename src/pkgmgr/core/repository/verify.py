@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from pkgmgr.core.git.queries import (
     GitLatestSigningKeyQueryError,
     GitRemoteHeadCommitQueryError,
@@ -26,6 +28,8 @@ def verify_repository(repo, repo_dir, mode="local", no_verification=False):
             commit_hash = get_remote_head_commit(cwd=repo_dir)
         except GitRemoteHeadCommitQueryError as exc:
             error_details.append(str(exc))
+    else:
+        os.stat(os.path.join(repo_dir, os.curdir))
 
     try:
         signing_key = get_latest_signing_key(cwd=repo_dir)

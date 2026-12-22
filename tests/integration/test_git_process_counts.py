@@ -49,6 +49,18 @@ class TestGitProcessesOfOnePull(unittest.TestCase):
     def test_without_an_expectation_the_remote_is_asked_by_the_pull_only(self) -> None:
         self.assertEqual(self._pull(None), (["log", "pull"], ""))
 
+    def test_a_path_that_is_no_directory_stops_before_any_pull(self) -> None:
+        os.rename(self.repo_dir, f"{self.repo_dir}.moved")
+        with open(self.repo_dir, "w", encoding="utf-8"):
+            pass
+
+        with (
+            patch("subprocess.run", wraps=subprocess.run) as run,
+            self.assertRaises(NotADirectoryError),
+        ):
+            self._pull(None)
+        run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
