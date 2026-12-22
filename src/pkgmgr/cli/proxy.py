@@ -13,7 +13,8 @@ from pkgmgr.actions.repository.push import push_in_parallel, push_repo_dirs
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.errors import fail, fail_without_selection
 from pkgmgr.cli.helptext import ExamplesHelpFormatter, examples
-from pkgmgr.core.git import GitRunError, run
+from pkgmgr.core.git import run
+from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.selected import get_selected_repos
 
@@ -506,7 +507,7 @@ def maybe_handle_proxy(args: argparse.Namespace, ctx: CLIContext) -> bool:
     if args.command == "push" and not _proxy_has_explicit_selection(args):
         try:
             toplevel = run(["rev-parse", "--show-toplevel"])
-        except GitRunError:
+        except GitBaseError:
             fail(
                 f"push: the current directory {os.getcwd()} is not inside a "
                 "git working copy; nothing was pushed. Change into one, or "

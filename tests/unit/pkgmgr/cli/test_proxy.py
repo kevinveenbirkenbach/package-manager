@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from pkgmgr.cli import proxy
 from pkgmgr.cli.parser import create_parser
+from pkgmgr.core.git.errors import GitNotRepositoryError
 
 REPOSITORY = {"provider": "github.com", "account": "alice", "repository": "demo"}
 
@@ -70,7 +71,7 @@ class ProxySelectionTests(unittest.TestCase):
         args = create_parser("").parse_args(["push"])
         out, err = io.StringIO(), io.StringIO()
         with (
-            patch.object(proxy, "run", side_effect=proxy.GitRunError("no repo")),
+            patch.object(proxy, "run", side_effect=GitNotRepositoryError("no repo")),
             patch.object(proxy, "push_repo_dirs") as pushed,
             redirect_stdout(out),
             redirect_stderr(err),
