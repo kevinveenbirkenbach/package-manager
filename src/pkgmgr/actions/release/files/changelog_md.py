@@ -57,6 +57,25 @@ def _insert_after_h1(existing: str, entry: str) -> str:
     return f"{head}{entry}{tail}"
 
 
+def _read_existing(changelog_path: str) -> str | None:
+    """
+    Args:
+      changelog_path: the changelog file.
+
+    Returns:
+      Its text, an empty text when it does not exist, or None when it
+      exists but cannot be read.
+    """
+    if not os.path.exists(changelog_path):
+        return ""
+    try:
+        with open(changelog_path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"[WARN] Could not read existing CHANGELOG.md: {exc}")
+        return None
+
+
 def update_changelog(
     changelog_path: str,
     new_version: str,
@@ -87,13 +106,8 @@ def update_changelog(
         except EOFError:
             print("[INFO] Re-opening the editor so you can fix the entry...")
 
-    changelog = ""
-    if os.path.exists(changelog_path):
-        try:
-            with open(changelog_path, encoding="utf-8") as f:
-                changelog = f.read()
-        except (OSError, UnicodeDecodeError) as exc:
-            print(f"[WARN] Could not read existing CHANGELOG.md: {exc}")
+    existing = _read_existing(changelog_path)
+    changelog = existing or ""
 
     def _findings_for(entry: str) -> list[str]:
         return lint_changelog_entry(changelog_path, entry) or lint_changelog_context(
@@ -136,6 +150,10 @@ def update_changelog(
 
     if preview:
         print(f"[PREVIEW] Would insert new entry for {new_version} into CHANGELOG.md")
+        return body
+
+    if existing is None:
+        print("[WARN] CHANGELOG.md is unreadable and stays unchanged.")
         return body
 
     with open(changelog_path, "w", encoding="utf-8") as f:

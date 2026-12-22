@@ -71,8 +71,8 @@ def update_debian_changelog(
         with open(debian_changelog_path, encoding="utf-8") as f:
             existing = f.read()
     except (OSError, UnicodeDecodeError) as exc:
-        print(f"[WARN] Could not read debian/changelog: {exc}")
-        existing = ""
+        print(f"[WARN] Could not read debian/changelog, leaving it unchanged: {exc}")
+        return
 
     with open(debian_changelog_path, "w", encoding="utf-8") as f:
         f.write(stanza + existing)
