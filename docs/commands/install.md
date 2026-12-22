@@ -35,6 +35,11 @@ Arch PKGBUILD, Debian control, RPM spec, Nix flake and Python.
 | `--silent` | go on with the other repositories when one fails, and report the failure as a warning |
 | `--dependencies` | has no effect: no installer reads it |
 
+A dry run of a repository that is not cloned yet shows only the clone
+step. The install steps need the working copy, so the dry run then
+reports an error and exits 1. It also creates the parent directory of the
+working copy.
+
 ## update
 
 ```bash
@@ -43,11 +48,18 @@ pkgmgr update mytool --system
 ```
 
 `update` pulls each selected repository and installs it again. A
-repository that fails does not stop the others. At the end pkgmgr lists
-the failures and exits 1, unless `--silent` is given.
+repository that is not on disk yet is cloned by the install step, so
+`update --all` clones every repository of the config that is missing, the
+default list included.
+
+A repository that fails does not stop the others. At the end pkgmgr lists
+the failures and exits 1, unless `--silent` is given. `--quiet` also
+leaves out that list.
 
 `--system` also runs the update commands of the operating system after
-the repositories.
+the repositories. It runs only when every repository succeeded or
+`--silent` is given. An identifier or filter that matches nothing stops
+the command before the system update.
 
 ## deinstall
 
