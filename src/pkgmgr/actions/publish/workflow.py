@@ -10,7 +10,7 @@ from pkgmgr.actions.mirror.types import Repository
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 from pkgmgr.core.version.semver import SemVer
 
-from .git_tags import head_semver_tags
+from .git_tags import head_semver_tags, tracked_changes
 from .pypi_url import parse_pypi_project_url
 from .types import PyPITarget
 
@@ -101,6 +101,13 @@ def publish(
 
     tag = max(tags, key=SemVer.parse)
     target = targets[0]
+
+    dirty = tracked_changes(cwd=repo_dir)
+    if dirty:
+        raise RuntimeError(
+            f"Tracked changes in {repo_dir}; the package for {tag} would be "
+            f"built from them instead of the tagged commit:\n{dirty}"
+        )
 
     print(f"[INFO] Publishing {target.project} for tag {tag}")
 

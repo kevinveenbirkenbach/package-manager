@@ -48,6 +48,7 @@ class TestPublishWorkflowChildren(unittest.TestCase):
             stack.enter_context(
                 patch(f"{module}.head_semver_tags", return_value=["v1.0.0"])
             )
+            stack.enter_context(patch(f"{module}.tracked_changes", return_value=""))
             resolver = stack.enter_context(patch(f"{module}.TokenResolver"))
             mock_run = stack.enter_context(
                 patch(f"{module}.subprocess.run", side_effect=run)
