@@ -5,8 +5,20 @@ import re
 
 
 def update_flake_version(
-    flake_path: str, new_version: str, preview: bool = False
+    flake_path: str,
+    new_version: str,
+    preview: bool = False,
+    current: str | None = None,
 ) -> None:
+    """
+    Args:
+      flake_path: the flake.nix to update.
+      new_version: the version to write.
+      preview: only print what would change.
+      current: the version the project has now. Only assignments that hold
+        it are rewritten, so a pinned dependency keeps its version; when no
+        assignment holds it, every version assignment is rewritten.
+    """
     if not os.path.exists(flake_path):
         print("[INFO] flake.nix not found, skipping.")
         return
@@ -19,17 +31,17 @@ def update_flake_version(
         return
 
     pattern = r'(version\s*=\s*")([^"]+)(")'
-    first = re.search(pattern, content)
-    if first is None:
+    found = {m.group(2) for m in re.finditer(pattern, content)}
+    if not found:
         print("[WARN] No version found in flake.nix.")
         return
 
-    current = first.group(2)
+    replaced = {current} if current in found else found
     new_content = re.sub(
         pattern,
         lambda m: (
             f"{m.group(1)}{new_version}{m.group(3)}"
-            if m.group(2) == current
+            if m.group(2) in replaced
             else m.group(0)
         ),
         content,

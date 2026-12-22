@@ -86,7 +86,7 @@ def _next_version(options: ReleaseOptions, repo_root: str):
     print(f"Release mode: {'PREVIEW' if options.preview else 'REAL'}")
     print(f"Current version: {current_ver}")
     print(f"New version:     {new_ver} ({options.release_type})")
-    return new_ver
+    return current_ver, new_ver
 
 
 def _update_packaging_versions(paths: RepoPaths, version: str, preview: bool) -> None:
@@ -130,9 +130,20 @@ def _update_packaging_changelogs(
 
 
 def _update_files(
-    options: ReleaseOptions, repo_root: str, paths: RepoPaths, version: str
+    options: ReleaseOptions,
+    repo_root: str,
+    paths: RepoPaths,
+    version: str,
+    current: str,
 ) -> tuple[str | None, list[str]]:
     """
+    Args:
+      options: the release to run.
+      repo_root: the repository directory.
+      paths: the packaging files of the repository.
+      version: the version to release.
+      current: the version the project has now.
+
     Returns:
       The effective release message and the Cargo files that were updated.
     """
@@ -144,7 +155,7 @@ def _update_files(
         preview=preview,
     )
     update_pyproject_version(options.pyproject_path, version, preview=preview)
-    update_flake_version(paths.flake_nix, version, preview=preview)
+    update_flake_version(paths.flake_nix, version, preview=preview, current=current)
     cargo_files = update_cargo_version(repo_root, version, preview=preview)
     _update_packaging_versions(paths, version, preview)
 
@@ -156,15 +167,11 @@ def _update_files(
     return message, cargo_files
 
 
-def _rehearse(
-    options: ReleaseOptions, repo_root: str, paths: RepoPaths, version: str
-) -> None:
+def _rehearse(options: ReleaseOptions, *update: object) -> None:
     """
     Args:
       options: the release to run.
-      repo_root: the repository directory.
-      paths: the packaging files of the repository.
-      version: the version to release.
+      update: the further arguments of _update_files.
 
     Raises:
       Exception: what a file update would raise, before any file is
@@ -173,7 +180,7 @@ def _rehearse(
     out = io.StringIO()
     try:
         with redirect_stdout(out):
-            _update_files(replace(options, preview=True), repo_root, paths, version)
+            _update_files(replace(options, preview=True), *update)
     except BaseException:
         print(out.getvalue(), end="")
         raise
@@ -186,11 +193,12 @@ def _prepare(options: ReleaseOptions, branch: str) -> _Prepared:
     ensure_inputs_tracked(
         options.expect_tree, _release_files(options, paths, cargo_inputs)
     )
-    new_ver = _next_version(options, repo_root)
+    current_ver, new_ver = _next_version(options, repo_root)
     version = str(new_ver)
+    update = (repo_root, paths, version, str(current_ver))
     if not options.preview:
-        _rehearse(options, repo_root, paths, version)
-    message, cargo_files = _update_files(options, repo_root, paths, version)
+        _rehearse(options, *update)
+    message, cargo_files = _update_files(options, *update)
     return _Prepared(
         branch=branch,
         version=version,
