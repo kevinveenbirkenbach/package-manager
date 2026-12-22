@@ -8,7 +8,9 @@ from pkgmgr.actions.publish import publish as run_publish
 from pkgmgr.actions.release import ReleaseOptions
 from pkgmgr.actions.release import release as run_release
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.core.git import GitRunError, run
+from pkgmgr.cli.errors import USER_ERRORS, fail, fail_for, fail_without_selection
+from pkgmgr.core.git import run
+from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.repository.selected import has_explicit_selection
@@ -32,7 +34,7 @@ def _at_cwd_checkout(args, selected: list[Repository]) -> list[Repository]:
         return selected
     try:
         toplevel = run(["rev-parse", "--show-toplevel"])
-    except GitRunError:
+    except GitBaseError:
         return selected
     return [{**repo, "directory": toplevel} for repo in selected]
 
@@ -84,21 +86,44 @@ def _resolve_repo_dir(ctx: CLIContext, repo: Repository, identifier: str) -> str
     return repo_dir
 
 
-def _release_type_usable(args, identifier: str) -> bool:
+def _require_release_type(args) -> None:
+    """
+    Args:
+        args: the parsed ``pkgmgr release`` arguments.
+
+    Raises:
+        SystemExit: with code 2 when neither a release type nor --retry
+            is given, before any repository is touched.
+    """
     retry = bool(getattr(args, "retry", False))
-    if retry and args.release_type:
+    release_type = getattr(args, "release_type", None)
+    if retry and release_type:
         print(
-            f"[WARN] Ignoring release_type '{args.release_type}' for {identifier} — --retry skips version bumps."
+            f"[WARN] Ignoring the release type {release_type}: --retry "
+            "raises no version.",
+            file=sys.stderr,
         )
-    if not retry and not args.release_type:
-        print(
-            f"[WARN] Skipping {identifier}: release_type is required unless --retry is set."
+    if not retry and not release_type:
+        fail(
+            "release: no release type given; nothing was released. Give "
+            "major, minor or patch before the identifiers, e.g. `pkgmgr "
+            "release patch`, or --retry to finish a failed release.",
+            2,
         )
-        return False
-    return True
 
 
 def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> None:
+    """
+    Args:
+        args: the parsed ``pkgmgr release`` arguments.
+        repo: the config entry of the repository.
+        repo_dir: its working copy, where the release runs.
+        identifier: its identifier, for the messages.
+
+    Raises:
+        SystemExit: with code 1 when the release or the publish refuses or
+            fails; the message names the repository.
+    """
     options = _release_options(args)
     action_label = "retry-release" if options.retry else "release"
     print(f"[pkgmgr] Running {action_label} for repository {identifier}...")
@@ -118,25 +143,10 @@ def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> Non
                 interactive=is_tty,
                 allow_prompt=is_tty,
             )
+    except USER_ERRORS as error:
+        fail_for(f"{action_label} of {identifier}", error)
     finally:
         os.chdir(cwd_before)
-
-
-def _unmatched(args) -> str:
-    """
-    Args:
-      args: parsed CLI arguments.
-
-    Returns:
-      The selection that picked no repository: the identifiers, the explicit
-      filters, or the current directory.
-    """
-    identifiers = getattr(args, "identifiers", [])
-    if identifiers:
-        return ", ".join(identifiers)
-    if has_explicit_selection(args):
-        return "the selection"
-    return f"the current directory {os.getcwd()}"
 
 
 def handle_release(
@@ -144,13 +154,18 @@ def handle_release(
     ctx: CLIContext,
     selected: list[Repository],
 ) -> None:
+    """
+    Args:
+        args: the parsed ``pkgmgr release`` arguments.
+        ctx: the CLI context.
+        selected: the repositories to release, in order.
+
+    Raises:
+        SystemExit: with code 1 when no repository is selected or a
+            release fails, 2 when the release type is missing.
+    """
     if not selected:
-        print(
-            f"[pkgmgr] release: {_unmatched(args)} matches no configured "
-            "repository; nothing was released.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        fail_without_selection("release", args)
 
     if getattr(args, "list", False):
         print("[pkgmgr] Repositories that would be affected by this release:")
@@ -159,9 +174,10 @@ def handle_release(
             print(f"  - {identifier}")
         return
 
+    _require_release_type(args)
     for repo in selected:
         identifier = get_repo_identifier(repo, ctx.all_repositories)
         repo_dir = _resolve_repo_dir(ctx, repo, identifier)
-        if repo_dir is None or not _release_type_usable(args, identifier):
+        if repo_dir is None:
             continue
         _release_repo(args, repo, repo_dir, identifier)

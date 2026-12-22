@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import io
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
@@ -231,6 +231,47 @@ class TestReleaseCommand(unittest.TestCase):
     @patch("pkgmgr.cli.commands.release.os.getcwd", return_value="/repos/unknown")
     def test_unconfigured_current_directory_fails_naming_it(self, _getcwd) -> None:
         self.assertIn("/repos/unknown", self._release_nothing(["release", "patch"]))
+
+    def _release(self, argv: list[str], run_release_effect=None):
+        from pkgmgr.cli.commands.release import handle_release
+
+        repo = {"provider": "github.com", "account": "alice", "repository": "demo"}
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch(
+                "pkgmgr.cli.commands.release.run_release",
+                side_effect=run_release_effect,
+            ) as run_release,
+            patch("pkgmgr.cli.commands.release.run_publish") as run_publish,
+            patch("pkgmgr.cli.commands.release.os.path.isdir", return_value=True),
+            patch("pkgmgr.cli.commands.release.os.chdir"),
+            redirect_stdout(out),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as exit_,
+        ):
+            handle_release(
+                self._parse_release_args(argv), self._make_ctx([repo]), [repo]
+            )
+        return exit_.exception.code, run_release, run_publish, err.getvalue()
+
+    def test_a_missing_release_type_is_a_usage_error(self) -> None:
+        code, run_release, _publish, err = self._release(["release"])
+
+        self.assertEqual(code, 2)
+        run_release.assert_not_called()
+        self.assertTrue(err.strip())
+
+    def test_a_refused_release_names_the_repository_and_publishes_nothing(
+        self,
+    ) -> None:
+        code, _release, run_publish, err = self._release(
+            ["release", "patch"], RuntimeError("Tracked changes in app.py")
+        )
+
+        self.assertEqual(code, 1)
+        run_publish.assert_not_called()
+        self.assertIn("demo", err)
+        self.assertIn("Tracked changes in app.py", err)
 
 
 if __name__ == "__main__":

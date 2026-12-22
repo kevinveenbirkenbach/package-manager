@@ -639,24 +639,28 @@ class TestCliRepoDirDegradation(unittest.TestCase):
             patch("sys.stdout", buf),
         ):
             mod.handle_release(
-                SimpleNamespace(list=False), self._ctx(), [{"repository": "demo"}]
+                SimpleNamespace(list=False, release_type="patch"),
+                self._ctx(),
+                [{"repository": "demo"}],
             )
         self.assertIn("failed to resolve directory", buf.getvalue())
 
     def test_repos_path_reports_unresolvable_directory(self) -> None:
         import pkgmgr.cli.commands.repos as mod
 
-        buf = io.StringIO()
+        out, err = io.StringIO(), io.StringIO()
         with (
             patch.object(
                 mod, "_resolve_repository_directory", side_effect=ValueError("bad")
             ),
-            patch("sys.stdout", buf),
+            patch("sys.stdout", out),
+            patch("sys.stderr", err),
         ):
             mod.handle_repos_command(
                 SimpleNamespace(command="path"), self._ctx(), [{"repository": "demo"}]
             )
-        self.assertIn("Could not resolve directory", buf.getvalue())
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("demo", err.getvalue())
 
     def test_version_reports_unreadable_tags(self) -> None:
         import pkgmgr.cli.commands.version as mod
