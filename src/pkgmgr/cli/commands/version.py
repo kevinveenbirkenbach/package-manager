@@ -11,6 +11,7 @@ from pkgmgr.core.git.queries import get_tags
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.version.installed import (
+    InstalledEnvironment,
     InstalledVersion,
     get_installed_nix_profile_version,
     get_installed_python_version,
@@ -120,11 +121,17 @@ def _print_mismatch(
         print(f"[WARN] Version mismatch: Git={latest[1]}, pyproject={file_ver}")
 
 
-def _report_repository(repo: Repository, ctx: CLIContext) -> None:
+def _report_repository(
+    repo: Repository, ctx: CLIContext, environment: InstalledEnvironment
+) -> None:
     identifier = get_repo_identifier(repo, ctx.all_repositories)
     python_candidates = _python_candidates(repo, identifier)
-    installed_python = get_installed_python_version(*python_candidates)
-    installed_nix = get_installed_nix_profile_version(identifier)
+    installed_python = get_installed_python_version(
+        *python_candidates, environment=environment
+    )
+    installed_nix = get_installed_nix_profile_version(
+        identifier, environment=environment
+    )
     repo_dir = _repo_dir(repo, ctx)
 
     if not repo_dir or not os.path.isdir(repo_dir):
@@ -143,7 +150,7 @@ def _report_repository(repo: Repository, ctx: CLIContext) -> None:
     pyproject_name = read_pyproject_project_name(repo_dir)
     if pyproject_name:
         installed_python = get_installed_python_version(
-            pyproject_name, *python_candidates
+            pyproject_name, *python_candidates, environment=environment
         )
     _print_installed(installed_python, installed_nix)
     pyproject_version = read_pyproject_version(repo_dir)
@@ -173,7 +180,8 @@ def handle_version(
     if selected:
         print("pkgmgr version info")
         print("====================")
+        environment = InstalledEnvironment()
         for repo in selected:
-            _report_repository(repo, ctx)
+            _report_repository(repo, ctx, environment)
         return
     print_own_version(as_json=False)

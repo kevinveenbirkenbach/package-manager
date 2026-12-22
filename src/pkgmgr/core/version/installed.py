@@ -5,8 +5,10 @@ import json
 import re
 import shutil
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from functools import cache, cached_property
+from typing import Any
 
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 STORE_VERSION = re.compile(
@@ -43,14 +45,51 @@ def _unique_candidates(names: Iterable[str]) -> list[str]:
     return out
 
 
-def get_installed_python_version(*candidates: str) -> InstalledVersion | None:
+def _distribution_names(dist: Any) -> tuple[str, str]:
+    name = dist.metadata.get("Name", "") or ""
+    return name, _normalize(name)
+
+
+class InstalledEnvironment:
+    """
+    The current Python environment and Nix profile, each part read when first
+    asked for and then kept, so many lookups cost one read.
+
+    Attributes:
+        run_nix: runs one nix command line and returns (exit code, stdout,
+            stderr).
+        distribution_names: a distribution's name as given and normalized.
+    """
+
+    def __init__(self) -> None:
+        self.run_nix = cache(_run_nix)
+        self.distribution_names = cache(_distribution_names)
+
+    @cached_property
+    def distributions(self) -> list[Any]:
+        from importlib import metadata as importlib_metadata
+
+        return list(importlib_metadata.distributions())
+
+
+def get_installed_python_version(
+    *candidates: str, environment: InstalledEnvironment | None = None
+) -> InstalledVersion | None:
     """
     Detect installed Python package version in the CURRENT Python environment.
 
     Strategy:
       1) Exact normalized match using importlib.metadata.version()
       2) Substring fallback by scanning installed distributions
+
+    Args:
+        candidates: distribution names to look for, best first.
+        environment: the environment to scan; a new one when None.
+
+    Returns:
+        The first match, or None.
     """
+    environment = environment or InstalledEnvironment()
     try:
         from importlib import metadata as importlib_metadata
     except ImportError:
@@ -74,15 +113,14 @@ def get_installed_python_version(*candidates: str) -> InstalledVersion | None:
 
     # 2) Fallback: scan distributions (last resort)
     try:
-        dists = importlib_metadata.distributions()
+        dists = environment.distributions
     except (OSError, ImportError):
         return None
 
     norm_candidates = {_normalize(c) for c in candidates}
 
     for dist in dists:
-        dist_name = dist.metadata.get("Name", "") or ""
-        norm_dist = _normalize(dist_name)
+        dist_name, norm_dist = environment.distribution_names(dist)
         for c in norm_candidates:
             if c and (c in norm_dist or norm_dist in c):
                 ver = getattr(dist, "version", None)
@@ -92,7 +130,7 @@ def get_installed_python_version(*candidates: str) -> InstalledVersion | None:
     return None
 
 
-def _run_nix(args: list[str]) -> tuple[int, str, str]:
+def _run_nix(args: Sequence[str]) -> tuple[int, str, str]:
     p = subprocess.run(
         args,
         capture_output=True,
@@ -114,13 +152,22 @@ def _extract_version_from_store_path(path: str) -> str | None:
     return None
 
 
-def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | None:
+def get_installed_nix_profile_version(
+    *candidates: str, environment: InstalledEnvironment | None = None
+) -> InstalledVersion | None:
     """
     Detect installed version from the current Nix profile.
 
     Strategy:
       1) JSON output (exact normalized match)
       2) Text fallback (substring)
+
+    Args:
+        candidates: package names to look for.
+        environment: the environment whose profile is read; a new one when None.
+
+    Returns:
+        The first match, or None.
     """
     if shutil.which("nix") is None:
         return None
@@ -130,15 +177,16 @@ def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | No
         return None
 
     norm_candidates = {_normalize(c) for c in candidates}
+    environment = environment or InstalledEnvironment()
 
-    rc, out, _ = _run_nix(["nix", "profile", "list", "--json"])
+    rc, out, _ = environment.run_nix(("nix", "profile", "list", "--json"))
     if rc == 0 and out.strip():
         with contextlib.suppress(json.JSONDecodeError, AttributeError):
             found = _from_profile_json(out, norm_candidates)
             if found:
                 return found
 
-    rc, out, _ = _run_nix(["nix", "profile", "list"])
+    rc, out, _ = environment.run_nix(("nix", "profile", "list"))
     if rc != 0:
         return None
     for line in ANSI_ESCAPE.sub("", out).splitlines():
