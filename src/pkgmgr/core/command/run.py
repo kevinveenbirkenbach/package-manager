@@ -10,6 +10,10 @@ CommandType = Union[str, list[str]]
 
 
 def start_command(cmd: CommandType, cwd: str | None = None) -> subprocess.Popen:
+    """
+    Returns:
+        The running command, for run_command() to print and wait for.
+    """
     return subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -35,7 +39,6 @@ def run_command(
     - Output is captured in memory.
     - On failure, captured stdout/stderr are printed again so errors are never lost.
     - Command is executed exactly once.
-    - process: the command, already started by start_command(); None starts it.
     """
     display = cmd if isinstance(cmd, str) else " ".join(cmd)
     where = cwd or "."
@@ -46,8 +49,7 @@ def run_command(
 
     print(f"Running in '{where}': {display}")
 
-    if process is None:
-        process = start_command(cmd, cwd)
+    process = process or start_command(cmd, cwd)
 
     assert process.stdout is not None
     assert process.stderr is not None

@@ -61,12 +61,7 @@ def exec_proxy_command(
     extra_args,
     preview: bool,
 ):
-    """
-    Execute a given proxy command with extra arguments for each repository.
-
-    A plain `git status` runs in several repositories at once; its output still
-    comes in the order of selected_repos.
-    """
+    """Execute a given proxy command with extra arguments for each repository."""
     error_repos = []
     max_exit_code = 0
     full_cmd = f"{proxy_prefix} {proxy_command} {' '.join(extra_args)}"

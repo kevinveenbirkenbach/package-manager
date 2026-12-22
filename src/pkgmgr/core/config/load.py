@@ -256,10 +256,12 @@ def _load_layer_dir(
     """
     Load all *.yml/*.yaml from a directory as layered defaults.
 
-    - skip_filename: filename (e.g. "config.yaml") to ignore.
-    - loader: safe YAML loader. libyaml's SHIPPED_LOADER is for files of the
-      package only: it accepts some invalid YAML, such as a trailing tab, that
-      yaml.SafeLoader refuses in a file a user wrote.
+    Args:
+      config_dir: directory to read; a missing one gives empty defaults.
+      skip_filename: filename (e.g. "config.yaml") to ignore.
+      loader: safe YAML loader. libyaml's SHIPPED_LOADER is for files of the
+        package only: it accepts some invalid YAML, such as a trailing tab, that
+        yaml.SafeLoader refuses in a file a user wrote.
 
     Returns:
       {
