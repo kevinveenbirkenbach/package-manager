@@ -306,11 +306,15 @@ gh children that read the operator's own login keep the real values.
 `check` also runs gh in its own environment with only `GH_CONFIG_DIR` set,
 and fails when the answer differs from `hosts.yml`.
 
-The remedy is to set
-`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/pkgmgr-github-readonly-no-keyring`
-for every gh that uses an owner dir, or to log the gh of the operator in
-again with `--insecure-storage`, so that the keyring holds no github.com
-entry.
+There are two remedies. One is to set this variable for every gh that
+uses an owner dir:
+
+```bash
+DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/pkgmgr-github-readonly-no-keyring
+```
+
+The other is to log the gh of the operator in again with
+`--insecure-storage`, so that the keyring holds no github.com entry.
 
 ## rotate
 
