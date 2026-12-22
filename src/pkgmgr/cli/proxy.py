@@ -49,10 +49,11 @@ PROXY_COMMANDS: dict[str, list[str]] = {
 
 OWN_ARGUMENT_HANDLING = frozenset({"clone", "pull", "push"})
 RUNS_IN_EACH = (
-    "Runs `{tool}` in the directory of each selected repository. A "
+    "Run `{tool}` in the directory of each selected repository. A "
     "repository whose directory is missing is skipped."
 )
-TOOL_HELP = "See `{tool} --help` for the arguments of the command itself."
+MORE_THAN_THE_TOOL = frozenset({"clone", "push"})
+TOOL_HELP = "See `{tool} --help` for the arguments that -a passes on."
 ARGS_QUOTING = (
     "Everything after -a is joined with spaces and run through the shell, "
     "so an argument that holds a space needs its own quotes."
@@ -472,13 +473,14 @@ def register_proxy_commands(
     for command, subcommands in PROXY_COMMANDS.items():
         for subcommand in subcommands:
             texts = PROXY_HELP[subcommand]
+            tool = f"{command} {subcommand}"
             paragraphs = [
-                RUNS_IN_EACH.format(tool=f"{command} {subcommand}")
-                if subcommand not in ("clone", "push")
-                else "",
+                texts.summary
+                if subcommand in MORE_THAN_THE_TOOL
+                else RUNS_IN_EACH.format(tool=tool),
                 texts.details,
                 ARGS_QUOTING if subcommand not in OWN_ARGUMENT_HANDLING else "",
-                TOOL_HELP.format(tool=f"{command} {subcommand}"),
+                TOOL_HELP.format(tool=tool) if subcommand != "clone" else "",
             ]
             parser = subparsers.add_parser(
                 subcommand,

@@ -22,6 +22,10 @@ pkgmgr exec mytool -a web ls /app
 
 `--preview` prints the command for each repository and runs nothing.
 
+`up` stays attached to the containers of the first repository unless you
+pass `-d` after `-a`. `down` with `-v` after `-a` also deletes the volumes
+and their data.
+
 Everything after `-a` goes to the tool. The words are joined with spaces
 and run through the shell, so an argument that holds a space needs its
 own quotes.
