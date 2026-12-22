@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import os
+from typing import Any
+
+import yaml
 
 from pkgmgr.core.config.load import load_config
 
 from .commands.version import print_own_version
 from .context import CLIContext
 from .dispatch import dispatch_command
+from .errors import USER_ERRORS, fail, fail_for
 from .parser import create_parser
 
 __all__ = ["CLIContext", "create_parser", "dispatch_command", "main"]
@@ -41,11 +45,30 @@ https://github.com/kevinveenbirkenbach/package-manager/tree/main/docs
 """
 
 
+def _load_config() -> dict[str, Any]:
+    """
+    Returns:
+        The merged configuration.
+
+    Raises:
+        SystemExit: with code 1 when a config file is not valid YAML or
+            cannot be read, with the file and the position in the message.
+    """
+    try:
+        return load_config(USER_CONFIG_PATH)
+    except (yaml.YAMLError, OSError) as error:
+        fail(
+            f"config: cannot load the configuration: {error}\n"
+            f"Nothing was run. Fix the file in an editor; the user config is "
+            f"{USER_CONFIG_PATH}."
+        )
+
+
 def main() -> None:
     """
     Raises:
-        SystemExit: with the exit code of the command, or 2 on a usage
-            error.
+        SystemExit: with the exit code of the command, 2 on a usage
+            error, 1 on a failure the user can cause, 130 on an interrupt.
     """
 
     parser = create_parser(DESCRIPTION_TEXT)
@@ -57,7 +80,7 @@ def main() -> None:
     if args.version_json:
         parser.error("--json before the command needs --version")
 
-    config_merged = load_config(USER_CONFIG_PATH)
+    config_merged = _load_config()
 
     directories = config_merged.get("directories") or {}
     repositories_dir = os.path.expanduser(
@@ -83,7 +106,10 @@ def main() -> None:
         parser.print_help()
         return
 
-    dispatch_command(args, ctx)
+    try:
+        dispatch_command(args, ctx)
+    except USER_ERRORS as error:
+        fail_for(args.command, error)
 
 
 if __name__ == "__main__":
