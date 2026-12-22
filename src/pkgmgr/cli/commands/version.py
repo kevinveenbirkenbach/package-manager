@@ -6,10 +6,12 @@ from typing import Any
 
 import pkgmgr
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.errors import fail_without_selection
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries import get_tags
 from pkgmgr.core.repository.dir import get_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.repository.selected import has_explicit_selection
 from pkgmgr.core.version.installed import (
     InstalledVersion,
     get_installed_nix_profile_version,
@@ -170,6 +172,8 @@ def handle_version(
     if args.json:
         print_own_version(as_json=True)
         return
+    if not selected and has_explicit_selection(args):
+        fail_without_selection("version", args)
     if selected:
         print("pkgmgr version info")
         print("====================")
