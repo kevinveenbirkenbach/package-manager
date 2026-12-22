@@ -276,3 +276,54 @@ class TestReposCommand(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEmptySelection(unittest.TestCase):
+    def _ctx(self) -> CLIContext:
+        return CLIContext(
+            config_merged={},
+            repositories_base_dir="/base/dir",
+            all_repositories=[],
+            binaries_dir="/bin/dir",
+            user_config_path="~/.config/pkgmgr/config.yaml",
+        )
+
+    def _args(self, command: str, identifiers: list[str]) -> SimpleNamespace:
+        return SimpleNamespace(
+            command=command,
+            identifiers=identifiers,
+            all=False,
+            category=[],
+            string="",
+            tag=[],
+            preview=False,
+        )
+
+    def test_an_identifier_that_matches_nothing_fails_and_changes_nothing(self) -> None:
+        actions = {
+            "install": "pkgmgr.cli.commands.repos.install_repos",
+            "deinstall": "pkgmgr.cli.commands.repos.deinstall_repos",
+            "delete": "pkgmgr.cli.commands.repos.delete_repos",
+        }
+        for command, action in actions.items():
+            with self.subTest(command=command), patch(action) as run:
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with (
+                    redirect_stdout(stdout),
+                    redirect_stderr(stderr),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    handle_repos_command(self._args(command, ["nope"]), self._ctx(), [])
+                self.assertEqual(raised.exception.code, 1)
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertNotEqual(stderr.getvalue(), "")
+                run.assert_not_called()
+
+    def test_outside_every_repository_install_warns_and_succeeds(self) -> None:
+        with patch("pkgmgr.cli.commands.repos.install_repos") as run:
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                handle_repos_command(self._args("install", []), self._ctx(), [])
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertNotEqual(stderr.getvalue(), "")
+        run.assert_not_called()

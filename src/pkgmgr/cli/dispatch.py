@@ -22,7 +22,7 @@ from pkgmgr.cli.commands import (
 )
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.credentials import handle_credentials
-from pkgmgr.cli.errors import fail
+from pkgmgr.cli.errors import fail, report_empty_selection
 from pkgmgr.cli.github_actions import handle_actions
 from pkgmgr.cli.proxy import maybe_handle_proxy
 from pkgmgr.cli.repo import handle_repo
@@ -104,6 +104,9 @@ def dispatch_command(args, ctx: CLIContext) -> None:
 def _run_update(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
     from pkgmgr.actions.update import UpdateManager
 
+    if not selected and not args.system:
+        report_empty_selection("update", args)
+        return
     UpdateManager().run(
         selected_repos=selected,
         repositories_base_dir=ctx.repositories_base_dir,

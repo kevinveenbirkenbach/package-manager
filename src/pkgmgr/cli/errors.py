@@ -46,6 +46,22 @@ def selection_text(args) -> str:
     return f"the current directory {os.getcwd()}"
 
 
+def _nothing_selected(command: str, args) -> str:
+    """
+    Args:
+        command: the command that got no repository.
+        args: parsed CLI arguments, which name the empty selection.
+
+    Returns:
+        What matched nothing and how to select a repository.
+    """
+    return (
+        f"{command}: {selection_text(args)} matches no configured repository; "
+        "nothing was done. Pass an identifier or --all; `pkgmgr list --all` "
+        "prints the identifiers and `pkgmgr config add` adds a repository."
+    )
+
+
 def fail_without_selection(command: str, args) -> NoReturn:
     """
     Args:
@@ -55,11 +71,24 @@ def fail_without_selection(command: str, args) -> NoReturn:
     Raises:
         SystemExit: always, with code 1.
     """
-    fail(
-        f"{command}: {selection_text(args)} matches no configured repository; "
-        "nothing was done. Pass an identifier or --all; `pkgmgr list --all` "
-        "prints the identifiers and `pkgmgr config add` adds a repository."
-    )
+    fail(_nothing_selected(command, args))
+
+
+def report_empty_selection(command: str, args) -> None:
+    """
+    Args:
+        command: the command that got no repository, for the message.
+        args: parsed CLI arguments, which name the empty selection.
+
+    Raises:
+        SystemExit: with code 1 when identifiers, filters or --all picked
+            nothing. Without them only a warning goes to stderr, because
+            the setup scripts run `pkgmgr install` outside every
+            configured repository and expect exit code 0.
+    """
+    if has_explicit_selection(args):
+        fail_without_selection(command, args)
+    print(f"[WARN] {_nothing_selected(command, args)}", file=sys.stderr)
 
 
 def _explain(error: BaseException) -> str:

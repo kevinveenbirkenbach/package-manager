@@ -10,6 +10,10 @@ take them off again.
 | `deinstall` | removes the command link and runs `make deinstall` | `--preview`, after the question |
 | `delete` | deletes the whole repository directory from disk | `--preview`, after the question |
 
+An identifier or filter that matches nothing is an error with exit code 1
+for all four. Without a selection, outside every configured repository,
+they print a warning on stderr, do nothing and exit 0.
+
 ## install
 
 ```bash

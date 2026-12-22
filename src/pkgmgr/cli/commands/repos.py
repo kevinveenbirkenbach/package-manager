@@ -10,11 +10,12 @@ from pkgmgr.actions.repository.delete import delete_repos
 from pkgmgr.actions.repository.list import list_repositories
 from pkgmgr.actions.repository.status import status_repos
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.cli.errors import fail, fail_without_selection
+from pkgmgr.cli.errors import fail, fail_without_selection, report_empty_selection
 from pkgmgr.core.command.run import run_command
 from pkgmgr.core.repository.dir import get_repo_dir
 
 Repository = dict[str, Any]
+CHANGES_SELECTED_REPOSITORIES = frozenset({"install", "deinstall", "delete"})
 
 
 def _resolve_repository_directory(repository: Repository, ctx: CLIContext) -> str:
@@ -49,6 +50,10 @@ def handle_repos_command(
     """
     Handle core repository commands (install/update/deinstall/delete/status/list/path/shell/create).
     """
+
+    if args.command in CHANGES_SELECTED_REPOSITORIES and not selected:
+        report_empty_selection(args.command, args)
+        return
 
     # ------------------------------------------------------------
     # install

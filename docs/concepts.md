@@ -35,9 +35,15 @@ must then pass every one of them.
 The commands that run git, docker or docker compose take `--string` and
 `--category`, but have no `--tag`.
 
-When the selection is empty, the command changes nothing, prints the reason
-on stderr and exits with code 1. This also holds when an identifier has a
-typing error.
+When identifiers, filters or `--all` select nothing, the command changes
+nothing, prints the reason on stderr and exits with code 1. This also
+holds when an identifier has a typing error.
+
+Without any of them, outside every configured repository, most commands
+fail in the same way. Four only warn on stderr and exit 0: `install`,
+`update`, `deinstall` and `delete`. The setup scripts of pkgmgr run
+`pkgmgr install` in such a directory. `list` prints that nothing matched
+and exits 0, whatever was given.
 
 ## Dry runs
 
