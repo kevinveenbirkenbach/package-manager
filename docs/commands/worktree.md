@@ -166,11 +166,15 @@ pkgmgr worktree cleanup --apply
 
 `cleanup` removes clean worktrees whose commits are merged or pushed. For
 each one it runs the pinned `worktree-fini` hook, stops the compose stack
-and removes the checkout. The branch stays.
+and removes the directory of the worktree. The branch stays.
 
 It is a dry run until `--apply`, and `--json` prints the plan for other
 tools. It takes `--all`, `--branch`, `--exclude`, `--merged-into`,
 `--sizes` and `--min-age` as [branch cleanup](branch.md#cleanup) does.
+
+After an `--apply` that removed something, `cleanup` also prunes docker
+images and build cache on the whole host. See
+[Host-wide docker cleanup](gc.md#host-wide-docker-cleanup).
 
 Removal walks to the worktree without following a symbolic link and skips
 a worktree path that is not its own realpath. One exception: a worktree

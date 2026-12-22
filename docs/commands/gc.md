@@ -19,6 +19,17 @@ It is a dry run until `--apply`, and `--json` prints the plan for other
 tools. It takes `--branch`, `--exclude`, `--merged-into`, `--sizes` and
 `--min-age` as the two cleanups do.
 
+## Host-wide docker cleanup
+
+When `--apply` removed at least one item, pkgmgr also runs
+`docker image prune -f` and `docker builder prune -f`. Both act on the
+whole host, not only on the repository: they remove dangling images and
+unused build cache.
+
+They are skipped when the containers of docker cannot be listed, or when
+a repository was refused. The same holds for `worktree cleanup --apply`,
+for `branch cleanup --apply` without `--local`, and for `branch purge`.
+
 ## gc --report
 
 `--report` prints a disk inventory and changes nothing:

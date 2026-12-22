@@ -53,6 +53,11 @@ the remotes.
 | `--sizes` | measure the disk usage of each worktree into the plan |
 | `--min-age HOURS` | skip items whose newest commit, worktree index or changed file is younger |
 
+After an `--apply` that removed something, `cleanup` also prunes docker
+images and build cache on the whole host. See
+[Host-wide docker cleanup](gc.md#host-wide-docker-cleanup).
+`cleanup --local` does not.
+
 ## cleanup --local
 
 ```bash
@@ -237,7 +242,9 @@ refused and listed in the plan.
 
 `pkgmgr branch purge` deletes unmerged or dirty branches after a
 confirmation per item. It takes `--all`, `--branch`, `--exclude`,
-`--merged-into`, `--sizes` and `--min-age` as `cleanup` does.
+`--merged-into`, `--sizes` and `--min-age` as `cleanup` does. After a
+purge that removed something it also runs the
+[host-wide docker cleanup](gc.md#host-wide-docker-cleanup).
 
 ## tree
 
