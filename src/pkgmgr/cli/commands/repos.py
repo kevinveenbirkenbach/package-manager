@@ -94,23 +94,6 @@ def handle_repos_command(
         return
 
     # ------------------------------------------------------------
-    # status
-    # ------------------------------------------------------------
-    if args.command == "status":
-        from pkgmgr.actions.repository.status import status_repos
-
-        status_repos(
-            selected,
-            ctx.repositories_base_dir,
-            ctx.all_repositories,
-            args.extra_args,
-            list_only=args.list,
-            system_status=args.system,
-            preview=args.preview,
-        )
-        return
-
-    # ------------------------------------------------------------
     # path
     # ------------------------------------------------------------
     if args.command == "path":
