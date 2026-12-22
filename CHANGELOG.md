@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.17.0] - 2026-12-22
+
+Added:
+
+- CLI: *pkgmgr credentials rotate* walks a guided rotation per secret kind
+- CLI: *pkgmgr credentials github-readonly* sets up a read-only agent token
+- CLI: the agent gh wrapper refuses write commands and foreign owners
+- CLI: *pkgmgr actions pending* lists workflow runs waiting for approval
+- CLI: *pkgmgr actions approve* approves one *action_required* run
+- CLI: *pkgmgr repo configure* prints guided steps for settings without API
+- GC: *--risk* plans compose projects, git stores, nix generations and more
+- GC: *--pick* removes single planned items; cleanup skills ship inside
+- Tests: property tests and an atheris fuzz target for version parsing
+
+Fixed:
+
+- Repository: environments, labels and variables differing in case refused
+- Repository: *pass* gets *GPG_TTY*, so pinentry can ask for the passphrase
+- Repository: declared secret file paths must be absolute
+- Repository: a date in the policy YAML no longer crashes a guided step
+- Repository: an installation the token cannot list marks the app unverified
+
+Upgrade notes:
+
+- Declared relative secret file paths now fail; make them absolute
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): CLI, GC, Repository, Tests
+
 ## [2.16.0] - 2026-12-20
 
 Added:
