@@ -37,6 +37,18 @@ _INVALID = {
         "secrets:\n  - name: A\n    source: pass\n",
         "secrets[0].entry",
     ),
+    "secret file path relative to the working directory": (
+        "secrets:\n  - name: KEY\n    source: file\n    path: keys/app.pem\n",
+        "secrets[0].path",
+    ),
+    "app name with a terminal escape": (
+        'apps:\n  - name: "merge\\e[2J"\n',
+        "apps[0].name",
+    ),
+    "actions key with a forged line": (
+        'actions:\n  "policies\\nok": {}\n',
+        "actions.'policies\\nok'",
+    ),
     "secret name read as a gh flag": (
         "secrets:\n  - name: --env-file=/home/u/.env\n    source: stdin\n",
         "secrets[0].name",
@@ -184,11 +196,26 @@ class TestDeclaration(unittest.TestCase):
         with self.assertRaises(DeclarationError):
             self._with_profiles(text, {"base": base})
 
-    def test_secret_names_differing_only_in_case_are_refused(self) -> None:
-        base = {"secrets": [{"name": "BOT_ID", "source": "prompt"}]}
-        text = "extends: [base]\nsecrets:\n  - name: bot_id\n    source: stdin\n"
-        with self.assertRaises(DeclarationError):
-            self._with_profiles(text, {"base": base})
+    def test_names_differing_only_in_case_are_refused(self) -> None:
+        cases = {
+            "secrets": (
+                {"secrets": [{"name": "BOT_ID", "source": "prompt"}]},
+                "secrets:\n  - name: bot_id\n    source: stdin\n",
+            ),
+            "variables": (
+                {"variables": [{"name": "LEVEL", "value": "1"}]},
+                "variables:\n  - name: level\n    value: '2'\n",
+            ),
+            "labels": (
+                {"labels": [{"name": "Bug"}]},
+                "labels:\n  - name: bug\n",
+            ),
+        }
+        for kind, (base, text) in cases.items():
+            with self.subTest(kind):
+                with self.assertRaises(DeclarationError) as caught:
+                    self._with_profiles(f"extends: [base]\n{text}", {"base": base})
+                self.assertIn(kind, str(caught.exception))
 
     def test_later_profile_merges_into_the_same_default_branch(self) -> None:
         first = {"branches": [{"default": True, "protection": {"x": 1, "y": 1}}]}

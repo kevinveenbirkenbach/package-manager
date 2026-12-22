@@ -17,7 +17,8 @@ def item(kind: str, name: str, risk: str, reason: str, **facts: object) -> dict:
     """
     Args:
         kind: worktree, branch, stale, image, build-cache, container, volume,
-            tmp or graph.
+            tmp, graph, or a kind of sources.DELETERS (compose-*, objects,
+            clone, nix-*, ignored, registration, remote-ref).
         name: what the item deletes: a path, branch, docker id or volume name.
         risk: one of LEVELS.
         reason: why the item has that risk.

@@ -17,7 +17,8 @@ from pkgmgr.actions.branch.gc import (
 from .docker_items import delete_docker, docker_items
 from .git_items import delete_worktree, git_items
 from .graph_items import delete_graph, graph_items
-from .levels import LEVELS, LOW, rank
+from .levels import HIGH, LEVELS, LOW, rank
+from .sources import DELETERS, extra_items
 from .tmp_items import delete_tmp, read_owners, tmp_items
 
 DOCKER_KINDS = ("image", "build-cache", "container")
@@ -26,6 +27,7 @@ INCLUDE_ONLY_GIT = (
     "--branch selects git items only; docker, scratch and graph items stay out "
     "of the plan"
 )
+PICK_HIGH = "refused: planned high; --pick removes only low and medium items"
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,9 @@ class RiskRequest:
         min_age: skip git items younger than this many hours.
         hooks: pinned hooks by managed repository root realpath.
         tmp_root: the scratch directory whose direct children are listed.
+        picks: `kind:name` keys of low or medium plan items to delete, each
+            re-checked by its source right before; a high or unknown key
+            stops every delete of the run.
     """
 
     level: str
@@ -60,6 +65,7 @@ class RiskRequest:
     min_age: float | None
     hooks: dict[str, dict[str, list[str]]]
     tmp_root: str
+    picks: tuple[str, ...]
 
 
 def _totals(entries: list[dict]) -> dict:
@@ -100,6 +106,8 @@ def _delete(
     now: float,
 ) -> str:
     try:
+        if entry["kind"] in DELETERS:
+            return DELETERS[entry["kind"]](entry, now)
         if entry["kind"] in DOCKER_KINDS:
             return delete_docker(entry, now)
         if entry["kind"] == "tmp":
@@ -117,7 +125,7 @@ def _delete(
 def _refusal(request: RiskRequest, host_ns: bool) -> str | None:
     if request.apply and request.level != LOW:
         return "Refusing: --apply removes only low items; use --risk low"
-    if request.apply and not host_ns:
+    if (request.apply or request.picks) and not host_ns:
         return REFUSAL
     return None
 
@@ -129,11 +137,16 @@ def _git_options(request: RiskRequest) -> dict:
         "min_age": request.min_age,
         "activity": False,
         "hooks": request.hooks,
+        "fetch": False,
     }
 
 
 def _host_items(
-    request: RiskRequest, owners: dict[str, str], now: float, host_ns: bool
+    request: RiskRequest,
+    repo_roots: list[str],
+    owners: dict[str, str],
+    now: float,
+    host_ns: bool,
 ) -> tuple[list[dict], list[str]]:
     notes = [] if host_ns else [NO_HOST_NS]
     if request.include:
@@ -142,18 +155,86 @@ def _host_items(
     cwds = _process_cwds() if host_ns else {}
     scratch = tmp_items(request.tmp_root, owners, now, cwds)
     graphs, graph_warnings = graph_items()
-    return [*docker, *scratch, *graphs], [*notes, *docker_warnings, *graph_warnings]
+    extra, extra_warnings = extra_items(repo_roots, now)
+    return [*docker, *scratch, *graphs, *extra], [
+        *notes,
+        *docker_warnings,
+        *graph_warnings,
+        *extra_warnings,
+    ]
 
 
-def _apply(entries: list[dict], git: list, owners_file: str | None, now: float) -> None:
-    git_by_name = {(e["repo"], e["name"]): (repo, it) for repo, it, e in git}
+def pick_key(entry: dict) -> str:
+    return f"{entry['kind']}:{entry['name']}"
+
+
+def unknown_picks(entries: list[dict], picks: tuple[str, ...]) -> list[str]:
+    known = {pick_key(entry) for entry in entries}
+    return [
+        f"failed: pick {key} is not in the plan" for key in picks if key not in known
+    ]
+
+
+def refuse_high_picks(entries: list[dict], picks: tuple[str, ...]) -> list[str]:
+    """
+    Args:
+        entries: the plan items; every picked high item gets its refusal
+            as result.
+        picks: the `kind:name` keys of --pick.
+
+    Returns:
+        One refusal line per picked item the plan rates high.
+    """
+    picked = set(picks)
+    refusals = []
     for entry in entries:
-        if entry["risk"] == LOW:
-            entry["result"] = _delete(entry, git_by_name, owners_file, now)
+        if entry["risk"] == HIGH and pick_key(entry) in picked:
+            entry["result"] = PICK_HIGH
+            refusals.append(
+                f"Refusing: pick {pick_key(entry)} is planned high; --pick "
+                "removes only low and medium items, nothing was removed"
+            )
+    return refusals
+
+
+def _apply(entries: list[dict], git: list, request: RiskRequest, now: float) -> None:
+    git_by_name = {(e["repo"], e["name"]): (repo, it) for repo, it, e in git}
+    picked = set(request.picks)
+    for entry in entries:
+        if (request.apply and entry["risk"] == LOW) or pick_key(entry) in picked:
+            entry["result"] = _delete(entry, git_by_name, request.owners_file, now)
             print(
                 f"[gc] {entry['kind']} {entry['name']}: {entry['result']}",
                 file=sys.stderr,
             )
+
+
+def _checked_apply(
+    entries: list[dict], git: list, request: RiskRequest, now: float
+) -> tuple[list[str], int | None]:
+    """
+    Args:
+        entries: the plan items.
+        git: the git items with their repository and item objects.
+        request: the apply flag and the picks.
+        now: epoch seconds the deletes re-check against.
+
+    Returns:
+        The warning lines of refused or unknown picks, and the exit code they
+        force (2 for a high pick, 1 for an unknown one) or None when the
+        apply ran or nothing was to apply.
+    """
+    missing = unknown_picks(entries, request.picks)
+    refused = refuse_high_picks(entries, request.picks)
+    for line in refused:
+        print(line, file=sys.stderr)
+    if refused:
+        return [*missing, *refused], 2
+    if missing:
+        return missing, 1
+    if request.apply or request.picks:
+        _apply(entries, git, request, now)
+    return [], None
 
 
 def _report(
@@ -168,7 +249,11 @@ def _report(
         "risk": request.level,
         "generated_at": now,
         "totals": _totals(entries),
-        "items": [e for e in entries if rank(e["risk"]) <= rank(request.level)],
+        "items": [
+            e
+            for e in entries
+            if rank(e["risk"]) <= rank(request.level) or e["result"] is not None
+        ],
         "warnings": warnings,
     }
     print(json.dumps(plan, indent=2) if request.as_json else _render(plan))
@@ -183,7 +268,8 @@ def risk_cleanup(repo_roots: list[str], request: RiskRequest) -> int:
         request: what to plan, print and apply.
 
     Returns:
-        2 when refused, 1 when an applied item failed, else 0.
+        2 when refused, a high item picked included, 1 when a pick is not
+        in the plan or an applied item failed, else 0.
 
     Raises:
         ValueError: for a level outside LEVELS.
@@ -207,8 +293,10 @@ def risk_cleanup(repo_roots: list[str], request: RiskRequest) -> int:
     if planned is None:
         return 2
     git, git_warnings, _ = planned
-    host, host_warnings = _host_items(request, owners, now, host_ns)
+    host, host_warnings = _host_items(request, repo_roots, owners, now, host_ns)
     entries = [*(entry for _, _, entry in git), *host]
-    if request.apply:
-        _apply(entries, git, request.owners_file, now)
-    return _report(request, host_ns, now, entries, [*git_warnings, *host_warnings])
+    notes, forced = _checked_apply(entries, git, request, now)
+    code = _report(
+        request, host_ns, now, entries, [*git_warnings, *host_warnings, *notes]
+    )
+    return code if forced is None else forced

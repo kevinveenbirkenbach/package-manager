@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 
+from pkgmgr.cli.credentials import add_credentials_subparser
+from pkgmgr.cli.github_actions import add_actions_subparsers
 from pkgmgr.cli.proxy import register_proxy_commands
 from pkgmgr.cli.repo import add_repo_subparsers
 
@@ -23,6 +25,30 @@ from .review_cmd import add_review_subparser
 from .version_cmd import add_version_flags, add_version_subparser
 from .worktree_cmd import add_worktree_subparsers
 
+_REGISTRARS = (
+    add_install_update_subparsers,
+    add_config_subparsers,
+    add_navigation_subparsers,
+    add_workspace_subparsers,
+    add_branch_subparsers,
+    add_review_subparser,
+    add_worktree_subparsers,
+    add_gc_subparser,
+    add_release_subparser,
+    add_publish_subparser,
+    add_version_subparser,
+    add_changelog_subparser,
+    add_list_subparser,
+    add_make_subparsers,
+    add_mirror_subparsers,
+    add_archive_subparser,
+    add_code_scanning_subparser,
+    add_repo_subparsers,
+    add_credentials_subparser,
+    add_actions_subparsers,
+    register_proxy_commands,
+)
+
 
 def create_parser(description_text: str) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -36,8 +62,13 @@ def create_parser(description_text: str) -> argparse.ArgumentParser:
         help="Subcommands",
         action=SortedSubParsersAction,
     )
+    _add_create_subparser(subparsers)
+    for register in _REGISTRARS:
+        register(subparsers)
+    return parser
 
-    # create
+
+def _add_create_subparser(subparsers) -> None:
     p_create = subparsers.add_parser(
         "create",
         help="Create a new repository (scaffold + config).",
@@ -57,31 +88,6 @@ def create_parser(description_text: str) -> argparse.ArgumentParser:
         action="store_true",
         help="Print actions without writing files or executing commands.",
     )
-
-    add_install_update_subparsers(subparsers)
-    add_config_subparsers(subparsers)
-    add_navigation_subparsers(subparsers)
-    add_workspace_subparsers(subparsers)
-
-    add_branch_subparsers(subparsers)
-    add_review_subparser(subparsers)
-    add_worktree_subparsers(subparsers)
-    add_gc_subparser(subparsers)
-    add_release_subparser(subparsers)
-    add_publish_subparser(subparsers)
-
-    add_version_subparser(subparsers)
-    add_changelog_subparser(subparsers)
-    add_list_subparser(subparsers)
-
-    add_make_subparsers(subparsers)
-    add_mirror_subparsers(subparsers)
-    add_archive_subparser(subparsers)
-    add_code_scanning_subparser(subparsers)
-    add_repo_subparsers(subparsers)
-
-    register_proxy_commands(subparsers)
-    return parser
 
 
 __all__ = ["SortedSubParsersAction", "create_parser"]

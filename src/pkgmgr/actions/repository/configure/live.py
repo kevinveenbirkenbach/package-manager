@@ -150,7 +150,8 @@ def run_tool(args: list[str]) -> subprocess.CompletedProcess:
     """
     Args:
         args: argv of a local tool, run without a shell and with stdin
-            closed.
+            closed; GPG_TTY names the calling terminal when it is unset, so
+            a gpg pinentry can still ask for the passphrase.
 
     Returns:
         The finished process with its output captured as text.
@@ -158,7 +159,16 @@ def run_tool(args: list[str]) -> subprocess.CompletedProcess:
     Raises:
         LiveError: The tool cannot start.
     """
-    return _start(args, None, None, None)
+    return _start(args, None, _tty_env(), None)
+
+
+def _tty_env() -> dict[str, str] | None:
+    if "GPG_TTY" in os.environ:
+        return None
+    for fd in (0, 2):
+        if os.isatty(fd):
+            return {**os.environ, "GPG_TTY": os.ttyname(fd)}
+    return None
 
 
 def _start(

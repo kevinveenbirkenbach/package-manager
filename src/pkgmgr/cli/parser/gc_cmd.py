@@ -59,11 +59,33 @@ def _add_risk_options(gc: argparse.ArgumentParser) -> None:
         choices=LEVELS,
         help=(
             "Plan branches, worktrees, docker volumes, unused images, idle build "
-            "cache, stopped containers, /tmp entries and codebase-memory-mcp "
-            "graphs whose root is missing or no git repository with a risk class each "
-            "and print the items up to RISK; --apply removes exactly the low "
-            "items of that plan and needs --risk low; with --branch only the "
-            "matching git items are planned"
+            "cache, stopped containers, /tmp entries, codebase-memory-mcp graphs "
+            "whose root is missing or no git repository, orphaned compose projects, "
+            "git object stores and .state clones, nix garbage and generations, "
+            "build output a .gitignore pattern ignores (paths with a known "
+            "secret or tool state name kept), "
+            "prunable worktree "
+            "registrations and stale remote refs with a risk class each and "
+            "print the items up to RISK; --apply removes exactly the low items "
+            "of that plan and needs --risk low; with --branch only the matching "
+            "git items are planned"
+        ),
+    )
+    gc.add_argument(
+        "--pick",
+        action="append",
+        default=[],
+        metavar="KIND:NAME",
+        help=(
+            "With --risk: remove exactly this low or medium plan item after "
+            "its own re-check; repeatable; worktree, image, build-cache, "
+            "container and tmp items delete only as low and branch, stale and "
+            "volume items never, so a medium pick of those ends skipped; only "
+            "compose, nix, ignored, registration and remote-ref items act on a "
+            "medium pick; object stores and clones are always high; a high "
+            "item is refused "
+            "(exit 2) and a key not in the plan fails the run (exit 1), both "
+            "before anything is removed"
         ),
     )
     gc.add_argument(

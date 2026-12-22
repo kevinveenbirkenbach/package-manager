@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import time
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -13,7 +13,10 @@ from pkgmgr.actions.branch import gc
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.actions.branch.sweep import plan as gc_plan
 from pkgmgr.actions.branch.sweep import probes
+from pkgmgr.actions.branch.sweep.model import COMPOSE_PROJECT, COMPOSE_WORKING_DIR
 from pkgmgr.actions.gc.risk import docker_items, plan
+from pkgmgr.actions.gc.risk.sources import compose_items
+from pkgmgr.actions.gc.risk.sources.ref_items import ADMIN_FILES
 from tests.support.git_sandbox import git, isolated_root, origin_and_repo
 
 DAY = 86400
@@ -140,11 +143,114 @@ def write(path: str, text: str) -> None:
         fh.write(text)
 
 
+@contextmanager
+def risk_host(host_ns: bool, containers: list, forge: ForgeFacts, gc_docker):
+    """
+    Args:
+        host_ns: what both host PID namespace probes answer.
+        containers: the compose containers branch gc lists.
+        forge: the forge facts branch gc fetches.
+        gc_docker: side effect of the docker probe branch gc calls.
+    """
+    with (
+        patch.object(gc, "host_pid_namespace", return_value=host_ns),
+        patch.object(plan, "host_pid_namespace", return_value=host_ns),
+        patch.object(probes, "_process_cwds", return_value={}),
+        patch.object(plan, "_process_cwds", return_value={}),
+        patch.object(gc, "list_compose_containers", return_value=containers),
+        patch.object(gc_plan, "fetch_forge_facts", return_value=forge),
+        patch.object(probes, "_docker", side_effect=gc_docker),
+    ):
+        yield
+
+
+def start(case, patcher) -> None:
+    patcher.start()
+    case.addCleanup(patcher.stop)
+
+
+def git_argv(cmd) -> list[str]:
+    """
+    Args:
+        cmd: the argv a patched subprocess.run received.
+
+    Returns:
+        The argv as strings.
+
+    Raises:
+        AssertionError: when it runs anything but git or du.
+    """
+    argv = [str(part) for part in cmd]
+    if os.path.basename(argv[0]) not in ("git", "du"):
+        raise AssertionError(f"unexpected command outside the mocks: {argv}")
+    return argv
+
+
+def age_admin(gitdir: str, seconds: int) -> None:
+    then = time.time() - seconds
+    for name in reversed(ADMIN_FILES):
+        path = os.path.join(gitdir, name)
+        if os.path.lexists(path):
+            os.utime(path, (then, then), follow_symlinks=False)
+
+
+def compose_container(
+    cid: str, project: str, working_dir: str | None, image: str
+) -> dict:
+    labels = {COMPOSE_PROJECT: project}
+    if working_dir is not None:
+        labels[COMPOSE_WORKING_DIR] = working_dir
+    return {"Id": cid, "Image": image, "Config": {"Labels": labels}}
+
+
+def labelled(key: str, value: str, project: str) -> dict:
+    return {key: value, "Labels": {COMPOSE_PROJECT: project}}
+
+
+class FakeComposeDocker:
+    def __init__(self, objects: dict[str, list[dict]]) -> None:
+        self.objects = objects
+        self.calls: list[list[str]] = []
+        self.verbs = {"inspect": self._inspect, "rm": self._rm}
+
+    @staticmethod
+    def key(kind: str, obj: dict) -> str:
+        return obj["Name"] if kind == "volume" else obj["Id"]
+
+    def _found(self, kind: str, names: list[str]) -> list[dict]:
+        return [o for o in self.objects[kind] if self.key(kind, o) in names]
+
+    def _inspect(self, kind: str, names: list[str]) -> str:
+        found = self._found(kind, names)
+        if len(found) != len(names):
+            raise subprocess.CalledProcessError(1, ["docker", kind], "", "gone")
+        return json.dumps(found)
+
+    def _rm(self, kind: str, names: list[str]) -> str:
+        found = self._found(kind, names)
+        self.objects[kind] = [o for o in self.objects[kind] if o not in found]
+        return ""
+
+    def __call__(self, args: list[str]) -> str:
+        self.calls.append(list(args))
+        for kind, listing in compose_items.LISTS.items():
+            if args == listing:
+                return "\n".join(self.key(kind, o) for o in self.objects[kind])
+        kind, verb, *names = args
+        return self.verbs[verb](kind, names)
+
+    def removals(self) -> list[list[str]]:
+        return [call for call in self.calls if call[1] == "rm"]
+
+
 class RiskPlanFixture:
+    picks: tuple[str, ...] = ()
+    extra: tuple[dict, ...] = ()
+
     def setUp(self) -> None:
         self.root = isolated_root(self, {"GIT_ALLOW_PROTOCOL": "file"})
         self.commands: list[list[str]] = []
-        self._start(patch("subprocess.run", self._guarded_run))
+        start(self, patch("subprocess.run", self._guarded_run))
         self._repos()
         self._scratch()
         self.now = time.time()
@@ -154,15 +260,9 @@ class RiskPlanFixture:
         self.host_ns = True
         self.include: list[str] = []
 
-    def _start(self, patcher) -> None:
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def _guarded_run(self, cmd, *args, **kwargs):
-        argv = [str(part) for part in cmd]
-        self.commands.append(argv)
-        if os.path.basename(argv[0]) not in ("git", "du"):
-            raise AssertionError(f"unexpected command outside the mocks: {argv}")
+        self.commands.append([str(part) for part in cmd])
+        argv = git_argv(cmd)
         cwd = os.path.realpath(kwargs.get("cwd") or os.getcwd())
         for path in [cwd, *(a for a in argv[1:] if a.startswith("/"))]:
             if not inside(os.path.realpath(path), self.root):
@@ -241,6 +341,7 @@ class RiskPlanFixture:
             min_age=None,
             hooks={},
             tmp_root=self.tmp,
+            picks=self.picks,
         )
 
     def run_gc(self, level: str, apply: bool = False) -> tuple[int, dict, str]:
@@ -252,14 +353,11 @@ class RiskPlanFixture:
         out, err = io.StringIO(), io.StringIO()
         no_gc_docker = AssertionError("gc must not call docker for low items")
         with (
-            patch.object(gc, "host_pid_namespace", return_value=self.host_ns),
-            patch.object(plan, "host_pid_namespace", return_value=self.host_ns),
-            patch.object(probes, "_process_cwds", return_value={}),
-            patch.object(plan, "_process_cwds", return_value={}),
-            patch.object(gc, "list_compose_containers", return_value=self.containers),
-            patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
-            patch.object(probes, "_docker", side_effect=no_gc_docker),
+            risk_host(self.host_ns, self.containers, self.forge, no_gc_docker),
             patch.object(docker_items, "_docker", side_effect=self.docker),
+            patch.object(
+                plan, "extra_items", return_value=([dict(e) for e in self.extra], [])
+            ),
             redirect_stdout(out),
             redirect_stderr(err),
         ):

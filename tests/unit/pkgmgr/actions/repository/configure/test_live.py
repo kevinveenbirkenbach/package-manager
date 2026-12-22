@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pkgmgr.actions.repository.configure.live import LiveError, origin_slug
+from pkgmgr.actions.repository.configure import live
+from pkgmgr.actions.repository.configure.live import LiveError, origin_slug, run_tool
 from tests.support.git_sandbox import git, isolated_root
 
 
@@ -50,6 +52,27 @@ class TestOriginSlug(unittest.TestCase):
     def test_scp_like_origin_is_accepted(self) -> None:
         repo = self._clone("repo", "git@github.com:o/r.git")
         self.assertEqual(origin_slug(Path(repo)), "o/r")
+
+
+PRINT_TTY = (sys.executable, "-c", "import os; print(os.environ.get('GPG_TTY'))")
+
+
+class TestRunTool(unittest.TestCase):
+    def _tty(self, environ: dict[str, str], terminal: bool) -> str:
+        with (
+            patch.dict(os.environ, environ, clear=True),
+            patch.object(live.os, "isatty", return_value=terminal),
+            patch.object(live.os, "ttyname", return_value="/dev/pts/9"),
+        ):
+            return run_tool(list(PRINT_TTY)).stdout.strip()
+
+    def test_gpg_tty_names_the_terminal_only_when_unset(self) -> None:
+        path = {"PATH": os.environ["PATH"]}
+        self.assertEqual(self._tty(path, True), "/dev/pts/9")
+        self.assertEqual(
+            self._tty({**path, "GPG_TTY": "/dev/pts/1"}, True), "/dev/pts/1"
+        )
+        self.assertEqual(self._tty(path, False), "None")
 
 
 if __name__ == "__main__":

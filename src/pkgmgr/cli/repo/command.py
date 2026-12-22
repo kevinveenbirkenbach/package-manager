@@ -7,6 +7,7 @@ import yaml
 
 from pkgmgr.actions.repository.configure import DeclarationError, load
 from pkgmgr.actions.repository.configure.check import NAMES_ONLY_NOTE, check
+from pkgmgr.actions.repository.configure.guided import Step
 from pkgmgr.actions.repository.configure.live import (
     LiveError,
     gh_secret_set,
@@ -71,6 +72,10 @@ def _policy(user_config_path: str) -> SourcePolicy:
     return source_policy(user_config)
 
 
+def _label(step: Step) -> str:
+    return "guided" if step.verifiable else "check by hand"
+
+
 def _fail(message: str) -> None:
     print(f"[ERROR] {message}", file=sys.stderr)
     sys.exit(2)
@@ -84,6 +89,8 @@ def _dry_run(slug: str, declaration: dict, rotation: Rotation) -> None:
         print(_comment(f"write: {item}"))
     for line in writes.skipped:
         print(_comment(f"skipped: {line}"))
+    for step in writes.guided:
+        print(_comment(f"{_label(step)}: {step}"))
     print(_comment(f"[repo configure] {slug}: {len(ordered)} writes planned"))
 
 
@@ -106,6 +113,29 @@ def _apply(
     for line in writes.skipped:
         print(f"[skipped] {line}")
     print(f"[repo configure] {slug}: {len(ordered)} writes applied")
+    if _report_steps(writes.guided):
+        sys.exit(1)
+
+
+def _report_steps(steps: list[Step]) -> bool:
+    pending = [step for step in steps if step.verifiable]
+    by_hand = [step for step in steps if not step.verifiable]
+    _print_steps("guided", pending)
+    _print_steps("check by hand", by_hand)
+    if pending:
+        names = ", ".join(str(step) for step in pending)
+        print(f"[repo configure] {len(pending)} guided steps not done: {names}")
+        print("[repo configure] set them by hand, then run --check")
+    if by_hand:
+        names = ", ".join(str(step) for step in by_hand)
+        print(f"[repo configure] check by hand, no API verifies: {names}")
+    return bool(pending)
+
+
+def _print_steps(heading: str, steps: list[Step]) -> None:
+    for number, step in enumerate(steps, start=1):
+        print(f"[{heading} {number}/{len(steps)}] {step}: {step.detail}")
+        print(f"    settings page: {step.url}")
 
 
 def _check(slug: str, declaration: dict) -> None:
@@ -114,6 +144,8 @@ def _check(slug: str, declaration: dict) -> None:
         print(f"[drift] {line}")
     for line in report.unverified:
         print(f"[unverified] {line}")
+    for step in report.guided:
+        print(f"[{_label(step)}] {step}")
     if report.names_only:
         print(NAMES_ONLY_NOTE)
     print(f"[repo configure] {slug}: {len(report.drift)} drift")

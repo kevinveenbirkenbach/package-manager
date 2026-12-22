@@ -152,6 +152,143 @@ exits 0 also without a flow, 2 when `PATH` is not a git worktree. In
 or `null` without a worktree or a flow; flow warnings join the repository's
 `warnings`.
 
+### Read-only GitHub tokens: `pkgmgr credentials github-readonly`
+
+`pkgmgr credentials github-readonly` keeps one GitHub token per owner (user or
+organization), stored only once it is proven to lack the probed write
+permissions listed below, each in its own gh config dir
+`$XDG_CONFIG_HOME/pkgmgr/credentials/github-readonly/<owner>/`
+(`$XDG_CONFIG_HOME` defaults to `~/.config`; dir 0700, files 0600, logged in with
+`gh auth login --with-token --insecure-storage`). Owners are GitHub logins
+(letters, digits and inner hyphens, 1 to 39 characters), matched
+case-insensitively and stored lower-cased.
+
+```bash
+pkgmgr credentials github-readonly setup --owner OWNER [< token]
+pkgmgr credentials github-readonly check [--owner OWNER ...] [--repos OWNER/REPO ...] [--warn-days N]
+pkgmgr credentials github-readonly path --owner OWNER
+pkgmgr credentials github-readonly gh [--repo OWNER/REPO] -- GH_ARGS ...
+```
+
+| Action | Does |
+| --- | --- |
+| `setup --owner OWNER` | On a terminal a guided flow: it explains the token, opens `https://github.com/settings/personal-access-tokens/new` (and prints it), lists what to pick (resource owner OWNER, 90 days, all repositories, read-only Actions, Commit statuses, Contents, Issues, Metadata, Pull requests, no organization permission, naming the probed ones, and no account permission), reads the paste hidden, explains a malformed paste or a key that can write and asks again (3 tries), stores the token and runs `check` for OWNER. Without a terminal it reads the token from stdin. Either way it refuses the operator's own token (sha256 against `~/.config/gh`) before any request, refuses any token but a classic one with only `read:` scopes or a fine-grained one proven to lack every write permission probed below, prints what was proven, logs gh in under a temporary 0700 probe dir, then under the owner dir, and refuses unless gh in each answers with exactly the pasted token |
+| `check` | For every stored owner, or the given ones and the owners of `--repos`: modes, token variables in `environment.d`, shell files and this shell, that gh in the owner dir answers with the token its `hosts.yml` holds and that it differs from the operator's (sha256 compared), keyring shadowing, the read-only proof, the expiry (WARN within `--warn-days`, default 14), and per repository (the given ones, else one the token lists) read access, the job-log download of the newest finished job and the download of the newest artifact (WARN when there is none). Downloads count as readable on 200 or an unfollowed 302 |
+| `path --owner OWNER` | Prints the owner dir; exit 1 when it holds no well-formed token |
+| `gh [--repo OWNER/REPO] -- GH_ARGS` | Runs gh with `GH_CONFIG_DIR` of the owner taken from `--repo`, else from a `-R`/`--repo` in `GH_ARGS` that gh surely reads as one (`-R X`, `-RX`, `-R=X`, `--repo X`, `--repo=X`, also bundled as `-wR X`, not the value of another flag such as `--search -Rx/y`), else from `GH_REPO`, else from the current clone's github.com `origin` (https or ssh, any `*.github.com` host such as `ssh.github.com`), but only when `origin` is its only github.com remote and no gh default repository (`remote.*.gh-resolved`, set by `gh repo set-default`) is set, since gh would otherwise pick its base repository elsewhere. `--repo` only picks the owner and is not handed to gh. The arguments are read with the arity of the gh flags pkgmgr knows; a flag it does not know is read both as boolean and as taking a value, and every argument either reading names is checked. Without an owner, without a token stored for it, or when any of these names another owner, it exits 1 and gh never runs; no other token stands in: `-R`/`--repo`, `-o`/`--org`/`--owner`, `GH_REPO`, a github.com URL anywhere in the arguments (issue and pull request URLs included), a `repos/OWNER`, `orgs/OWNER` or `users/OWNER` path of `gh api` (with or without a leading `/` or the API host, also after `--`), the positional arguments of `gh repo SUBCOMMAND` (the owner of `gh repo list OWNER`) or, without a sure `-R`/`--repo` and without `GH_REPO`, a github.com remote or gh default repository of the current clone. It also exits 1 for what no owner can be proven for: `gh search`, `gh status`, `gh api graphql`, a `gh api` path other than those and `user`, `user/...`, `rate_limit` and `meta`, and a `gh repo` repository argument without an owner. It passes gh's exit code through. It checks only that a token is stored and does not run the read-only proof again. SSH host aliases from `~/.ssh/config` are not resolved, so a remote such as `git@work:OWNER/REPO` counts as no github.com remote |
+
+The read-only proof runs by direct HTTPS against `https://api.github.com`
+(no gh, no redirects followed). Only classic (`ghp_`) and fine-grained
+(`github_pat_`) personal access tokens are supported; any other kind (`ghu_`,
+`ghs_`, `gho_`, unknown) is refused by `setup` and fails `check` unprobed. A
+classic token passes only with an `X-OAuth-Scopes` header listing no write
+scope. A fine-grained token sends no scopes, so it is probed on a repository
+of the owner where a denied write says something about the token:
+`GET /repos/OWNER/REPO` must succeed and show it private, neither archived
+nor disabled, with admin permission for the user. It must be private
+because a fine-grained token reads every public repository, also one outside
+its resource owner or repository selection, where a write is denied with the
+same answer; reading a private repository proves it lies inside the token's
+grant. It must be administered by the user because the Administration,
+Secrets, Webhooks, Environments and alert probes need the admin role, so on a
+repository the user can only push to a denial there could stem from the role
+instead of the token. The first given repository must meet that, or the token
+is refused; without one, the first listed (`GET /user/repos`) repository that
+meets it is taken, and when none does the token is refused, since its write
+permissions cannot be proven missing, so the owner needs a private repository
+you administer. `GET /users/OWNER` must then name the owner a `User` or an
+`Organization`, or the token is refused; for an organization the
+organization probes below run as well. Each
+write request below has an invalid body or target, so it changes nothing even
+where the write is permitted, and must answer 403 with GitHub's message
+`Resource not accessible by personal access token`. When the answer carries
+`X-Accepted-GitHub-Permissions` (alternatives separated by `;`, each a `,`
+separated set of permissions required together), one alternative must require
+the probed permission with `write` and nothing else but `metadata=read`, which
+reading the probe repository proved; for a permission whose key GitHub does
+not document, any single write permission. An alternative that also requires
+another permission proves nothing, since the token may hold the probed write
+and lack only the other one. Any other answer, a 403 for an archived
+repository or a rate limit included, refuses the token with the permission
+named. A token that passes is proven to lack exactly these write permissions,
+which is what `setup` and `check` report; it is not proven read-only beyond
+them.
+
+Not probed, since no write request for them was found whose body or target
+is documented as invalid, so do not grant them: the repository permissions
+Discussions (no REST write), Dependabot secrets (`{}` is a valid body there),
+Merge queues, Code quality, Artifact metadata and every Codespaces permission;
+the account permissions Followers, Starring, Watching, Profile, Block another
+user, Interaction limits, Codespaces user secrets and every Copilot
+permission; and the organization permissions Blocking users (GitHub documents
+a 404 for a missing permission there, which proves nothing), Custom
+organization roles (no REST write), Custom repository roles (no fine-grained
+permission documented), Agent secrets, Agent variables, Campaigns, Hosted
+runner custom images, Issue fields, Issue types, Network configurations,
+Organization announcement banners, Organization codespaces, Organization
+codespaces secrets, Organization codespaces settings, Organization private
+registries, Personal access tokens, Personal access token requests and every
+Copilot permission. Workflows is not probed on its own: every REST write it
+allows (contents, git refs, releases) also needs Contents write, which is
+probed.
+
+The proof runs in `setup` and `check` only. The owner of a fine-grained token
+can change its permissions and repository selection later without changing
+the token, and `gh` does not notice that, so run `check` regularly (for
+example from a daily timer); it fails as soon as a write is no longer denied.
+
+| Permission | Probe | Why it cannot change anything |
+| --- | --- | --- |
+| Issues | `POST /repos/OWNER/REPO/issues` | `{}` lacks the required `title` |
+| Pull requests | `POST /repos/OWNER/REPO/pulls` | `{}` lacks the required `head` and `base` |
+| Contents | `POST /repos/OWNER/REPO/git/refs` | `{}` lacks the required `ref` and `sha` |
+| Commit statuses | `POST /repos/OWNER/REPO/statuses/<40 zeros>` | `{}` lacks the required `state` |
+| Actions | `POST /repos/OWNER/REPO/actions/workflows/<missing workflow>/dispatches` | missing workflow, `{}` lacks the required `ref` |
+| Administration | `PUT /repos/OWNER/REPO/topics` | `{}` lacks the required `names` |
+| Secrets | `PUT /repos/OWNER/REPO/actions/secrets/PKGMGR_GITHUB_READONLY_PROBE` | `{}` lacks the required `encrypted_value` and `key_id` |
+| Variables | `POST /repos/OWNER/REPO/actions/variables` | `{}` lacks the required `name` and `value` |
+| Webhooks | `PATCH /repos/OWNER/REPO/hooks/0` | no hook has the id 0 (`POST .../hooks` with `{}` is not documented as invalid) |
+| Deployments | `POST /repos/OWNER/REPO/deployments` | `{}` lacks the required `ref` |
+| Environments | `PUT /repos/OWNER/REPO/environments/<missing environment>/secrets/PKGMGR_GITHUB_READONLY_PROBE` | missing environment, `{}` lacks the required `encrypted_value` and `key_id` |
+| Dependabot alerts | `PATCH /repos/OWNER/REPO/dependabot/alerts/0` | alert numbers start at 1, so no alert 0 exists |
+| Code scanning alerts | `PATCH /repos/OWNER/REPO/code-scanning/alerts/0` | alert numbers start at 1, so no alert 0 exists |
+| Secret scanning alerts | `PATCH /repos/OWNER/REPO/secret-scanning/alerts/0` | alert numbers start at 1, so no alert 0 exists |
+| Repository security advisories | `POST /repos/OWNER/REPO/security-advisories` | `{}` lacks the required `summary`, `description` and `vulnerabilities` |
+| Attestations | `POST /repos/OWNER/REPO/attestations` | `{}` lacks the required `bundle` |
+| Pages | `POST /repos/OWNER/REPO/pages/deployments` | `{}` lacks the required `pages_build_version` and `oidc_token` |
+| Custom properties | `PATCH /repos/OWNER/REPO/properties/values` | `{}` lacks the required `properties` |
+| Git SSH keys | `POST /user/keys` | `{}` lacks the required `key` |
+| GPG keys | `POST /user/gpg_keys` | `{}` lacks the required `armored_public_key` |
+| SSH signing keys | `POST /user/ssh_signing_keys` | `{}` lacks the required `key` |
+| Email addresses | `POST /user/emails` | `{}` lacks the required `emails` |
+| Gists | `POST /gists` | `{}` lacks the required `files` |
+| Organization administration (organizations only) | `PUT /orgs/OWNER/actions/permissions` | `{}` lacks the required `enabled_repositories` |
+| Members (organizations only) | `POST /orgs/OWNER/teams` | `{}` lacks the required `name` |
+| Organization secrets (organizations only) | `PUT /orgs/OWNER/actions/secrets/PKGMGR_GITHUB_READONLY_PROBE` | `{}` lacks the required `encrypted_value`, `key_id` and `visibility` |
+| Organization variables (organizations only) | `POST /orgs/OWNER/actions/variables` | `{}` lacks the required `name`, `value` and `visibility` |
+| Organization webhooks (organizations only) | `POST /orgs/OWNER/hooks` | `{}` lacks the required `name` and `config` |
+| Organization projects (organizations only) | `POST /orgs/OWNER/projectsV2/0/drafts` | project numbers start at 1, and `{}` lacks the required `title` |
+| Self-hosted runners (organizations only) | `POST /orgs/OWNER/actions/runner-groups` | `{}` lacks the required `name` |
+| Organization dependabot secrets (organizations only) | `PUT /orgs/OWNER/dependabot/secrets/PKGMGR_GITHUB_READONLY_PROBE` | `{}` lacks the required `visibility` |
+| Organization custom property values (organizations only) | `PATCH /orgs/OWNER/properties/values` | `{}` lacks the required `repository_names` and `properties` |
+
+Exit codes: 0 OK (WARN lines allowed), 1 FAIL, 2 usage error. No action
+prints a token: lines show lengths and sha256 comparisons only, and every
+line passes a redaction. `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` and
+`GITHUB_ENTERPRISE_TOKEN` are stripped from every gh child.
+
+gh may answer from the system keyring (Secret Service over the D-Bus session
+bus) before a config dir's `hosts.yml`. When the stored token belongs to the
+same GitHub user as the operator's keyring login, a gh started with only
+`GH_CONFIG_DIR` set can then hand out the operator's write token. pkgmgr's own
+gh children therefore get an unreachable `DBUS_SESSION_BUS_ADDRESS` and no
+`DBUS_SESSION_BUS_PID`, while `check` also runs gh in its own environment with
+only `GH_CONFIG_DIR` set and fails when the answer differs from `hosts.yml`.
+The remedy is to set
+`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/pkgmgr-github-readonly-no-keyring`
+for every gh that uses an owner dir, or to log the operator's gh in again with
+`--insecure-storage` so the keyring holds no github.com entry.
+
 ---
 
 ### Workspaces
@@ -180,6 +317,71 @@ needed` when the settings file lists the directory (a running Claude session
 reloads it at once, so only a restart helps) or `restart: not enough, add it
 first`, since the workspace file alone grants nothing until a restart. Exit
 codes: 0 done, 1 `check` found the directory not writable, 2 usage error.
+
+---
+
+### Credential rotation
+
+`pkgmgr credentials rotate` walks the operator through replacing a
+credential, one step at a time: it says what happens, prints the exact URL of
+every browser step (and offers to open it with `xdg-open`), waits for a
+confirmation, verifies the result and ends with done or how to undo.
+
+| Command | Does |
+| --- | --- |
+| `pkgmgr credentials rotate list [--json]` | Every credential with its last rotation and pending state |
+| `pkgmgr credentials rotate start <name> [target] [options]` | Issues the new credential, keeps the old one usable, verifies |
+| `pkgmgr credentials rotate verify <name> [target]` | Checks that the new credential works |
+| `pkgmgr credentials rotate complete <name> [target] [--force]` | After the grace window (`--grace-hours` at start, default 24): revokes the old credential and stamps `<NAME>_LAST_ROTATED` |
+
+| Name | Target | Rotation |
+| --- | --- | --- |
+| `gh-cli` | | Revoke the GitHub CLI app (ends every gh token), `gh auth login --web`, sweep `.env`/`custom.env` under `--root` for `gho_` tokens and rewrite them on confirmation |
+| `github-secret` | `NAME` | New value from a hidden prompt, `gh secret set` through stdin in every `--repo`, checked by its updated time; `BOT_APP_CLIENT_ID`/`BOT_APP_PRIVATE_KEY` rotate a GitHub App key (`--app-url`) |
+| `pypi` | | Project-scoped token into the keyring entry `pkgmgr publish` reads |
+| `llm` | `openai`, `anthropic`, `openrouter` | Keyring, `API_<PROVIDER>_KEY` secret in every `--repo`, env files under `--root` by key name |
+| `ssh` | | `ssh-keygen` to `--key-path`, `gh ssh-key add`, `ssh -T git@github.com`; complete deletes the GitHub key matching `--old-key` |
+| `gpg` | | `gpg --quick-gen-key`, `gh gpg-key add`, `user.signingkey`, a signed throwaway commit; complete revokes the old key |
+| `docker` | `docker.io`, `ghcr.io` | `docker login --password-stdin` |
+| `claude` | | Logout and login of Claude Code; complete ends old sessions |
+| `pkgmgr-token` | | GitHub token in pkgmgr's keyring, checked with `gh api user` |
+| `provider-token` | `TELEGRAM_BOT_TOKEN`, `HETZNER_ROBOT_USER`, `HETZNER_ROBOT_PASSWORD` | BotFather `/revoke` or a Robot webservice password change, the new value replaced in place under `--key` (default: the name) in the YAML `--inventory-file`, checked with Telegram `getMe` or a Robot webservice call |
+
+A value never travels in an argument, a log line or the state file: it comes
+from a hidden prompt or from the tool that creates it, reaches other tools
+through stdin or a child's environment (the Telegram `getMe` URL, which
+carries the token by design, is requested in-process and never printed), and
+shows only as an `hmac-sha256:` digest prefix keyed with a random per-install
+key (`digest.key` beside the state file, mode 0600), so a digest gives no
+dictionary attack on an operator-chosen password. Keyring credentials keep the
+old value in a `_previous` entry until complete; a `start --force` over a
+pending rotation keeps the original old value and old key ids, and for `gpg`
+first deletes the new key of the abandoned start from GitHub (its local secret
+key stays in the keyring for the operator to remove). Env sweeps
+rewrite only lines that carry the old value and leave other values alone.
+complete refuses a rotation that never passed `verify` unless `--force`. The
+state lives in `$XDG_STATE_HOME/pkgmgr/credentials.json`
+(default `~/.local/state`, mode 0600) and holds names, timestamps, digests and
+non-secret references such as key ids. Steps that need a terminal (`gh auth
+login`, `ssh-keygen`, `gpg`) refuse to run without one.
+
+---
+
+### GitHub workflow approvals
+
+Workflow runs from fork PRs or bot PRs can stop in `action_required` until a
+maintainer approves them. `pkgmgr actions` finds and approves them through
+the `gh` CLI with your own `gh` login.
+
+| Command | Does |
+| --- | --- |
+| `pkgmgr actions pending [--owner OWNER ...] [--repos OWNER/REPO ...] [--json]` | Lists every run in `action_required` across the given repositories, or all non-archived repositories of the given owners; without either, the owners of the `github.com` repositories in the pkgmgr config. Each run shows repository, run id, workflow, event, branch, PRs, actor, creation time, URL and the approve command. Exits 1 only when an API call failed |
+| `pkgmgr actions approve OWNER/REPO RUN_ID [--yes]` | Fetches the run, refuses unless it is in `action_required`, shows what gets approved and asks `y/N` on a TTY; without a TTY it needs `--yes`. Then calls `POST /repos/{owner}/{repo}/actions/runs/{run_id}/approve`; a 403, 404 or 422 prints GitHub's message and exits 1 |
+
+`OWNER/REPO` and `RUN_ID` (digits only) are checked before any API call.
+Approving needs write access to the repository (`repo` scope or
+`actions:write`). A run in `waiting` waits on an environment protection
+rule instead; review that deployment on the run page.
 
 ---
 

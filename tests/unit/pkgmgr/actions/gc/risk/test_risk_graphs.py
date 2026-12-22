@@ -6,14 +6,18 @@ import unittest
 from unittest.mock import patch
 
 from tests.support.code_graph import write_graph
-from tests.unit.pkgmgr.actions.gc.risk.risk_fixture import RiskPlanFixture, write
+from tests.unit.pkgmgr.actions.gc.risk.risk_fixture import (
+    RiskPlanFixture,
+    start,
+    write,
+)
 
 
 class TestRiskGraphs(RiskPlanFixture, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         self.cache = os.environ["CBM_CACHE_DIR"]
-        self._start(patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": self.root}))
+        start(self, patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": self.root}))
         plain = os.path.join(self.root, "plain")
         os.makedirs(plain)
         gone = os.path.join(self.root, "gone")

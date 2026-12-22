@@ -182,7 +182,7 @@ class TestDiskReport(unittest.TestCase):
         with patch.object(
             walk_module,
             "is_foreign",
-            side_effect=lambda path, st: os.path.basename(path) == "new.txt",
+            side_effect=lambda path, _st: os.path.basename(path) == "new.txt",
         ):
             trees = {t["path"]: t for t in self._report()["worktrees"]}
 
