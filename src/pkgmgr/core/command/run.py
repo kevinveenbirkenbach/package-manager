@@ -9,11 +9,24 @@ from typing import Union
 CommandType = Union[str, list[str]]
 
 
+def start_command(cmd: CommandType, cwd: str | None = None) -> subprocess.Popen:
+    return subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        shell=isinstance(cmd, str),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1,
+    )
+
+
 def run_command(
     cmd: CommandType,
     cwd: str | None = None,
     preview: bool = False,
     allow_failure: bool = False,
+    process: subprocess.Popen | None = None,
 ) -> subprocess.CompletedProcess:
     """
     Run a command with live output while capturing stdout/stderr.
@@ -22,6 +35,7 @@ def run_command(
     - Output is captured in memory.
     - On failure, captured stdout/stderr are printed again so errors are never lost.
     - Command is executed exactly once.
+    - process: the command, already started by start_command(); None starts it.
     """
     display = cmd if isinstance(cmd, str) else " ".join(cmd)
     where = cwd or "."
@@ -32,15 +46,8 @@ def run_command(
 
     print(f"Running in '{where}': {display}")
 
-    process = subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        shell=isinstance(cmd, str),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        bufsize=1,
-    )
+    if process is None:
+        process = start_command(cmd, cwd)
 
     assert process.stdout is not None
     assert process.stderr is not None
