@@ -1,13 +1,12 @@
-# src/pkgmgr/cli/commands/config.py
-
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from pkgmgr.actions.config.add import config_add
 from pkgmgr.actions.config.init import config_init
@@ -33,40 +32,125 @@ def _load_user_config(user_config_path: str) -> dict[str, Any]:
     return load_user_config(user_config_path) or {"repositories": []}
 
 
-def _delete_entries(identifiers: list[str], user_config_path: str) -> None:
+def _fail(message: str, code: int) -> NoReturn:
+    """
+    Args:
+        message: what failed and the next step, printed to stderr.
+        code: the exit code, 2 for a usage error, else 1.
+    """
+    print(f"[ERROR] {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def _entry_id(entry: dict[str, Any]) -> str:
+    return f"{entry.get('provider')}/{entry.get('account')}/{entry.get('repository')}"
+
+
+def _explicit_identifiers(args, subcommand: str) -> list[str]:
+    """
+    Args:
+        args: the parsed arguments of ``config delete`` or ``config ignore``.
+        subcommand: the subcommand, for the message.
+
+    Returns:
+        The identifiers given on the command line.
+
+    Raises:
+        SystemExit: with code 2 when --all or no identifier was given.
+    """
+    if args.all or not args.identifiers:
+        _fail(
+            f"config {subcommand}: name each entry by its identifier; --all is "
+            "not accepted here. `pkgmgr config show` prints the config.",
+            2,
+        )
+    return args.identifiers
+
+
+def _matching_entries(
+    identifiers: list[str], user_config: dict[str, Any], subcommand: str, path: str
+) -> list[dict[str, Any]]:
+    """
+    Args:
+        identifiers: the identifiers given on the command line.
+        user_config: the loaded user config.
+        subcommand: the subcommand, for the message.
+        path: the user config path, for the message.
+
+    Returns:
+        The user config entries the identifiers name.
+
+    Raises:
+        SystemExit: with code 1 when no entry matches.
+    """
+    entries = resolve_repos(identifiers, user_config.get("repositories", []))
+    if not entries:
+        _fail(
+            f"config {subcommand}: no entry of {path} matches "
+            f"{', '.join(identifiers)}; nothing was changed. `pkgmgr config "
+            "show` prints the config, which also holds the defaults that "
+            "this command cannot change.",
+            1,
+        )
+    return entries
+
+
+def _delete_entries(
+    identifiers: list[str], user_config_path: str, preview: bool = False
+) -> None:
     """
     Args:
         identifiers: the repositories to drop from the user config.
         user_config_path: the user config, loaded and saved here while the
             caller holds its lock.
+        preview: print the entries that would be deleted and save nothing.
+
+    Raises:
+        SystemExit: with code 1 when no entry matches.
     """
     user_config = _load_user_config(user_config_path)
     repos = user_config.get("repositories", [])
-    to_delete = resolve_repos(identifiers, repos)
+    to_delete = _matching_entries(identifiers, user_config, "delete", user_config_path)
+    if preview:
+        for entry in to_delete:
+            print(f"[Preview] Would delete {_entry_id(entry)} from user config.")
+        return
     user_config["repositories"] = [entry for entry in repos if entry not in to_delete]
     save_user_config(user_config, user_config_path)
     print(f"Deleted {len(to_delete)} entries from user config.")
 
 
-def _set_ignore(identifiers: list[str], ignore: bool, user_config_path: str) -> None:
+def _set_ignore(
+    identifiers: list[str], ignore: bool, user_config_path: str, preview: bool = False
+) -> None:
     """
     Args:
         identifiers: the repositories whose ignore flag is set.
         ignore: the new value of the flag.
         user_config_path: the user config, loaded and saved here while the
             caller holds its lock.
+        preview: print the change and save nothing.
+
+    Raises:
+        SystemExit: with code 1 when no entry matches.
     """
     user_config = _load_user_config(user_config_path)
+    matching = _matching_entries(identifiers, user_config, "ignore", user_config_path)
     keys = {
         (mod.get("provider"), mod.get("account"), mod.get("repository"))
-        for mod in resolve_repos(identifiers, user_config.get("repositories", []))
+        for mod in matching
     }
     for entry in user_config["repositories"]:
         key = (entry.get("provider"), entry.get("account"), entry.get("repository"))
-        if key in keys:
-            entry["ignore"] = ignore
-            print(f"Set ignore for {key} to {entry['ignore']}")
-    save_user_config(user_config, user_config_path)
+        if key not in keys:
+            continue
+        if preview:
+            print(f"[Preview] Would set ignore for {key} to {ignore}")
+            continue
+        entry["ignore"] = ignore
+        print(f"Set ignore for {key} to {entry['ignore']}")
+    if not preview:
+        save_user_config(user_config, user_config_path)
 
 
 def _find_defaults_source_dir() -> str | None:
@@ -120,31 +204,89 @@ def _update_default_configs(user_config_path: str) -> None:
 
 
 def _edit_user_config(user_config_path: str) -> None:
+    """
+    Args:
+        user_config_path: the user config opened in nano; its directory is
+            created when missing.
+
+    Raises:
+        SystemExit: with nano's exit code when it is not 0, or with code 1
+            when nano is not installed.
+    """
     edit_path = os.path.expanduser(user_config_path)
     edit_dir = os.path.dirname(edit_path)
     if edit_dir:
         os.makedirs(edit_dir, exist_ok=True)
-    returncode = subprocess.call(["nano", edit_path])
+    try:
+        returncode = subprocess.call(["nano", edit_path])
+    except FileNotFoundError:
+        _fail(
+            "config edit: the editor nano is not installed. Install nano, or "
+            f"open {edit_path} in another editor.",
+            1,
+        )
     if returncode != 0:
         sys.exit(returncode)
 
 
+def _show(args, user_config_path: str) -> None:
+    """
+    Args:
+        args: the parsed ``config show`` arguments.
+        user_config_path: the user config.
+
+    Raises:
+        SystemExit: with code 1 when identifiers were given and none names an
+            entry of the user config.
+    """
+    if args.all or (not args.identifiers):
+        show_config([], user_config_path, full_config=True)
+        return
+    user_config = _load_user_config(user_config_path)
+    selected = resolve_repos(args.identifiers, user_config.get("repositories", []))
+    if not selected:
+        _fail(
+            f"config show: no entry of {user_config_path} matches "
+            f"{', '.join(args.identifiers)}. `pkgmgr config show` without an "
+            "identifier prints the whole config, the defaults included.",
+            1,
+        )
+    show_config(selected, user_config_path, full_config=False)
+
+
+def _write_entries(args, user_config_path: str) -> None:
+    """
+    Args:
+        args: the parsed ``config delete`` or ``config ignore`` arguments.
+        user_config_path: the user config; a dry run reads it without the
+            lock, a write holds the lock from load to save.
+
+    Raises:
+        SystemExit: with code 2 without identifiers, 1 when none matches.
+    """
+    identifiers = _explicit_identifiers(args, args.subcommand)
+    preview = getattr(args, "preview", False)
+    with nullcontext() if preview else user_config_lock(user_config_path):
+        if args.subcommand == "delete":
+            _delete_entries(identifiers, user_config_path, preview)
+        else:
+            _set_ignore(identifiers, args.set == "true", user_config_path, preview)
+
+
 def handle_config(args, ctx: CLIContext) -> None:
     """
-    Handle 'pkgmgr config' subcommands.
+    Args:
+        args: the parsed ``pkgmgr config`` arguments.
+        ctx: the CLI context with the user config path.
+
+    Raises:
+        SystemExit: with code 2 on a usage error, 1 when the subcommand
+            failed, or the editor's exit code.
     """
     user_config_path = ctx.user_config_path
 
     if args.subcommand == "show":
-        if args.all or (not args.identifiers):
-            show_config([], user_config_path, full_config=True)
-        else:
-            user_config = _load_user_config(user_config_path)
-            selected = resolve_repos(
-                args.identifiers, user_config.get("repositories", [])
-            )
-            if selected:
-                show_config(selected, user_config_path, full_config=False)
+        _show(args, user_config_path)
         return
 
     if args.subcommand == "add":
@@ -165,31 +307,12 @@ def handle_config(args, ctx: CLIContext) -> None:
             )
         return
 
-    if args.subcommand == "delete":
-        if args.all or not args.identifiers:
-            print(
-                "[ERROR] 'config delete' requires explicit identifiers. "
-                "Use 'config show' to inspect entries."
-            )
-            return
-        with user_config_lock(user_config_path):
-            _delete_entries(args.identifiers, user_config_path)
-        return
-
-    if args.subcommand == "ignore":
-        if args.all or not args.identifiers:
-            print(
-                "[ERROR] 'config ignore' requires explicit identifiers. "
-                "Use 'config show' to inspect entries."
-            )
-            return
-        with user_config_lock(user_config_path):
-            _set_ignore(args.identifiers, args.set == "true", user_config_path)
+    if args.subcommand in ("delete", "ignore"):
+        _write_entries(args, user_config_path)
         return
 
     if args.subcommand == "update":
         _update_default_configs(user_config_path)
         return
 
-    print(f"Unknown config subcommand: {args.subcommand}")
-    sys.exit(2)
+    _fail(f"config: unknown subcommand {args.subcommand}", 2)
