@@ -1,0 +1,74 @@
+# install, update, deinstall, delete
+
+These four commands put the commands of repositories onto the machine and
+take them off again.
+
+| Command | Changes | Dry run |
+| --- | --- | --- |
+| `install` | clones a missing repository, installs it, links its command | `--preview` |
+| `update` | runs `git pull`, then `install` | `--preview` |
+| `deinstall` | removes the command link and runs `make deinstall` | `--preview`, after the question |
+| `delete` | deletes the whole repository directory from disk | `--preview`, after the question |
+
+## install
+
+```bash
+pkgmgr install mytool
+pkgmgr install --all --preview
+```
+
+For each selected repository `install` clones it when its directory is
+missing, compares it with the `verified` entry of its config, and then
+installs it. Six installers exist, in this order of preference: Makefile,
+Arch PKGBUILD, Debian control, RPM spec, Nix flake and Python.
+
+| Option | Meaning |
+| --- | --- |
+| `--update` | run the installers again although the command is installed already |
+| `--clone-mode ssh\|https\|shallow` | how a missing repository is cloned; default `ssh` |
+| `--no-verification` | skip the comparison with the `verified` entry |
+| `--quiet` | leave out warnings and info messages |
+| `--silent` | continue with the next repository when one fails, and exit 0 |
+| `--dependencies` | has no effect: no installer reads it |
+
+## update
+
+```bash
+pkgmgr update --all
+pkgmgr update mytool --system
+```
+
+`update` pulls each selected repository and installs it again. A
+repository that fails does not stop the others. At the end pkgmgr lists
+the failures and exits 1, unless `--silent` is given.
+
+`--system` also runs the update commands of the operating system after
+the repositories.
+
+## deinstall
+
+```bash
+pkgmgr deinstall mytool
+```
+
+`deinstall` asks, then removes the command link of the repository from the
+binaries directory. When the repository has a Makefile it then runs
+`make deinstall`. The repository directory stays.
+
+## delete
+
+```bash
+pkgmgr delete mytool
+```
+
+`delete` asks `Are you sure you want to delete directory ...`, and on `y`
+removes the whole directory of the repository from disk, with every
+uncommitted change and every commit that is not pushed. The config entry
+stays, so `pkgmgr install` can clone it again.
+
+With `--preview` the question is still asked. After `y` pkgmgr prints what
+it would delete and deletes nothing.
+
+The help line of `delete` in pkgmgr itself still reads "Delete
+repository/repositories alias links to executables". That line is wrong:
+`deinstall` removes the links, `delete` removes the directory.
