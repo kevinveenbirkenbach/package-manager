@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import tempfile
 import unittest
 from pathlib import Path
@@ -79,6 +80,13 @@ class TestSourcePolicy(unittest.TestCase):
                 read_allowed(str(link), policy)
 
     def test_read_refuses_a_fifo_or_folder_and_closes_it(self) -> None:
+        def blocked(_signum: int, _frame: object) -> None:
+            raise AssertionError("reading the FIFO blocked")
+
+        previous = signal.signal(signal.SIGALRM, blocked)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        self.addCleanup(signal.alarm, 0)
+        signal.alarm(5)
         with tempfile.TemporaryDirectory() as tmp:
             keys = Path(tmp).resolve()
             os.mkfifo(keys / "pipe.pem")
