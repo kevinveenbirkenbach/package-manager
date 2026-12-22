@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import errno
 import io
+import os
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
@@ -62,12 +65,25 @@ class CreateTests(unittest.TestCase):
         self.assertEqual(err, "")
 
     def test_a_dry_run_that_misses_the_directory_ends_with_a_message(self):
+        missing = os.path.join(tempfile.gettempdir(), "pkgmgr-test-never-created")
         code, _created, _out, err = self._create(
-            ["github.com/alice/demo", "--preview"], FileNotFoundError("no dir")
+            ["github.com/alice/demo", "--preview"],
+            FileNotFoundError(errno.ENOENT, "No such file or directory", missing),
         )
 
         self.assertEqual(code, 1)
         self.assertIn("github.com/alice/demo", err)
+
+    def test_a_dry_run_does_not_hide_a_missing_program(self):
+        args = create_parser("").parse_args(
+            ["create", "github.com/alice/demo", "--preview"]
+        )
+        missing_program = FileNotFoundError(errno.ENOENT, "No such file", "git")
+        with (
+            patch.object(repos, "create_repo", side_effect=missing_program),
+            self.assertRaises(FileNotFoundError),
+        ):
+            dispatch.dispatch_command(args, _ctx())
 
     def test_a_missing_file_in_a_real_run_is_not_hidden(self):
         args = create_parser("").parse_args(["create", "github.com/alice/demo"])

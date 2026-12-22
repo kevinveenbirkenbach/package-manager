@@ -263,12 +263,14 @@ def _create_one(identifier: str, args, ctx: CLIContext) -> bool:
         )
         return False
     except FileNotFoundError as error:
-        if not args.preview:
+        missing = str(error.filename or "")
+        if not args.preview or not os.path.isabs(missing) or os.path.isdir(missing):
             raise
         print(
-            f"[ERROR] create: the dry run for {identifier} ends at the check "
-            "of the remote, which needs the directory that only a real run "
-            f"creates ({error}). The steps above are complete.",
+            f"[ERROR] create: the dry run for {identifier} stops at a git "
+            f"step that needs the directory {missing}, which only a real "
+            "run creates. The steps after it, such as setting the origin "
+            "remote and the push of --remote, are not shown.",
             file=sys.stderr,
         )
         return False
