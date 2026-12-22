@@ -20,4 +20,4 @@ def tracked_changes(cwd: str = ".") -> str:
       The tracked files that differ from HEAD, as git status lists them;
       empty when the working tree is the commit.
     """
-    return run(["status", "--porcelain", "--untracked-files=no"], cwd=cwd)
+    return run(["status", "--porcelain", "--untracked-files=no"], cwd=cwd, scan=True)

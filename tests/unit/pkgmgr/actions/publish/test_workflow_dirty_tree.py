@@ -80,6 +80,38 @@ class TestPublishDirtyTree(unittest.TestCase):
             for call in mock_run.call_args_list
         )
 
+    def _name_a_program(self) -> Path:
+        """
+        Returns:
+          The file that exists once git has run the program which the
+          repository's own configuration names as monitor and as filter.
+        """
+        marker = self.repo.parent / f"{self.repo.name}.ran"
+        self.addCleanup(marker.unlink, missing_ok=True)
+        program = self.repo / ".git" / "program.sh"
+        program.write_text(f"#!/bin/sh\ntouch {marker}\ncat\n")
+        program.chmod(0o755)
+        self._git("config", "core.fsmonitor", str(program))
+        self._git("config", "filter.any.clean", str(program))
+        (self.repo / ".git" / "info" / "attributes").write_text("* filter=any\n")
+        return marker
+
+    def test_a_preview_runs_no_program_the_repository_names(self) -> None:
+        marker = self._name_a_program()
+        (self.repo / "module.py").write_text("VALUE = 2\n")
+
+        with redirect_stdout(io.StringIO()):
+            publish(repo={}, repo_dir=str(self.repo), preview=True)
+
+        self.assertFalse(marker.exists())
+
+    def test_the_check_runs_no_monitor_the_repository_names(self) -> None:
+        marker = self._name_a_program()
+        self._git("config", "--unset", "filter.any.clean")
+
+        self.assertTrue(self._built())
+        self.assertFalse(marker.exists())
+
     def test_the_tagged_commit_is_built(self) -> None:
         self.assertTrue(self._built())
 

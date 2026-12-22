@@ -102,18 +102,18 @@ def publish(
     tag = max(tags, key=SemVer.parse)
     target = targets[0]
 
+    print(f"[INFO] Publishing {target.project} for tag {tag}")
+
+    if preview:
+        print("[PREVIEW] Would build and upload to PyPI.")
+        return
+
     dirty = tracked_changes(cwd=repo_dir)
     if dirty:
         raise RuntimeError(
             f"Tracked changes in {repo_dir}; the package for {tag} would be "
             f"built from them instead of the tagged commit:\n{dirty}"
         )
-
-    print(f"[INFO] Publishing {target.project} for tag {tag}")
-
-    if preview:
-        print("[PREVIEW] Would build and upload to PyPI.")
-        return
 
     with tempfile.TemporaryDirectory() as out:
         _upload(target, os.path.abspath(repo_dir), out, interactive, allow_prompt)
