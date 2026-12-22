@@ -2,12 +2,23 @@ from __future__ import annotations
 
 import argparse
 
+from pkgmgr.cli.helptext import ExamplesHelpFormatter, examples
 from pkgmgr.core.credentials.rotation import DEFAULT_GRACE_HOURS, HANDLERS
 
 from .github_readonly import add_github_readonly_subparser
 
 
 def _positive_float(value: str) -> float:
+    """
+    Args:
+        value: the text given for --grace-hours.
+
+    Returns:
+        The number, when it is above 0.
+
+    Raises:
+        argparse.ArgumentTypeError: the number is 0 or below.
+    """
     number = float(value)
     if number <= 0:
         raise argparse.ArgumentTypeError(f"must be positive, got {value}")
@@ -15,6 +26,11 @@ def _positive_float(value: str) -> float:
 
 
 def _credential_parent() -> argparse.ArgumentParser:
+    """
+    Returns:
+        The arguments that start, verify and complete share: the
+        credential, its target and where its copies live.
+    """
     parent = argparse.ArgumentParser(add_help=False)
     parent.add_argument("name", choices=sorted(HANDLERS), help="Credential to rotate.")
     parent.add_argument(
@@ -57,24 +73,56 @@ def _credential_parent() -> argparse.ArgumentParser:
 
 
 def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
-    credentials = subparsers.add_parser("credentials", help="Manage credentials.")
+    """
+    Args:
+        subparsers: the top-level subparsers that get ``credentials``.
+    """
+    credentials = subparsers.add_parser(
+        "credentials",
+        help=(
+            "Store read-only GitHub tokens and replace credentials step by "
+            "step: github-readonly, rotate."
+        ),
+    )
     credentials_sub = credentials.add_subparsers(
-        dest="credentials_command", required=True
+        dest="credentials_command",
+        title="subcommands",
+        metavar="<subcommand>",
+        required=True,
     )
     add_github_readonly_subparser(credentials_sub)
     rotate = credentials_sub.add_parser(
         "rotate",
-        help="Rotate a credential with a guided start, verify and complete.",
+        help=(
+            "Replace a credential in three guided steps: start, verify, "
+            "complete. complete revokes the old one."
+        ),
         description=(
             "Guided credential rotation. start issues the new credential and keeps "
             "the old one usable; complete revokes the old one after the grace window "
             "and stamps <NAME>_LAST_ROTATED. Values are read from a hidden prompt "
             "or written by the tool itself, never taken from arguments or printed."
         ),
+        epilog=examples(
+            "pkgmgr credentials rotate list",
+            "pkgmgr credentials rotate start ssh",
+            "pkgmgr credentials rotate verify ssh",
+            "pkgmgr credentials rotate complete ssh",
+        ),
+        formatter_class=ExamplesHelpFormatter,
     )
-    actions = rotate.add_subparsers(dest="rotate_action", required=True)
+    actions = rotate.add_subparsers(
+        dest="rotate_action",
+        title="subcommands",
+        metavar="<subcommand>",
+        required=True,
+    )
     list_parser = actions.add_parser(
-        "list", help="List credentials, last rotation and pending state."
+        "list",
+        help=(
+            "List the credentials with their last rotation and any pending "
+            "one. Reads only."
+        ),
     )
     list_parser.add_argument(
         "--json", action="store_true", help="Print the rows as JSON."
@@ -83,20 +131,36 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
     parent = _credential_parent()
     _add_start_parser(actions, parent)
     actions.add_parser(
-        "verify", parents=[parent], help="Check that the new credential works."
+        "verify",
+        parents=[parent],
+        help="Check that the new credential works. Changes nothing.",
     )
     actions.add_parser(
         "complete",
         parents=[parent],
-        help="Revoke the old credential and stamp the rotation.",
+        help=(
+            "Revoke the old credential and record the rotation date. The "
+            "old credential stops working."
+        ),
     )
 
 
 def _add_start_parser(
     actions: argparse._SubParsersAction, parent: argparse.ArgumentParser
 ) -> None:
+    """
+    Args:
+        actions: the subparsers of ``credentials rotate`` that get
+            ``start``.
+        parent: the arguments shared with verify and complete.
+    """
     start = actions.add_parser(
-        "start", parents=[parent], help="Issue the new credential."
+        "start",
+        parents=[parent],
+        help=(
+            "Issue the new credential and store it where the old one is "
+            "used; the old one keeps working."
+        ),
     )
     start.add_argument(
         "--grace-hours",
