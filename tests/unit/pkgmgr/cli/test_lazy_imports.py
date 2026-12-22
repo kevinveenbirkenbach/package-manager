@@ -6,9 +6,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from functools import partial
+from importlib import import_module
 from pathlib import Path
 
 import pkgmgr
+from pkgmgr.cli.dispatch import (
+    _HANDLERS_WITH_SELECTION,
+    _HANDLERS_WITHOUT_SELECTION,
+)
 from pkgmgr.cli.parser import _REGISTRARS, create_parser
 
 _REPORT = """
@@ -33,11 +39,12 @@ def _subparsers(parser: argparse.ArgumentParser) -> argparse._SubParsersAction:
 class TestImportedModules(unittest.TestCase):
     def _run(self, *argv: str) -> subprocess.CompletedProcess:
         source = str(Path(pkgmgr.__file__).resolve().parents[1])
+        path = os.pathsep.join([source, *filter(None, sys.path)])
         with tempfile.TemporaryDirectory() as home:
             return subprocess.run(
                 [sys.executable, "-c", _REPORT, *argv],
                 cwd=home,
-                env={**os.environ, "HOME": home, "PYTHONPATH": source},
+                env={**os.environ, "HOME": home, "PYTHONPATH": path},
                 capture_output=True,
                 text=True,
                 check=False,
@@ -65,6 +72,14 @@ class TestImportedModules(unittest.TestCase):
         self.assertIn("unrecognized arguments: --no-such-flag", result.stderr)
         for command in ("archive", "pull", "worktree"):
             self.assertIn(command, result.stderr.partition("error:")[0])
+
+    def test_every_handler_named_in_the_tables_exists(self) -> None:
+        handlers = {**_HANDLERS_WITH_SELECTION, **_HANDLERS_WITHOUT_SELECTION}
+        for command, handler in handlers.items():
+            if isinstance(handler, partial):
+                with self.subTest(command=command):
+                    module, name = handler.args
+                    self.assertTrue(callable(getattr(import_module(module), name)))
 
 
 class TestParserOfOneCommand(unittest.TestCase):
