@@ -14,6 +14,7 @@ from .check import (
 from .guided import Step
 from .live import LiveError, Unreadable, gh_get, gh_list
 from .secrets import Rotation, SecretWrite, one_stdin_reader, secret_writes
+from .sources import SOURCES_KEY
 
 PROTECTION_KEYS = (
     "required_status_checks",
@@ -78,12 +79,15 @@ class Plan:
             self.holding.append(part)
 
 
-def plan(declaration: dict[str, Any], slug: str, rotation: Rotation) -> Plan:
+def plan(
+    declaration: dict[str, Any], slug: str, rotation: Rotation, pinned: int | None
+) -> Plan:
     """
     Args:
         declaration: The merged declaration that load() returned.
         slug: owner/name of the GitHub repository to write to.
         rotation: Which secrets that exist by name to send again.
+        pinned: The repository id a scoped secret grant pins, or None.
 
     Returns:
         The writes for every part --check reports as drift, none for a part
@@ -91,11 +95,13 @@ def plan(declaration: dict[str, Any], slug: str, rotation: Rotation) -> Plan:
         requests are made.
 
     Raises:
-        LiveError: The repository cannot be read, a declared reviewer
-            does not exist, more than one secret would read stdin, or a
-            secret picked by --rotate cannot be sent in this run.
+        LiveError: The repository cannot be read, its id is not the pinned
+            one, a declared reviewer does not exist, more than one secret
+            would read stdin, or a secret picked by --rotate cannot be sent
+            in this run.
     """
     repo = repository(slug)
+    require_pinned(slug, repo, pinned)
     result = Plan()
     for section, planner in _PLANNERS.items():
         if not declaration.get(section):
@@ -105,6 +111,23 @@ def plan(declaration: dict[str, Any], slug: str, rotation: Rotation) -> Plan:
     _secrets(result, declaration, slug, repo, rotation)
     _archive_last(result, slug)
     return result
+
+
+def require_pinned(slug: str, repo: dict, pinned: int | None) -> None:
+    """
+    Args:
+        slug: owner/name the repository object was read for.
+        repo: The repository object GitHub returned for slug.
+        pinned: The repository id a scoped secret grant pins, or None.
+
+    Raises:
+        LiveError: pinned is set and the repository's id differs.
+    """
+    if pinned is not None and repo.get("id") != pinned:
+        raise LiveError(
+            f"{SOURCES_KEY}.{slug}.id: pins repository {pinned}, "
+            f"but GitHub's {slug} is {repo.get('id')}"
+        )
 
 
 def _secrets(

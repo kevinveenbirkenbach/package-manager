@@ -18,7 +18,7 @@ from pkgmgr.actions.repository.configure.live import (
     gh_write,
     origin_slug,
 )
-from pkgmgr.actions.repository.configure.plan import plan
+from pkgmgr.actions.repository.configure.plan import plan, require_pinned
 from pkgmgr.actions.repository.configure.secrets import (
     Rotation,
     SecretWrite,
@@ -27,11 +27,7 @@ from pkgmgr.actions.repository.configure.secrets import (
     declared_secrets,
     read_value,
 )
-from pkgmgr.actions.repository.configure.sources import (
-    SOURCES_KEY,
-    SourcePolicy,
-    source_policy,
-)
+from pkgmgr.actions.repository.configure.sources import SourcePolicy, source_policy
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.config.load import load_user_config
 
@@ -51,7 +47,7 @@ def handle_repo(args, ctx: CLIContext) -> None:
         if args.check:
             _check(slug, declaration)
         elif args.dry_run:
-            _dry_run(slug, declaration, rotation)
+            _dry_run(slug, declaration, rotation, policy.repository_id)
         else:
             _apply(slug, declaration, rotation, policy)
     except LiveError as exc:
@@ -70,19 +66,12 @@ def _declaration(
     slug = origin_slug(directory)
     policy = _policy(ctx.user_config_path, slug)
     check_sources(declared_secrets(declaration), policy)
-    _check_pinned(slug, policy)
     return declaration, policy, slug
 
 
-def _check_pinned(slug: str, policy: SourcePolicy) -> None:
-    if policy.repository_id is None:
-        return
-    live = repository(slug).get("id")
-    if live != policy.repository_id:
-        raise LiveError(
-            f"{SOURCES_KEY}.{slug}.id: pins repository {policy.repository_id}, "
-            f"but GitHub's {slug} is {live}"
-        )
+def _recheck_pinned(slug: str, pinned: int | None) -> bool:
+    require_pinned(slug, repository(slug), pinned)
+    return True
 
 
 def _policy(user_config_path: str, slug: str) -> SourcePolicy:
@@ -102,8 +91,10 @@ def _fail(message: str) -> None:
     sys.exit(2)
 
 
-def _dry_run(slug: str, declaration: dict, rotation: Rotation) -> None:
-    writes = plan(declaration, slug, rotation)
+def _dry_run(
+    slug: str, declaration: dict, rotation: Rotation, pinned: int | None
+) -> None:
+    writes = plan(declaration, slug, rotation, pinned)
     print(yaml.safe_dump(declaration, sort_keys=False), end="")
     ordered = writes.ordered()
     for item in ordered:
@@ -122,11 +113,14 @@ def _comment(text: str) -> str:
 def _apply(
     slug: str, declaration: dict, rotation: Rotation, policy: SourcePolicy
 ) -> None:
-    writes = plan(declaration, slug, rotation)
+    pinned = policy.repository_id
+    writes = plan(declaration, slug, rotation, pinned)
     values = iter([read_value(secret, policy) for secret in writes.secrets])
     ordered = writes.ordered()
+    checked = pinned is None
     for item in ordered:
         if isinstance(item, SecretWrite):
+            checked = checked or _recheck_pinned(slug, pinned)
             gh_secret_set(slug, item.environment, item.item["name"], next(values))
         else:
             gh_write(item.method, item.path, item.body)
