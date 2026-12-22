@@ -24,8 +24,8 @@ coordinates the development, build and release steps around it.
 pkgmgr also publishes Docker images. They contain the whole pkgmgr tool
 chain and can serve as the same base system on every machine, in every
 pipeline and for every team. [Infinito.Nexus](https://s.infinito.nexus/code)
-uses them to stay independent of the distribution. See
-[Docker images](docker-images.md).
+uses them to keep complex systems independent of the distribution and
+reproducible. See [Docker images](docker-images.md).
 
 ## What it does
 
