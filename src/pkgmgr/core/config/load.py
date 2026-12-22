@@ -42,6 +42,7 @@ from typing import Any
 import yaml
 
 Repo = dict[str, Any]
+SHIPPED_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 # ---------------------------------------------------------------------------
@@ -146,14 +147,19 @@ def _is_directory(path: Path) -> bool:
     return mode is not None and stat.S_ISDIR(mode)
 
 
-def _load_yaml_file(path: Path) -> dict[str, Any]:
+def _load_yaml_file(path: Path, loader: type = yaml.SafeLoader) -> dict[str, Any]:
     """
-    Load a single YAML file as dict. Non-dicts yield {}.
+    Args:
+      path: The YAML file.
+      loader: The safe YAML loader that parses it.
+
+    Returns:
+      The parsed mapping; {} for a missing file or anything but a mapping.
     """
     if not _is_regular_file(path):
         return {}
     with path.open("r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
+        data = yaml.load(f, Loader=loader) or {}
     if not isinstance(data, dict):
         return {}
     return data
@@ -245,11 +251,15 @@ def load_user_config(user_config_path: str) -> dict[str, Any]:
 def _load_layer_dir(
     config_dir: Path,
     skip_filename: str | None = None,
+    loader: type = yaml.SafeLoader,
 ) -> dict[str, Any]:
     """
     Load all *.yml/*.yaml from a directory as layered defaults.
 
     - skip_filename: filename (e.g. "config.yaml") to ignore.
+    - loader: safe YAML loader. libyaml's SHIPPED_LOADER is for files of the
+      package only: it accepts some invalid YAML, such as a trailing tab, that
+      yaml.SafeLoader refuses in a file a user wrote.
 
     Returns:
       {
@@ -276,7 +286,7 @@ def _load_layer_dir(
     yaml_files.sort(key=lambda p: p.name)
 
     for path in yaml_files:
-        data = _load_yaml_file(path)
+        data = _load_yaml_file(path, loader)
         repos = data.pop("repositories", None)
         if isinstance(repos, list):
             _merge_repo_lists(
@@ -317,7 +327,7 @@ def _load_defaults_from_package_or_project() -> dict[str, Any]:
         candidates.append(repo_root / "config")
 
     for cand in candidates:
-        defaults = _load_layer_dir(cand, skip_filename=None)
+        defaults = _load_layer_dir(cand, loader=SHIPPED_LOADER)
         if defaults["directories"] or defaults["repositories"]:
             return defaults
 
