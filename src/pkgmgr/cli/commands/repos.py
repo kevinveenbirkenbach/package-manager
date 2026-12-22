@@ -10,6 +10,7 @@ from pkgmgr.actions.repository.delete import delete_repos
 from pkgmgr.actions.repository.list import list_repositories
 from pkgmgr.actions.repository.status import status_repos
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.errors import fail, fail_without_selection
 from pkgmgr.core.command.run import run_command
 from pkgmgr.core.repository.dir import get_repo_dir
 
@@ -112,42 +113,14 @@ def handle_repos_command(
     # path
     # ------------------------------------------------------------
     if args.command == "path":
-        if not selected:
-            print("[pkgmgr] No repositories selected for path.")
-            return
-
-        for repository in selected:
-            try:
-                repo_dir = _resolve_repository_directory(repository, ctx)
-            except (AttributeError, KeyError, TypeError, ValueError) as exc:
-                ident = (
-                    f"{repository.get('provider', '?')}/"
-                    f"{repository.get('account', '?')}/"
-                    f"{repository.get('repository', '?')}"
-                )
-                print(f"[WARN] Could not resolve directory for {ident}: {exc}")
-                continue
-
-            print(repo_dir)
+        _print_paths(args, ctx, selected)
         return
 
     # ------------------------------------------------------------
     # shell
     # ------------------------------------------------------------
     if args.command == "shell":
-        if not args.shell_command:
-            print("[ERROR] 'shell' requires a command via -c/--command.")
-            sys.exit(2)
-
-        command_to_run = " ".join(args.shell_command)
-        for repository in selected:
-            repo_dir = _resolve_repository_directory(repository, ctx)
-            print(f"Executing in '{repo_dir}': {command_to_run}")
-            run_command(
-                command_to_run,
-                cwd=repo_dir,
-                preview=args.preview,
-            )
+        _run_shell(args, ctx, selected)
         return
 
     # ------------------------------------------------------------
@@ -180,6 +153,69 @@ def handle_repos_command(
 
     print(f"[ERROR] Unknown repos command: {args.command}")
     sys.exit(2)
+
+
+def _print_paths(args, ctx: CLIContext, selected: list[Repository]) -> None:
+    """
+    Args:
+        args: the parsed path arguments.
+        ctx: the CLI context.
+        selected: the repositories whose directories go to stdout, one per
+            line; a directory that cannot be resolved is reported on stderr.
+
+    Raises:
+        SystemExit: with code 1 when no repository is selected.
+    """
+    if not selected:
+        fail_without_selection("path", args)
+
+    for repository in selected:
+        try:
+            repo_dir = _resolve_repository_directory(repository, ctx)
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            ident = (
+                f"{repository.get('provider', '?')}/"
+                f"{repository.get('account', '?')}/"
+                f"{repository.get('repository', '?')}"
+            )
+            print(
+                f"[WARN] Could not resolve directory for {ident}: {exc}",
+                file=sys.stderr,
+            )
+            continue
+
+        print(repo_dir)
+
+
+def _run_shell(args, ctx: CLIContext, selected: list[Repository]) -> None:
+    """
+    Args:
+        args: the parsed shell arguments with shell_command and preview.
+        ctx: the CLI context.
+        selected: the repositories the command runs in, in order.
+
+    Raises:
+        SystemExit: with code 2 without a command, 1 when no repository is
+            selected, or the exit code of the first failing command.
+    """
+    if not args.shell_command:
+        fail(
+            "shell: no command given. Put it after -c, for example "
+            "`pkgmgr shell --all -c git status`.",
+            2,
+        )
+    if not selected:
+        fail_without_selection("shell", args)
+
+    command_to_run = " ".join(args.shell_command)
+    for repository in selected:
+        repo_dir = _resolve_repository_directory(repository, ctx)
+        print(f"Executing in '{repo_dir}': {command_to_run}")
+        run_command(
+            command_to_run,
+            cwd=repo_dir,
+            preview=args.preview,
+        )
 
 
 def _create_all(args, ctx: CLIContext) -> None:

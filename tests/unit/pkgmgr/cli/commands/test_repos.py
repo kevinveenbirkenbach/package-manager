@@ -11,7 +11,7 @@ Goals:
   * "path" should:
       - print repo["directory"] if present
       - fall back to get_repo_dir(ctx.repositories_base_dir, repo) otherwise
-      - handle "no selected repos" gracefully
+      - fail on stderr with exit code 1 when no repository is selected
 
   * "shell" should:
       - resolve the directory via _resolve_repository_directory(...)
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import io
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -123,10 +123,10 @@ class TestReposCommand(unittest.TestCase):
         self.assertIn("/resolved/from/get_repo_dir", output)
         mock_get_repo_dir.assert_called_once_with("/base/dir", repos[0])
 
-    def test_path_with_no_selected_repos_prints_message(self) -> None:
+    def test_path_with_no_selected_repos_fails_on_stderr(self) -> None:
         """
-        When 'selected' is empty, the 'path' command should print a friendly
-        message and not raise.
+        When 'selected' is empty, 'path' prints nothing to stdout, which a
+        script reads as the directory, and exits with code 1.
         """
         ctx = self._make_ctx(repositories=[])
         args = SimpleNamespace(
@@ -135,14 +135,46 @@ class TestReposCommand(unittest.TestCase):
             list=False,
             system=False,
             extra_args=[],
+            identifiers=["missing"],
         )
 
-        buf = io.StringIO()
-        with redirect_stdout(buf):
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            redirect_stdout(out),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as cm,
+        ):
             handle_repos_command(args, ctx, selected=[])
 
-        output = buf.getvalue()
-        self.assertIn("No repositories selected for path", output)
+        self.assertEqual(cm.exception.code, 1)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("missing", err.getvalue())
+
+    def test_path_reports_an_unresolvable_directory_on_stderr(self) -> None:
+        """
+        A repository whose directory cannot be resolved is skipped with a
+        warning on stderr, so stdout holds directories only.
+        """
+        repos: list[Repository] = [
+            {"provider": "github.com", "account": "a", "repository": "broken"},
+            {"provider": "github.com", "account": "a", "repository": "fine"},
+        ]
+        ctx = self._make_ctx(repos)
+        args = SimpleNamespace(command="path", preview=False)
+
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            patch(
+                "pkgmgr.cli.commands.repos.get_repo_dir",
+                side_effect=[KeyError("directory"), "/resolved/fine"],
+            ),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            handle_repos_command(args, ctx, selected=repos)
+
+        self.assertEqual(out.getvalue().splitlines(), ["/resolved/fine"])
+        self.assertIn("github.com/a/broken", err.getvalue())
 
     # ------------------------------------------------------------------
     # "shell" command tests
@@ -192,7 +224,8 @@ class TestReposCommand(unittest.TestCase):
 
     def test_shell_without_command_exits_with_error(self) -> None:
         """
-        'shell' without -c/--command should print an error and exit with code 2.
+        'shell' without -c/--command is a usage error: exit code 2, the
+        message on stderr and nothing on stdout.
         """
         repos: list[Repository] = []
         ctx = self._make_ctx(repos)
@@ -203,13 +236,42 @@ class TestReposCommand(unittest.TestCase):
             shell_command=[],
         )
 
-        buf = io.StringIO()
-        with redirect_stdout(buf), self.assertRaises(SystemExit) as cm:
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            redirect_stdout(out),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as cm,
+        ):
             handle_repos_command(args, ctx, selected=repos)
 
         self.assertEqual(cm.exception.code, 2)
-        output = buf.getvalue()
-        self.assertIn("'shell' requires a command via -c/--command", output)
+        self.assertEqual(out.getvalue(), "")
+        self.assertTrue(err.getvalue().strip())
+
+    def test_shell_without_a_repository_runs_nothing_and_fails(self) -> None:
+        """
+        'shell' with a command and an empty selection runs nothing and
+        exits with code 1 instead of reporting success.
+        """
+        ctx = self._make_ctx([])
+        args = SimpleNamespace(
+            command="shell",
+            preview=False,
+            shell_command=["true"],
+            identifiers=[],
+        )
+
+        err = io.StringIO()
+        with (
+            patch("pkgmgr.cli.commands.repos.run_command") as mock_run_command,
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            handle_repos_command(args, ctx, selected=[])
+
+        self.assertEqual(cm.exception.code, 1)
+        mock_run_command.assert_not_called()
+        self.assertTrue(err.getvalue().strip())
 
 
 if __name__ == "__main__":

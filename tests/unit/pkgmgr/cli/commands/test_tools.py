@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 import unittest
+from contextlib import redirect_stderr
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import call, patch
@@ -86,3 +88,39 @@ class TestHandleToolsCommand(unittest.TestCase):
             handle_tools_command(args, self.ctx, self.repos)
 
         m.assert_called_once_with(self.ctx, self.repos)
+
+    def test_code_without_vscode_fails_without_a_traceback(self) -> None:
+        args = _Args(command="code")
+        err = io.StringIO()
+
+        with (
+            patch(
+                "pkgmgr.cli.commands.tools.open_vscode_workspace",
+                side_effect=RuntimeError("VS Code CLI ('code') not found in PATH."),
+            ),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            handle_tools_command(args, self.ctx, self.repos)
+
+        self.assertEqual(raised.exception.code, 1)
+        self.assertTrue(err.getvalue().strip())
+
+    def test_an_empty_selection_opens_nothing_and_fails(self) -> None:
+        for command in ("explore", "terminal", "code"):
+            with self.subTest(command=command):
+                args = _Args(command=command)
+                err = io.StringIO()
+
+                with (
+                    self._patch_run_command() as mock_run_command,
+                    patch("pkgmgr.cli.commands.tools.open_vscode_workspace") as opened,
+                    redirect_stderr(err),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    handle_tools_command(args, self.ctx, [])
+
+                self.assertEqual(raised.exception.code, 1)
+                mock_run_command.assert_not_called()
+                opened.assert_not_called()
+                self.assertTrue(err.getvalue().strip())
