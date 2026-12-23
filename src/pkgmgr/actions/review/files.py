@@ -18,7 +18,7 @@ def _listed(path: str, binary: bool) -> FileDiff:
         new_path=path,
         status="untracked",
         binary=binary,
-        mode_change=None,
+        mode=None,
         hunks=(),
     )
 
@@ -80,7 +80,7 @@ def _untracked_file(path: str, top: str) -> tuple[FileDiff, str | None]:
             new_path=path,
             status="untracked",
             binary=False,
-            mode_change=None,
+            mode=None,
             hunks=hunks,
         ),
         None,

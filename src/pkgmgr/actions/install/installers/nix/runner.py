@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -11,28 +12,23 @@ if TYPE_CHECKING:
 
 class CommandRunner:
     """
-    Executes commands (shell=True) inside a repository directory (if provided).
+    Runs a program with its arguments inside a repository directory (if provided).
     Supports preview mode and compact failure output logging.
     """
 
-    def run(self, ctx: RepoContext, cmd: str, allow_failure: bool) -> RunResult:
+    def run(self, ctx: RepoContext, cmd: list[str], allow_failure: bool) -> RunResult:
         repo_dir = getattr(ctx, "repo_dir", None) or getattr(ctx, "repo_path", None)
         preview = bool(getattr(ctx, "preview", False))
         quiet = bool(getattr(ctx, "quiet", False))
 
         if preview:
             if not quiet:
-                print(f"[preview] {cmd}")
+                print(f"[preview] {shlex.join(cmd)}")
             return RunResult(returncode=0, stdout="", stderr="")
 
         try:
             p = subprocess.run(
-                cmd,
-                shell=True,
-                cwd=repo_dir,
-                check=False,
-                capture_output=True,
-                text=True,
+                cmd, cwd=repo_dir, check=False, capture_output=True, text=True
             )
         except Exception as e:
             if not allow_failure:

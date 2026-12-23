@@ -5,7 +5,7 @@ import pkgmgr.core.command.ink as create_ink_module
 
 
 class TestCreateInk(unittest.TestCase):
-    @patch("pkgmgr.core.command.ink.get_repo_dir")
+    @patch("pkgmgr.core.command.ink.resolve_repo_dir")
     @patch("pkgmgr.core.command.ink.get_repo_identifier")
     def test_create_ink_skips_when_no_command(
         self,
@@ -33,7 +33,7 @@ class TestCreateInk(unittest.TestCase):
         mock_symlink.assert_not_called()
         mock_chmod.assert_not_called()
 
-    @patch("pkgmgr.core.command.ink.get_repo_dir")
+    @patch("pkgmgr.core.command.ink.resolve_repo_dir")
     @patch("pkgmgr.core.command.ink.get_repo_identifier")
     def test_create_ink_preview_only(
         self,
@@ -61,7 +61,7 @@ class TestCreateInk(unittest.TestCase):
         mock_symlink.assert_not_called()
         mock_chmod.assert_not_called()
 
-    @patch("pkgmgr.core.command.ink.get_repo_dir")
+    @patch("pkgmgr.core.command.ink.resolve_repo_dir")
     @patch("pkgmgr.core.command.ink.get_repo_identifier")
     def test_create_ink_creates_symlink_and_alias(
         self,

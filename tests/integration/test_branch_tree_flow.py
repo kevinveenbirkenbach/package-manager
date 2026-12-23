@@ -21,7 +21,7 @@ class TestBranchTreeFlow(GcFixture, unittest.TestCase):
         self.metas = os.path.join(self.repo, ".git", "worktrees")
         for patcher in (
             patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(probes, "list_compose_containers", return_value=[]),
             patch.object(probes, "_process_cwds", return_value={}),
             patch.object(tree, "_forge_access", return_value=(None, "locked")),
         ):
@@ -32,7 +32,11 @@ class TestBranchTreeFlow(GcFixture, unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             code = tree.branch_tree(
-                [self.repo], fmt="json", output=None, worktrees_root=self.shared
+                [self.repo],
+                fmt="json",
+                output=None,
+                worktrees_root=self.shared,
+                hooks={},
             )
         self.assertEqual(code, 0)
         return json.loads(out.getvalue())["repos"][0]

@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import os
+import time
+
+from pkgmgr.actions.worktree.hooks import DISPOSABLE
+from pkgmgr.core.git.errors import GitRunError
+
+from ..model import (
+    DOCKER_UNAVAILABLE,
+    FORGE_UNAVAILABLE,
+    IGNORED_UNREADABLE,
+    LOCK_PID,
+    STATUS_FAILED,
+    Candidate,
+    Item,
+    Repo,
+    Worktree,
+)
+from ..probes import _busy, _describe, _git
+from ..worktrees import SUBMODULES, _linked_meta
+from . import losses
+from .stacks import _running_skip, _shared_skip
+
+
+def _lock_skip(reason: str | None, host_ns: bool) -> str | None:
+    if reason is None:
+        return None
+    match = LOCK_PID.search(reason)
+    if not match:
+        return f"lock: {reason or 'without reason'}"
+    if not host_ns:
+        return "lock: liveness unknown"
+    pid = int(match.group(1))
+    return f"lock: pid {pid} alive" if os.path.exists(f"/proc/{pid}") else None
+
+
+def _forge_skip(repo: Repo, item: Item, tree: Worktree | None) -> str | None:
+    """
+    Args:
+        repo: the planned repository with its forge facts.
+        item: the classified item.
+        tree: the worktree holding its branch, or None.
+
+    Returns:
+        FORGE_UNAVAILABLE when the forge was not read, except for a branch that
+        no worktree holds, without upstream and remote branch, merged into the
+        default by ancestry; None otherwise.
+    """
+    if not repo.forge.unavailable:
+        return None
+    local = tree is None and item.upstream is None and not item.remotes
+    return None if local and item.merged_by == "ancestor" else FORGE_UNAVAILABLE
+
+
+def _operation_skip(c: Candidate, tree: Worktree) -> str | None:
+    meta = _linked_meta(c.snapshot[4], tree.path)
+    return losses.operation(meta) if meta else None
+
+
+def _tree_skip(c: Candidate, tree: Worktree) -> str | None:
+    if tree.main:
+        return "checked out in main worktree"
+    if c.repo.scope == "local":
+        return f"checked out in worktree {tree.path}"
+    if not c.checkout:
+        return "worktree checkout missing"
+    if c.repo.containers is None:
+        return DOCKER_UNAVAILABLE
+    return (
+        _shared_skip(c)
+        or _running_skip(c)
+        or _lock_skip(tree.locked, c.repo.host_ns)
+        or _operation_skip(c, tree)
+    )
+
+
+def _skip(c: Candidate) -> str | None:
+    number = c.repo.forge.open_heads.get(c.item.branch) if c.item.branch else None
+    if number:
+        return f"open-pr #{number}"
+    forge = _forge_skip(c.repo, c.item, c.tree)
+    if c.tree is None:
+        return forge
+    return _tree_skip(c, c.tree) or _busy(c.snapshot[2], c.tree.path) or forge
+
+
+def _age_skip(repo: Repo, item: Item) -> None:
+    if (
+        item.skip in (None, FORGE_UNAVAILABLE)
+        and repo.min_age is not None
+        and item.last_activity
+        and (time.time() - item.last_activity) / 3600 < repo.min_age
+    ):
+        item.skip = f"younger than {repo.min_age:g} h"
+
+
+def _ignored_loss(repo: Repo, tree: str) -> str | None:
+    try:
+        found = losses.ignored(tree, repo.hooks.get(DISPOSABLE, []))
+    except (GitRunError, UnicodeDecodeError) as exc:
+        return f"{IGNORED_UNREADABLE}: {_describe(exc)}"
+    if not found:
+        return None
+    more = f", and {len(found) - 1} more" if len(found) > 1 else ""
+    return f"ignored {found[0]}{more}"
+
+
+def _submodule_loss(item: Item) -> str | None:
+    if SUBMODULES in item.reason:
+        return None
+    try:
+        git_dir = _git(["rev-parse", "--absolute-git-dir"], item.worktree)
+    except GitRunError as exc:
+        return f"{STATUS_FAILED}: {_describe(exc)}"
+    return losses.submodule_history(git_dir)
+
+
+def _loss_skip(repo: Repo, item: Item) -> None:
+    """
+    Args:
+        repo: the scanned repository; its hook pins also name the ignored
+            paths that may go.
+        item: the classified item, changed in place. A mount in its worktree
+            skips it, and nothing below is read. When the worktree holds
+            ignored files nothing brings back or the history of a removed
+            submodule, it is skipped, also over the forge skip that risk gc
+            accepts, or under scope `purge`, which asks for each item, says so
+            in its reason.
+    """
+    if "worktree" not in item.actions or item.skip not in (None, FORGE_UNAVAILABLE):
+        return
+    mounted = losses.mounted(item.worktree)
+    if mounted:
+        item.skip = mounted
+        return
+    found = _ignored_loss(repo, item.worktree), _submodule_loss(item)
+    loss = "; ".join(filter(None, found))
+    if loss and repo.scope == "purge":
+        item.reason = f"{item.reason}; {loss}"
+    elif loss:
+        item.skip = loss

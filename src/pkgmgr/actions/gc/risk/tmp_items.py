@@ -2,18 +2,16 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import stat
 
 from pkgmgr.actions.branch.gc import _busy
 from pkgmgr.actions.branch.nofollow import canonical, remove_tree
+from pkgmgr.actions.branch.sweep.holds.losses import mounted
 from pkgmgr.actions.gc.report.walk import TreeStats, walk
 
 from .levels import HIGH, LOW, MEDIUM, TMP_AGE_S, item
 
 ENDED = ("done", "stopped")
-MOUNTINFO = "/proc/self/mountinfo"
-OCTAL = re.compile(r"\\([0-7]{3})")
 
 
 def read_owners(path: str | None) -> dict[str, str]:
@@ -47,18 +45,8 @@ def _measure(path: str, st: os.stat_result) -> tuple[TreeStats | None, int, floa
 
 
 def _mount_hold(path: str) -> tuple[str, str] | None:
-    try:
-        with open(MOUNTINFO, encoding="utf-8", errors="surrogateescape") as fh:
-            points = [OCTAL.sub(_char, line.split()[4]) for line in fh]
-    except (OSError, IndexError):
-        return MEDIUM, "mount table unreadable"
-    if any(p == path or p.startswith(path + os.sep) for p in points):
-        return MEDIUM, "is or holds a mount point"
-    return None
-
-
-def _char(match: re.Match) -> str:
-    return chr(int(match.group(1), 8))
+    mount = mounted(path)
+    return (MEDIUM, mount) if mount else None
 
 
 def _contents(path: str, stats: TreeStats, cwds: dict) -> tuple[str, str] | None:
@@ -71,8 +59,8 @@ def _contents(path: str, stats: TreeStats, cwds: dict) -> tuple[str, str] | None
 def _held(
     path: str, stats: TreeStats | None, status: str | None, cwds: dict
 ) -> tuple[str, str] | None:
-    if stats is not None and os.path.lexists(os.path.join(path, ".git")):
-        return HIGH, "holds a git checkout: remove it as a worktree"
+    if stats is not None and stats.checkouts:
+        return HIGH, f"{stats.checkouts[0]} is a git checkout: check it for work first"
     if status is not None and status not in ENDED:
         return HIGH, f"owner task is {status}"
     mounted = _mount_hold(path)

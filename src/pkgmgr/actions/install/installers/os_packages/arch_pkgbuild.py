@@ -55,5 +55,5 @@ class ArchPkgbuildInstaller(BaseInstaller):
 
         Any failure is treated as fatal (SystemExit).
         """
-        cmd = "makepkg --syncdeps --cleanbuild --install --noconfirm"
+        cmd = ["makepkg", "--syncdeps", "--cleanbuild", "--install", "--noconfirm"]
         run_command(cmd, cwd=ctx.repo_dir, preview=ctx.preview)

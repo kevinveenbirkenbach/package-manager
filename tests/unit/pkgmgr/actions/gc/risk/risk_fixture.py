@@ -157,7 +157,7 @@ def risk_host(host_ns: bool, containers: list, forge: ForgeFacts, gc_docker):
         patch.object(plan, "host_pid_namespace", return_value=host_ns),
         patch.object(probes, "_process_cwds", return_value={}),
         patch.object(plan, "_process_cwds", return_value={}),
-        patch.object(gc, "list_compose_containers", return_value=containers),
+        patch.object(probes, "list_compose_containers", return_value=containers),
         patch.object(gc_plan, "fetch_forge_facts", return_value=forge),
         patch.object(probes, "_docker", side_effect=gc_docker),
     ):
@@ -256,7 +256,7 @@ class RiskPlanFixture:
         self.now = time.time()
         self.docker = FakeDocker(self.now)
         self.forge = ForgeFacts()
-        self.containers = [gc.Container("stackproj", self.wt["stack"], "img")]
+        self.containers = [gc.Container("stackproj", self.wt["stack"], "img", "exited")]
         self.host_ns = True
         self.include: list[str] = []
 

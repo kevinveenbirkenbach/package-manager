@@ -4,15 +4,34 @@ from __future__ import annotations
 import argparse
 
 
+def _rest_options(parser: argparse.ArgumentParser) -> dict[str, str]:
+    return {
+        option: action.dest
+        for action in parser._actions
+        if action.nargs == argparse.REMAINDER
+        for option in action.option_strings
+    }
+
+
 class SortedSubParsersAction(argparse._SubParsersAction):
     """
-    Subparsers action that keeps subcommands sorted alphabetically.
+    Subparsers action that keeps subcommands sorted alphabetically and passes
+    everything behind an option like `-a` on as typed. argparse itself ends such
+    an option at a `--` and reads what follows as repository names.
     """
 
     def add_parser(self, name, **kwargs):
         parser = super().add_parser(name, **kwargs)
         self._choices_actions.sort(key=lambda a: a.dest)
         return parser
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        name, *words = values
+        rest = _rest_options(self.choices[name])
+        cut = next((at for at, word in enumerate(words) if word in rest), len(words))
+        super().__call__(parser, namespace, [name, *words[:cut]], option_string)
+        if cut < len(words):
+            setattr(namespace, rest[words[cut]], words[cut + 1 :])
 
 
 def _has_action(

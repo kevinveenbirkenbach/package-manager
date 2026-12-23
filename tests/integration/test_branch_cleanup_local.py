@@ -910,13 +910,13 @@ class TestBranchCleanupLocal(unittest.TestCase):
         )
         self.assertIn("refs/heads/local-done", self._refs(self.repo, "refs/heads"))
 
-    def test_non_local_plan_keeps_a_merged_into_branch_unprotected(self) -> None:
+    def test_a_merged_into_branch_is_protected_in_a_non_local_plan_too(self) -> None:
         run = self._cleanup(
             "branch", apply=False, merged_into=("refs/heads/local-done",)
         )
 
-        self.assertEqual(run.items["local-done"]["state"], "merged-clean")
-        self.assertEqual(run.items["local-done"]["actions"], ["local-branch"])
+        self.assertEqual(run.items["local-done"]["state"], "protected")
+        self.assertEqual(run.items["local-done"]["actions"], [])
 
     def test_worktree_symref_holds_its_target(self) -> None:
         pinned = os.path.join(self.root, "wt-pin")
@@ -1858,12 +1858,12 @@ class TestBranchCleanupLocal(unittest.TestCase):
             [*argv, *(f"--branch={name}" for name in branches)]
         )
         ctx = SimpleNamespace(config_merged={"worktree_hooks": {}, "repositories": []})
-        stack = [gc.Container("proj", os.path.join(self.held, "app"), "img")]
+        stack = [gc.Container("proj", os.path.join(self.held, "app"), "img", "exited")]
         os.chdir(self.repo)
         out, err = io.StringIO(), io.StringIO()
         with (
             self._guarded() as guard,
-            patch.object(gc, "list_compose_containers", return_value=stack) as ps,
+            patch.object(probes, "list_compose_containers", return_value=stack) as ps,
             patch.object(probes, "_docker", side_effect=AssertionError) as docker,
             redirect_stdout(out),
             redirect_stderr(err),

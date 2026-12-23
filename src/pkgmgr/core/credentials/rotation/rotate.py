@@ -15,6 +15,8 @@ from .io import RotationIO
 from .registry import HANDLERS, credential_key, get_handler
 from .state import StateStore
 
+STORED_ONLY = "stored, but nothing tried it"
+
 
 def iso(moment: datetime) -> str:
     return moment.isoformat(timespec="seconds")
@@ -46,12 +48,15 @@ def carried_refs(handler: Handler, entry: dict[str, Any]) -> dict[str, Any]:
     Returns:
         For a pending entry, its refs naming the original old credential plus
         "superseded_digests", the digests of every new value a start over it
-        replaces; for any other entry, nothing.
+        replaces; for any other entry, nothing. An old ref recorded as None
+        was not found then and is left out, so that this start finds it.
     """
     if not entry.get("pending"):
         return {}
     refs = entry.get("refs") or {}
-    carried = {name: refs[name] for name in handler.old_refs if name in refs}
+    carried = {
+        name: refs[name] for name in handler.old_refs if refs.get(name) is not None
+    }
     superseded = [
         item
         for item in (*refs.get("superseded_digests", ()), entry.get("digest"))
@@ -200,7 +205,8 @@ class Rotation:
             self.io.say(f"Undo: {handler.undo}")
             return 1
         complete = command("complete", handler.kind, target)
-        self.io.say(f"\nDone: the new {request.key} works.")
+        state = "works" if handler.tries(target) else f"is {STORED_ONLY}"
+        self.io.say(f"\nDone: the new {request.key} {state}.")
         if handler.revokes_at_start:
             self.io.say(
                 f"Run '{complete}' from {iso(grace_until)} to confirm no copy of the old one is left."
@@ -223,10 +229,12 @@ class Rotation:
         if request.entry:
             request.entry["verified_at"] = iso(self.io.now()) if verified else None
             self.store.put(request.key, request.entry)
-        self.io.say(
-            f"{request.key}: {'verified' if verified else 'verification FAILED'}."
-        )
-        return 0 if verified else 1
+        if not verified:
+            self.io.say(f"{request.key}: verification FAILED.")
+            return 1
+        tried = request.handler.tries(request.target)
+        self.io.say(f"{request.key}: {'verified' if tried else STORED_ONLY}.")
+        return 0
 
     def complete(self, name: str, target: str | None, options: RotateOptions) -> int:
         request = self._request(name, target, options)

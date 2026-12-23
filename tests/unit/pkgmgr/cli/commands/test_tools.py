@@ -1,88 +1,80 @@
 from __future__ import annotations
 
+import os
 import unittest
-from types import SimpleNamespace
-from typing import Any
-from unittest.mock import call, patch
+from unittest.mock import patch
 
-from pkgmgr.cli.commands.tools import handle_tools_command
+from pkgmgr.cli.context import CLIContext
+from tests.support.cli import run_cli
+from tests.support.git_sandbox import isolated_root
 
-Repository = dict[str, Any]
-
-
-class _Args:
-    """
-    Simple helper object to mimic argparse.Namespace for handle_tools_command.
-    """
-
-    def __init__(self, command: str) -> None:
-        self.command = command
+EDITOR_COMMANDS = (("code",), ("workspace", "open"))
 
 
-class TestHandleToolsCommand(unittest.TestCase):
-    """
-    Unit tests for pkgmgr.cli.commands.tools.handle_tools_command.
-
-    We focus on:
-      - Correct path resolution and shell commands for 'explore' and 'terminal'.
-      - For 'code': delegation to pkgmgr.cli.tools.open_vscode_workspace.
-    """
-
+class ToolCommandTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.repos: list[Repository] = [
-            {"alias": "repo1", "directory": "/tmp/repo1"},
-            {"alias": "repo2", "directory": "/tmp/repo2"},
-        ]
+        self.root = isolated_root(self, {})
+        self.workspaces = os.path.join(self.root, "workspaces")
+        self.paths = [os.path.join(self.root, name) for name in ("one", "two")]
+        editor = patch("pkgmgr.cli.tools.vscode.shutil.which", return_value="/bin/code")
+        editor.start()
+        self.addCleanup(editor.stop)
 
-        self.ctx = SimpleNamespace(
-            config_merged={"directories": {"workspaces": "~/Workspaces"}},
-            all_repositories=self.repos,
-            repositories_base_dir="/base/dir",
+    def _run(self, *argv: str) -> tuple[list, str]:
+        """
+        Args:
+            argv: the command and its options, for the repositories one and two.
+
+        Returns:
+            The programs it started, and what it printed.
+        """
+        repos = [
+            {
+                "provider": "github.com",
+                "account": "acme",
+                "repository": os.path.basename(path),
+                "directory": path,
+            }
+            for path in self.paths
+        ]
+        ctx = CLIContext(
+            config_merged={"directories": {"workspaces": self.workspaces}},
+            repositories_base_dir=self.root,
+            all_repositories=repos,
+            binaries_dir=os.path.join(self.root, "bin"),
+            user_config_path=os.path.join(self.root, "config.yaml"),
         )
+        with patch("pkgmgr.core.command.run._execute", return_value=(0, "", "")) as run:
+            code, out, err = run_cli([*argv, "one", "two"], ctx)
+        self.assertEqual((code, err), (0, ""))
+        return [started.args[0] for started in run.call_args_list], out
 
-    def _patch_run_command(self):
-        return patch("pkgmgr.cli.commands.tools.run_command")
+    def test_explore_and_terminal_open_the_directory_of_each_repository(self) -> None:
+        for command, *program, directory in (
+            ("explore", "setsid", "nautilus", "{}"),
+            ("terminal", "gnome-terminal", "--tab", "--working-directory={}"),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(
+                    self._run(command)[0],
+                    [[*program, directory.format(path)] for path in self.paths],
+                )
 
-    # ------------------------------------------------------------------ #
-    # Tests for 'explore'
-    # ------------------------------------------------------------------ #
+    def test_the_editor_opens_one_workspace_with_all_repositories(self) -> None:
+        workspace = os.path.join(self.workspaces, "one_two.code-workspace")
+        for command in EDITOR_COMMANDS:
+            with self.subTest(command=" ".join(command)):
+                self.assertEqual(self._run(*command)[0], [["code", workspace]])
 
-    def test_explore_uses_directory_paths(self) -> None:
-        args = _Args(command="explore")
+    def test_a_preview_starts_and_writes_nothing(self) -> None:
+        for command in (("explore",), ("terminal",), *EDITOR_COMMANDS):
+            with self.subTest(command=" ".join(command)):
+                started, out = self._run(*command, "--preview")
 
-        with self._patch_run_command() as mock_run_command:
-            handle_tools_command(args, self.ctx, self.repos)
+                self.assertEqual(started, [])
+                self.assertIn("one", out)
+        self.assertFalse(os.path.exists(self.workspaces))
 
-        expected_calls = [
-            call('nautilus "/tmp/repo1" & disown'),
-            call('nautilus "/tmp/repo2" & disown'),
-        ]
-        self.assertEqual(mock_run_command.call_args_list, expected_calls)
 
-    # ------------------------------------------------------------------ #
-    # Tests for 'terminal'
-    # ------------------------------------------------------------------ #
-
-    def test_terminal_uses_directory_paths(self) -> None:
-        args = _Args(command="terminal")
-
-        with self._patch_run_command() as mock_run_command:
-            handle_tools_command(args, self.ctx, self.repos)
-
-        expected_calls = [
-            call('gnome-terminal --tab --working-directory="/tmp/repo1"'),
-            call('gnome-terminal --tab --working-directory="/tmp/repo2"'),
-        ]
-        self.assertEqual(mock_run_command.call_args_list, expected_calls)
-
-    # ------------------------------------------------------------------ #
-    # Tests for 'code'
-    # ------------------------------------------------------------------ #
-
-    def test_code_delegates_to_open_vscode_workspace(self) -> None:
-        args = _Args(command="code")
-
-        with patch("pkgmgr.cli.commands.tools.open_vscode_workspace") as m:
-            handle_tools_command(args, self.ctx, self.repos)
-
-        m.assert_called_once_with(self.ctx, self.repos)
+if __name__ == "__main__":
+    unittest.main()

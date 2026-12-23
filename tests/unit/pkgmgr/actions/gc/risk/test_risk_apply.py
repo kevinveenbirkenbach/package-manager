@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import unittest
 from unittest.mock import patch
 
-from pkgmgr.actions.gc.risk import git_items, plan, tmp_items
+from pkgmgr.actions.branch.sweep.holds import losses
+from pkgmgr.actions.gc.risk import git_items, plan
+from tests.support.git_sandbox import git
 from tests.unit.pkgmgr.actions.gc.risk.risk_fixture import (
     BARE_CONTAINER,
     DANGLING_ID,
@@ -190,12 +193,25 @@ class TestApplyLow(RiskPlanFixture, unittest.TestCase):
             self.assertTrue(result.startswith("failed: revalidation failed"), result)
         self.assertEqual(self.docker.writes(), [])
 
+    def test_a_checkout_deep_in_finished_scratch_is_kept(self) -> None:
+        clone = os.path.join(self.t["old-stopped"], "deep", "clone")
+        for kind in ("--quiet", "--bare"):
+            with self.subTest(kind=kind):
+                git(self.tmp, "init", kind, clone)
+                self._old(self.t["old-stopped"])
+
+                code, _, _ = self.run_gc(level="low", apply=True)
+
+                self.assertEqual(code, 0)
+                self.assertTrue(os.path.isdir(clone))
+                shutil.rmtree(clone)
+
     def test_non_utf8_mount_elsewhere_keeps_the_plan_working(self) -> None:
         table = os.path.join(self.root, "mountinfo")
         with open(table, "wb") as fh:
             fh.write(b"36 35 98:0 / /mnt/\xff rw - ext4 /dev/x rw\n")
 
-        with patch.object(tmp_items, "MOUNTINFO", table):
+        with patch.object(losses, "MOUNTINFO", table):
             code, printed, _ = self.run_gc(level="low")
 
         self.assertEqual(code, 0)
@@ -204,7 +220,8 @@ class TestApplyLow(RiskPlanFixture, unittest.TestCase):
     def test_mount_at_or_below_scratch_is_never_low(self) -> None:
         stopped = self.t["old-stopped"]
         table = os.path.join(self.root, "mountinfo")
-        for point in (stopped, os.path.join(stopped, "deep"), None):
+        exits = {stopped: 0, os.path.join(stopped, "deep"): 0, None: 1}
+        for point, expected in exits.items():
             with self.subTest(point=point):
                 if point is None:
                     table_path = os.path.join(self.root, "absent")
@@ -212,12 +229,21 @@ class TestApplyLow(RiskPlanFixture, unittest.TestCase):
                     escaped = point.replace(" ", "\\040")
                     write(table, f"36 35 98:0 / {escaped} rw - ext4 /dev/x rw\n")
                     table_path = table
-                with patch.object(tmp_items, "MOUNTINFO", table_path):
+                with patch.object(losses, "MOUNTINFO", table_path):
                     code, printed, _ = self.run_gc(level="low", apply=True)
 
-                self.assertEqual(code, 0)
+                self.assertEqual(code, expected)
                 self.assertNotIn(stopped, self.risks(printed))
                 self.assertTrue(os.path.isdir(stopped))
+
+    def test_a_worktree_nobody_could_check_fails_the_run_after_the_rest(self) -> None:
+        self.containers = None
+
+        code, _, _ = self.run_gc(level="low", apply=True)
+
+        self.assertEqual(code, 1)
+        self.assertTrue(os.path.isdir(self.wt["done"]))
+        self.assertFalse(os.path.exists(self.t["old-stopped"]))
 
 
 if __name__ == "__main__":

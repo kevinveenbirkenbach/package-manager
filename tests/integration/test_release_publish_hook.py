@@ -17,6 +17,11 @@ from pkgmgr.cli.context import CLIContext
 GIT = shutil.which("git")
 
 
+def released(_options, publish) -> None:
+    if publish:
+        publish()
+
+
 class TestIntegrationReleasePublishHook(unittest.TestCase):
     def _ctx(self) -> SimpleNamespace:
         # Minimal CLIContext shape used by handle_release()
@@ -41,7 +46,9 @@ class TestIntegrationReleasePublishHook(unittest.TestCase):
             args = self._parse(["release", "patch"])
 
             with (
-                patch("pkgmgr.cli.commands.release.run_release") as m_release,
+                patch(
+                    "pkgmgr.cli.commands.release.run_release", side_effect=released
+                ) as m_release,
                 patch("pkgmgr.cli.commands.release.run_publish") as m_publish,
                 patch(
                     "pkgmgr.cli.commands.release.sys.stdin.isatty", return_value=False
@@ -67,7 +74,9 @@ class TestIntegrationReleasePublishHook(unittest.TestCase):
             args = self._parse(["release", "patch", "--no-publish"])
 
             with (
-                patch("pkgmgr.cli.commands.release.run_release") as m_release,
+                patch(
+                    "pkgmgr.cli.commands.release.run_release", side_effect=released
+                ) as m_release,
                 patch("pkgmgr.cli.commands.release.run_publish") as m_publish,
             ):
                 handle_release(args=args, ctx=self._ctx(), selected=selected)

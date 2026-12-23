@@ -104,14 +104,29 @@ def unproving(token: str, repo: str) -> str:
 
     Returns:
         Why a denied write on repo would say nothing about the token, empty
-        when GET /repos/{repo} shows it private (so the token's read proves
-        repo inside its grant), neither archived nor disabled, and the
-        authenticated user administers it.
+        when GET /repos/{repo} shows it under that name, private (so the
+        token's read proves repo inside its grant), neither archived nor
+        disabled, and the authenticated user administers it.
     """
     answer = request(token, "GET", f"/repos/{repo}")
     if answer.status != 200:
         return f"the token cannot read it: {answer.describe()}"
     body = answer.body if isinstance(answer.body, dict) else {}
+    name = str(body.get("full_name") or repo)
+    if name.lower() != repo.lower():
+        return f"it is called {name} now, so give that name"
+    return _unproving_facts(body)
+
+
+def _unproving_facts(body: dict) -> str:
+    """
+    Args:
+        body: what GET /repos/OWNER/REPO answered.
+
+    Returns:
+        Which of its facts keeps a denied write from proving anything,
+        empty when none does.
+    """
     if body.get("private") is not True:
         return PUBLIC
     if body.get("archived") is not False:

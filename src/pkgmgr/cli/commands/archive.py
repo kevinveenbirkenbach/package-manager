@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from pkgmgr.actions.archive import ArchivePlan, run_archive
+from pkgmgr.actions.archive import ArchivePlan, archive_paths, run_archive
 from pkgmgr.cli.context import CLIContext
 
 
@@ -21,13 +21,13 @@ def _print_summary(
 def _print_skips(plan: ArchivePlan, cwd: Path) -> None:
     if plan.skipped_incomplete:
         print(
-            "[archive] SKIP: files with unchecked `- [ ]` items "
+            "[archive] SKIP: files with open `[ ]` task items "
             "(not archived, not deleted):"
         )
         for path, count in plan.skipped_incomplete:
             suffix = "s" if count != 1 else ""
             rel = _rel_or_abs(path, cwd)
-            print(f"  - {rel} ({count} unchecked item{suffix})")
+            print(f"  - {rel} ({count} open item{suffix})")
     if plan.skipped_without_h1:
         print("[archive] WARN: skipped files without an H1 heading:")
         for path in plan.skipped_without_h1:
@@ -52,21 +52,15 @@ def _rel_or_abs(path: Path, cwd: Path) -> str:
 
 
 def handle_archive(args, _ctx: CLIContext) -> None:
-    directory = Path(args.directory).resolve()
-    readme = (
-        Path(args.readme).resolve()
-        if args.readme
-        else (directory / "README.md").resolve()
-    )
-
     try:
+        directory, readme = archive_paths(args.directory, args.readme)
         plan = run_archive(
             directory=directory,
             readme_path=readme,
             dry_run=args.dry_run,
             include_template=args.include_template,
         )
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, RuntimeError) as exc:
         print(f"[archive] ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
 

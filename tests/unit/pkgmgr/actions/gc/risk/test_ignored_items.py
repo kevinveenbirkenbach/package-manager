@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from pkgmgr.actions.gc.risk import tmp_items
+from pkgmgr.actions.branch.sweep.holds import losses
 from pkgmgr.actions.gc.risk.sources import ignored_items
 from tests.support.git_sandbox import git, isolated_root
 
@@ -84,7 +84,7 @@ class TestIgnoredItems(unittest.TestCase):
         write(os.path.join(mounted, "data.bin"), "x")
         table = os.path.join(os.path.dirname(self.repo), "mountinfo")
         write(table, f"1 0 0:1 / / rw - ext4 /dev/root rw\n2 1 0:2 / {mounted} rw\n")
-        with patch.object(tmp_items, "MOUNTINFO", table):
+        with patch.object(losses, "MOUNTINFO", table):
             self.assert_kept(self.path("mnt"), ignored_items.KEPT_NOTES["mount"])
         self.assertTrue(os.path.isfile(os.path.join(mounted, "data.bin")))
 
@@ -187,7 +187,7 @@ class TestIgnoredItems(unittest.TestCase):
         self,
     ) -> None:
         self.ignore("config/*")
-        patterns = (*ignored_items.SECRET_PATTERNS, *ignored_items.STATE_PATTERNS)
+        patterns = (*losses.SECRET_PATTERNS, *ignored_items.STATE_PATTERNS)
         samples = sorted({sample(pattern) for pattern in patterns})
         for name in samples:
             write(self.path(f"config/{name}"), "x")
@@ -274,7 +274,7 @@ class TestIgnoredItems(unittest.TestCase):
 
     def test_secret_patterns_match_case_insensitively(self) -> None:
         for name in ("Server.PEM", "MY_SECRET.txt", "prod.ENV", "ID_ED25519.pub"):
-            self.assertTrue(ignored_items.is_secret(name), name)
+            self.assertTrue(losses.is_secret(name), name)
 
     def test_common_credential_files_are_secrets(self) -> None:
         for name in (
@@ -285,9 +285,9 @@ class TestIgnoredItems(unittest.TestCase):
             "rclone.conf",
             ".yarnrc.yml",
         ):
-            self.assertTrue(ignored_items.is_secret(name), name)
+            self.assertTrue(losses.is_secret(name), name)
         for name in ("build", "app.o", "__pycache__", "environment.txt"):
-            self.assertFalse(ignored_items.is_secret(name), name)
+            self.assertFalse(losses.is_secret(name), name)
 
 
 if __name__ == "__main__":

@@ -1,139 +1,159 @@
 from __future__ import annotations
 
 import os
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
+from pkgmgr.actions.mirror.git_remote import build_default_ssh_url
 from pkgmgr.core.git.commands import GitCloneError
 from pkgmgr.core.git.commands import clone as git_clone
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.core.prompt import confirmed
+from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.repository.verify import verify_repository
 
 Repository = dict[str, Any]
 
+MODES = {"ssh": "SSH", "https": "HTTPS", "shallow": "HTTPS (shallow)"}
+
+
+@dataclass(frozen=True)
+class CloneOptions:
+    """
+    Attributes:
+        mode: "ssh", with a question before HTTPS replaces it, "https" or
+            "shallow".
+        preview: print the clones instead of running them.
+        no_verification: take each clone without a look at its `verified` pins.
+        extra_args: more arguments for `git clone`.
+        silent: do not ask whether HTTPS may replace a failed SSH clone; it may
+            not.
+    """
+
+    mode: str
+    preview: bool
+    no_verification: bool
+    extra_args: Sequence[str] = ()
+    silent: bool = False
+
 
 def _build_clone_url(repo: Repository, clone_mode: str) -> str | None:
-    provider = repo.get("provider")
-    account = repo.get("account")
-    name = repo.get("repository")
-    replacement = repo.get("replacement")
-
     if clone_mode == "ssh":
-        if not provider or not account or not name:
-            return None
-        return f"git@{provider}:{account}/{name}.git"
+        return build_default_ssh_url(repo)
+    if repo.get("replacement"):
+        return f"https://{repo['replacement']}.git"
+    parts = [str(repo.get(key) or "") for key in ("provider", "account", "repository")]
+    return f"https://{'/'.join(parts)}.git" if all(parts) else None
 
-    if clone_mode in ("https", "shallow"):
-        if replacement:
-            return f"https://{replacement}.git"
-        if not provider or not account or not name:
-            return None
-        return f"https://{provider}/{account}/{name}.git"
 
-    return None
+def _clone(
+    repo: Repository, identifier: str, repo_dir: str, options: CloneOptions
+) -> bool:
+    """
+    Args:
+        repo: the repository's config entry.
+        identifier: its name for the output.
+        repo_dir: where the checkout goes.
+        options: how to clone it.
+
+    Returns:
+        Whether git cloned it; a failure is printed.
+    """
+    url = _build_clone_url(repo, options.mode)
+    if not url:
+        print(
+            f"[ERROR] The config of '{identifier}' names no provider, account and "
+            "repository, so there is no URL to clone from.",
+            file=sys.stderr,
+        )
+        return False
+    label = MODES[options.mode]
+    print(
+        f"[INFO] Attempting to clone '{identifier}' using {label} "
+        f"from {url} into '{repo_dir}'."
+    )
+    depth = ["--depth", "1", "--single-branch"] if options.mode == "shallow" else []
+    arguments = [*depth, *options.extra_args, url, repo_dir]
+    parent_dir = os.path.dirname(repo_dir)
+    if not options.preview:
+        os.makedirs(parent_dir, exist_ok=True)
+    try:
+        git_clone(arguments, cwd=parent_dir, preview=options.preview)
+    except GitCloneError as exc:
+        print(f"[WARNING] {label} clone failed for '{identifier}': {exc}")
+        return False
+    return True
+
+
+def _accepted(repo: Repository, identifier: str, repo_dir: str) -> bool:
+    """
+    Returns:
+        Whether the fresh clone is what the config pins, or the user takes it
+        anyway.
+    """
+    verified_ok, errors, _commit_hash, _signing_key = verify_repository(repo, repo_dir)
+    if verified_ok:
+        return True
+    print(f"Warning: Verification failed for {identifier} after cloning:")
+    for err in errors:
+        print(f"  - {err}")
+    if confirmed("Proceed anyway?"):
+        return True
+    print(
+        f"[ERROR] '{identifier}' is not verified. Its clone stays in '{repo_dir}'; "
+        f"'pkgmgr delete {identifier}' removes it.",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _provide(
+    repo: Repository, identifier: str, repo_dir: str, options: CloneOptions
+) -> bool:
+    if os.path.exists(repo_dir):
+        print(
+            f"[INFO] Repository '{identifier}' already exists at '{repo_dir}'. "
+            "Skipping clone."
+        )
+        return True
+    if _clone(repo, identifier, repo_dir, options):
+        return True
+    return (
+        options.mode == "ssh"
+        and not options.silent
+        and confirmed("Do you want to attempt HTTPS clone instead?")
+        and _clone(repo, identifier, repo_dir, replace(options, mode="https"))
+    )
 
 
 def clone_repos(
     selected_repos: list[Repository],
     repositories_base_dir: str,
     all_repos: list[Repository],
-    preview: bool,
-    no_verification: bool,
-    clone_mode: str,
-) -> None:
+    options: CloneOptions,
+) -> bool:
+    """
+    Args:
+        selected_repos: the repositories; one that is there already is skipped.
+        repositories_base_dir: base directory of repositories without a
+            `directory` setting.
+        all_repos: every configured repository.
+        options: how to clone them.
+
+    Returns:
+        Whether every repository is there, verified if it was cloned now.
+    """
+    done = True
     for repo in selected_repos:
-        repo_identifier = get_repo_identifier(repo, all_repos)
-        repo_dir = get_repo_dir(repositories_base_dir, repo)
-
-        if os.path.exists(repo_dir):
-            print(
-                f"[INFO] Repository '{repo_identifier}' already exists at '{repo_dir}'. Skipping clone."
-            )
+        identifier = get_repo_identifier(repo, all_repos)
+        repo_dir = resolve_repo_dir(repositories_base_dir, repo)
+        fresh = not os.path.exists(repo_dir)
+        if not _provide(repo, identifier, repo_dir, options):
+            done = False
             continue
-
-        parent_dir = os.path.dirname(repo_dir)
-        os.makedirs(parent_dir, exist_ok=True)
-
-        clone_url = _build_clone_url(repo, clone_mode)
-        if not clone_url:
-            print(
-                f"[WARNING] Cannot build clone URL for '{repo_identifier}'. Skipping."
-            )
-            continue
-
-        shallow = clone_mode == "shallow"
-        mode_label = "HTTPS (shallow)" if shallow else clone_mode.upper()
-
-        print(
-            f"[INFO] Attempting to clone '{repo_identifier}' using {mode_label} "
-            f"from {clone_url} into '{repo_dir}'."
-        )
-
-        try:
-            args = []
-            if shallow:
-                args += ["--depth", "1", "--single-branch"]
-            args += [clone_url, repo_dir]
-
-            git_clone(
-                args,
-                cwd=parent_dir,
-                preview=preview,
-            )
-
-        except GitCloneError as exc:
-            if clone_mode != "ssh":
-                print(f"[WARNING] Clone failed for '{repo_identifier}': {exc}")
-                continue
-
-            print(f"[WARNING] SSH clone failed for '{repo_identifier}': {exc}")
-            choice = (
-                input("Do you want to attempt HTTPS clone instead? (y/N): ")
-                .strip()
-                .lower()
-            )
-            if choice != "y":
-                print(f"[INFO] HTTPS clone not attempted for '{repo_identifier}'.")
-                continue
-
-            fallback_url = _build_clone_url(repo, "https")
-            if not fallback_url:
-                print(f"[WARNING] Cannot build HTTPS URL for '{repo_identifier}'.")
-                continue
-
-            print(
-                f"[INFO] Attempting to clone '{repo_identifier}' using HTTPS "
-                f"from {fallback_url} into '{repo_dir}'."
-            )
-
-            try:
-                git_clone(
-                    [fallback_url, repo_dir],
-                    cwd=parent_dir,
-                    preview=preview,
-                )
-            except GitCloneError as exc2:
-                print(f"[WARNING] HTTPS clone failed for '{repo_identifier}': {exc2}")
-                continue
-
-        verified_info = repo.get("verified")
-        if not verified_info:
-            continue
-
-        verified_ok, errors, _commit_hash, _signing_key = verify_repository(
-            repo,
-            repo_dir,
-            mode="local",
-            no_verification=no_verification,
-        )
-
-        if no_verification or verified_ok:
-            continue
-
-        print(f"Warning: Verification failed for {repo_identifier} after cloning:")
-        for err in errors:
-            print(f"  - {err}")
-
-        choice = input("Proceed anyway? (y/N): ").strip().lower()
-        if choice != "y":
-            print(f"Skipping repository {repo_identifier} due to failed verification.")
+        checks = fresh and not options.preview and not options.no_verification
+        if checks and repo.get("verified"):
+            done &= _accepted(repo, identifier, repo_dir)
+    return done

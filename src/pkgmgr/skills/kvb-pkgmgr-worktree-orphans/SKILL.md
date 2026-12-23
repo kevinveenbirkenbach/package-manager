@@ -34,10 +34,10 @@ unmerged. Say so above the summaries.
 | `merged-clean` | merged, nothing dirty | `kvb-pkgmgr-gc` |
 | `merged-dirty` | merged, dirty files | `archive`, `keep` or `delete` |
 | `stale-open` | unmerged, dirty or unpushed (no remote counts), idle beyond the limit, not busy | `archive`, `keep` or `delete` |
-| `stale` | worktree metadata whose checkout is missing | report only |
+| `stale` | worktree metadata whose checkout is missing | `pkgmgr gc --risk medium` |
 | `active` | anything else; always the main worktree, protected lines and `archive/` branches | `keep` |
 
-Never propose a `keep (process: ...)` or `keep (lock: ...)` row.
+Never propose a step for a `keep (<why>)` row: gc would keep it for that reason.
 `host_pid_namespace: false` leaves busy and locks unknown: say so. Never
 `git worktree prune` a `stale` row: a sandbox hides live worktrees' gitdir
 stubs; `pkgmgr gc --risk` plans them as `registration` items instead.

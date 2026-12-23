@@ -30,7 +30,8 @@ class NixProfileInspector:
     """
 
     def list_json(self, ctx: RepoContext, runner: CommandRunner) -> dict[str, Any]:
-        res = runner.run(ctx, "nix profile list --json", allow_failure=False)
+        cmd = ["nix", "profile", "list", "--json"]
+        res = runner.run(ctx, cmd, allow_failure=False)
         raw = extract_stdout_text(res)
         return parse_profile_list_json(raw)
 

@@ -17,7 +17,7 @@ class SystemUpdater:
         # Distro-agnostic: Nix profile upgrades (if Nix is present).
         if shutil.which("nix") is not None:
             try:
-                run_command("nix profile upgrade '.*'", preview=preview)
+                run_command(["nix", "profile", "upgrade", ".*"], preview=preview)
             except SystemExit as e:
                 print(f"[Warning] 'nix profile upgrade' failed: {e}")
 
@@ -48,11 +48,14 @@ class SystemUpdater:
         # Prefer yay if available (repo + AUR in one pass).
         # Avoid running yay and pacman afterwards to prevent double update passes.
         if yay and sudo:
-            run_command("sudo -u aur_builder yay -Syu --noconfirm", preview=preview)
+            run_command(
+                ["sudo", "-u", "aur_builder", "yay", "-Syu", "--noconfirm"],
+                preview=preview,
+            )
             return
 
         if pacman and sudo:
-            run_command("sudo pacman -Syu --noconfirm", preview=preview)
+            run_command(["sudo", "pacman", "-Syu", "--noconfirm"], preview=preview)
             return
 
         print(
@@ -71,9 +74,9 @@ class SystemUpdater:
             )
             return
 
-        env = "DEBIAN_FRONTEND=noninteractive"
-        run_command(f"sudo {env} apt-get update -y", preview=preview)
-        run_command(f"sudo {env} apt-get -y dist-upgrade", preview=preview)
+        apt = ["sudo", "DEBIAN_FRONTEND=noninteractive", "apt-get"]
+        run_command([*apt, "update", "-y"], preview=preview)
+        run_command([*apt, "-y", "dist-upgrade"], preview=preview)
 
     def _update_fedora(self, *, preview: bool) -> None:
         from pkgmgr.core.command.run import run_command
@@ -87,11 +90,11 @@ class SystemUpdater:
             return
 
         if dnf:
-            run_command("sudo dnf -y upgrade", preview=preview)
+            run_command(["sudo", "dnf", "-y", "upgrade"], preview=preview)
             return
 
         if microdnf:
-            run_command("sudo microdnf -y upgrade", preview=preview)
+            run_command(["sudo", "microdnf", "-y", "upgrade"], preview=preview)
             return
 
         print("[Warning] Cannot update Fedora/RHEL-like system: missing dnf/microdnf.")

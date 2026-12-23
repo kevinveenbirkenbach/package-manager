@@ -29,8 +29,10 @@ def _add_flow_arguments(release_parser: argparse.ArgumentParser) -> None:
         "--close",
         action="store_true",
         help=(
-            "Close the current branch after a successful release in each "
-            "repository, if it is not main/master."
+            "After the release is published, merge the current branch into the "
+            "main branch and delete it here and on origin, if it is not "
+            "main/master. This is asked first; without a yes the release stays "
+            "done, the branch stays, and the exit code is 1."
         ),
     )
 
@@ -39,7 +41,8 @@ def _add_flow_arguments(release_parser: argparse.ArgumentParser) -> None:
         "--force",
         action="store_true",
         help=(
-            "Run the release directly, without the interactive preview and its prompt."
+            "Run the release directly, without the interactive preview and its "
+            "prompt; also answers the question of --close with yes."
         ),
     )
 

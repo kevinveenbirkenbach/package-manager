@@ -17,6 +17,9 @@ ATTRIBUTE_BINARY = (
 )
 UNSET = "a gitattributes entry unsets its diff attribute"
 DRIVER = "its gitattributes diff driver {0} sets diff.{0}.binary"
+SHALLOW = (
+    "This repository is shallow: the list of commits ends where its history is cut."
+)
 RUNS = "a command git would run on this host"
 INFO_ATTRIBUTES = (
     "rev-parse",
@@ -24,6 +27,11 @@ INFO_ATTRIBUTES = (
     "--git-path",
     "info/attributes",
 )
+
+
+def cut_history(top: str) -> list[str]:
+    shallow = git_text(["rev-parse", "--is-shallow-repository"], top).strip()
+    return [SHALLOW] if shallow == "true" else []
 
 
 def hidden_entries(top: str) -> list[str]:
@@ -34,6 +42,15 @@ def hidden_entries(top: str) -> list[str]:
         "its worktree changes are not shown."
         for entry in listing.split("\0")
         if entry[:1] == "S" or entry[:1].islower()
+    ]
+
+
+def unmerged_entries(top: str) -> list[str]:
+    listing = git_text(["ls-files", "--unmerged", "-z"], top)
+    paths = (entry.partition("\t")[2] for entry in listing.split("\0") if entry)
+    return [
+        f"Index entry {path} is unmerged: its changes are not shown."
+        for path in dict.fromkeys(paths)
     ]
 
 

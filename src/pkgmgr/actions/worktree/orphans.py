@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 
 from pkgmgr.actions.branch.gc import Item, human_size, prepare
 
@@ -12,10 +12,10 @@ PROPOSALS = {
     "merged-clean": "pkgmgr gc",
     "merged-dirty": "ask",
     "stale-open": "ask",
-    "stale": "git worktree prune",
+    "stale": "pkgmgr gc --risk medium",
     "active": "keep",
 }
-GUARDS = ("process:", "lock:")
+GUARDS = ("process:", "lock:", "running:")
 HEADER = (
     "Class",
     "Branch",
@@ -25,6 +25,31 @@ HEADER = (
     "Last activity",
     "Proposal",
 )
+
+
+@dataclass(frozen=True)
+class OrphanRequest:
+    """
+    Attributes:
+        stale_days: unfinished work idle for longer is stale-open.
+        top: rows per class in the text table; 0 shows the counts only.
+        as_json: print every row, active ones included, as JSON.
+        include: only items whose branch or worktree path matches one of these.
+        exclude: drop items whose branch or worktree path matches one of these.
+        merged_into: integration lines (refs) that also count as merged.
+        sizes: measure each worktree's disk usage and order by it.
+        hooks: pins by managed repository root realpath, from the CLI, so
+            that a proposal says what gc would do; no hook runs.
+    """
+
+    stale_days: int
+    top: int
+    as_json: bool
+    include: list[str]
+    exclude: list[str]
+    merged_into: list[str]
+    sizes: bool
+    hooks: dict[str, dict[str, list[str]]]
 
 
 def classify(item: Item, now: float, limit: float) -> str:
@@ -41,11 +66,7 @@ def classify(item: Item, now: float, limit: float) -> str:
     """
     if item.state == "stale":
         return "stale"
-    if (
-        item.state == "protected"
-        or (item.branch or "").startswith("archive/")
-        or item.skip == "checked out in main worktree"
-    ):
+    if item.state == "protected" or item.skip == "checked out in main worktree":
         return "active"
     if item.merged:
         return "merged-dirty" if item.state == "dirty" else "merged-clean"
@@ -58,7 +79,7 @@ def classify(item: Item, now: float, limit: float) -> str:
 def proposal(item: Item, cls: str) -> str:
     if cls == "active":
         return "keep"
-    if item.skip and item.skip.startswith(GUARDS):
+    if item.skip and (cls == "merged-clean" or item.skip.startswith(GUARDS)):
         return f"keep ({item.skip})"
     return PROPOSALS[cls]
 
@@ -97,17 +118,7 @@ def _table(rows: list[dict], now: float, sizes: bool) -> list[str]:
     return lines + ["| " + " | ".join(_cells(r, now, sizes)) + " |" for r in rows]
 
 
-def worktree_orphans(
-    repo_roots: list[str],
-    *,
-    stale_days: int,
-    top: int,
-    as_json: bool,
-    include: list[str],
-    exclude: list[str],
-    merged_into: list[str],
-    sizes: bool,
-) -> int:
+def worktree_orphans(repo_roots: list[str], request: OrphanRequest) -> int:
     """
     List merged and abandoned branches and worktrees with a proposal each.
 
@@ -116,26 +127,21 @@ def worktree_orphans(
 
     Args:
         repo_roots: main worktree roots of the repositories to scan.
-        stale_days: unfinished work idle for longer is stale-open.
-        top: rows per class in the text table; 0 shows the counts only.
-        as_json: print every row, active ones included, as JSON.
-        include: only items whose branch or worktree path matches one of these.
-        exclude: drop items whose branch or worktree path matches one of these.
-        merged_into: integration lines (refs) that also count as merged.
-        sizes: measure each worktree's disk usage and order by it.
+        request: what to list, and how.
 
     Returns:
         0 on success, 2 when refused.
     """
+    stale_days, sizes = request.stale_days, request.sizes
     options = {
-        "merged_into": merged_into,
+        "merged_into": request.merged_into,
         "sizes": sizes,
         "min_age": None,
         "scope": "all",
         "activity": True,
-        "hooks": {},
+        "hooks": request.hooks,
     }
-    prepared = prepare(repo_roots, include, exclude, options)
+    prepared = prepare(repo_roots, request.include, request.exclude, options)
     if prepared is None:
         return 2
     repos, host_ns, chosen = prepared
@@ -149,7 +155,7 @@ def worktree_orphans(
         }
         for repo in repos
     ]
-    if as_json:
+    if request.as_json:
         print(
             json.dumps(
                 {
@@ -162,7 +168,7 @@ def worktree_orphans(
         )
     else:
         for entry in report:
-            _print_entry(entry, stale_days, top, now, sizes)
+            _print_entry(entry, stale_days, request.top, now, sizes)
         if not host_ns:
             print(
                 "WARN     busy and lock checks unavailable: not in the host PID namespace"

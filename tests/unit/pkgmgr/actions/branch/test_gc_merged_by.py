@@ -18,10 +18,14 @@ from tests.support.git_sandbox import git
 SHA = "a" * 40
 
 
-def _repo(merged_heads: dict[str, int]) -> SimpleNamespace:
+MERGED = {SHA: {"main": 7}}
+
+
+def _repo(merged_heads: dict[str, dict[str, int]]) -> SimpleNamespace:
     return SimpleNamespace(
         first_parent=set(),
         default="origin/main",
+        bases={"main", "release"},
         repo="/repo",
         forge=SimpleNamespace(merged_heads=merged_heads),
     )
@@ -38,21 +42,35 @@ class TestMergedByOrder(unittest.TestCase):
 
     def test_line_wins_over_forge(self):
         self.assertEqual(
-            self._merged_by(line="release", patch_merged=False, merged_heads={SHA: 7}),
+            self._merged_by(line="release", patch_merged=False, merged_heads=MERGED),
             "line:release",
         )
 
     def test_patch_wins_over_forge(self):
         self.assertEqual(
-            self._merged_by(line=None, patch_merged=True, merged_heads={SHA: 7}),
+            self._merged_by(line=None, patch_merged=True, merged_heads=MERGED),
             "patch",
         )
 
     def test_forge_only_when_git_has_no_evidence(self):
         self.assertEqual(
-            self._merged_by(line=None, patch_merged=False, merged_heads={SHA: 7}),
+            self._merged_by(line=None, patch_merged=False, merged_heads=MERGED),
             "pr#7",
         )
+
+    def test_a_pull_request_into_another_feature_branch_is_no_evidence(self):
+        cases = {
+            "pr#9": {"stack-1": 5, "release": 9},
+            None: {"stack-1": 5},
+        }
+        for verdict, merged in cases.items():
+            with self.subTest(merged=merged):
+                self.assertEqual(
+                    self._merged_by(
+                        line=None, patch_merged=False, merged_heads={SHA: merged}
+                    ),
+                    verdict,
+                )
 
     def test_unmerged_without_any_evidence(self):
         self.assertIsNone(

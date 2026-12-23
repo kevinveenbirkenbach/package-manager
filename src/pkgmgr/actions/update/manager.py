@@ -32,23 +32,17 @@ class UpdateManager:
         force_update: bool = True,
     ) -> None:
         from pkgmgr.actions.install import install_repos
-        from pkgmgr.actions.repository.pull import pull_with_verification
+        from pkgmgr.actions.repository.pull import PullOptions, pull_with_verification
         from pkgmgr.core.repository.identifier import get_repo_identifier
 
         failures: list[tuple[str, str]] = []
+        pull = PullOptions([], no_verification, preview, jobs=1, silent=silent)
 
         for repo in list(selected_repos):
             identifier = get_repo_identifier(repo, all_repos)
 
             try:
-                pull_with_verification(
-                    [repo],
-                    repositories_base_dir,
-                    all_repos,
-                    [],
-                    no_verification,
-                    preview,
-                )
+                pull_with_verification([repo], repositories_base_dir, all_repos, pull)
             except SystemExit as exc:
                 code = exc.code if isinstance(exc.code, int) else str(exc.code)
                 failures.append((identifier, f"pull failed (exit={code})"))

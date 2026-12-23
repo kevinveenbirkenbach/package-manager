@@ -8,7 +8,7 @@ import pkgmgr
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries import get_tags
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.version.installed import (
     InstalledVersion,
@@ -84,10 +84,8 @@ def _print_installed(
 
 
 def _repo_dir(repo: Repository, ctx: CLIContext) -> str | None:
-    if repo.get("directory"):
-        return repo["directory"]
     try:
-        return get_repo_dir(ctx.repositories_base_dir, repo)
+        return resolve_repo_dir(ctx.repositories_base_dir, repo)
     except (AttributeError, KeyError, TypeError):
         return None
 

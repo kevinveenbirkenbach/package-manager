@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..errors import GitRunError
+from ..errors import GitBaseError
 from ..run import run
 
 
@@ -17,7 +17,7 @@ def get_latest_commit(cwd: str = ".") -> str | None:
     """
     try:
         output = run(["log", "-1", "--format=%H"], cwd=cwd)
-    except GitRunError:
+    except GitBaseError:
         return None
 
     output = output.strip()

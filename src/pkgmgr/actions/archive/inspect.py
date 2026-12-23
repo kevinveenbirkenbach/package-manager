@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 H1_RE = re.compile(r"^#\s+(?P<title>\S.*?)\s*$")
-UNCHECKED_TASK_RE = re.compile(r"^\s*[-*+]\s+\[\s\]\s")
+UNCHECKED_TASK_RE = re.compile(r"^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)+\[\s\]\s")
 
 
 def extract_h1(path: Path) -> str | None:
@@ -23,9 +23,10 @@ def extract_h1(path: Path) -> str | None:
 
 
 def count_unchecked_items(path: Path) -> int:
-    """Return the number of ``- [ ]`` task-list markers anywhere in *path*.
+    """Return the number of open ``[ ]`` task items anywhere in *path*.
 
-    A non-zero count means the file is not yet fully complete and MUST
+    Items of bullet and ordered lists count, quoted ones included. A
+    non-zero count means the file is not yet fully complete and MUST
     NOT be archived.
     """
     try:

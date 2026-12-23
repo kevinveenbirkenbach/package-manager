@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from pkgmgr.actions.mirror.io import (
+    MirrorsFileError,
     load_config_mirrors,
     read_mirrors_file,
     write_mirrors_file,
@@ -76,11 +77,42 @@ class TestMirrorIO(unittest.TestCase):
             "ssh://git@git.veen.world:2201/alice/repo3.git",
         )
 
+    def _read(self, text: str) -> dict[str, str]:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with open(os.path.join(tmpdir, "MIRRORS"), "w", encoding="utf-8") as fh:
+                fh.write(text)
+            return read_mirrors_file(tmpdir)
+
+    def test_a_generated_name_leaves_a_given_one_alone(self) -> None:
+        first, second, third = (f"https://forge.example/me/{n}.git" for n in "abc")
+
+        mirrors = self._read(f"{first}\nforge.example {second}\n{third}\n")
+
+        self.assertEqual(
+            list(mirrors.items()),
+            [
+                ("forge.example2", first),
+                ("forge.example", second),
+                ("forge.example3", third),
+            ],
+        )
+
+    def test_a_name_used_twice_is_refused_with_both_lines(self) -> None:
+        text = (
+            "# where it lives\n"
+            "backup https://one.example/me/a.git\n"
+            "\n"
+            "backup https://two.example/me/a.git\n"
+        )
+
+        with self.assertRaisesRegex(MirrorsFileError, r"lines 2 and 4 .*backup"):
+            self._read(text)
+
     def test_read_mirrors_file_missing_returns_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             self.assertEqual(read_mirrors_file(tmpdir), {})
 
-    def test_write_mirrors_file_writes_sorted_lines(self) -> None:
+    def test_write_mirrors_file_keeps_the_order_of_named_mirrors(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             mirrors = {
                 "b": "ssh://b.example/repo.git",
@@ -95,7 +127,7 @@ class TestMirrorIO(unittest.TestCase):
                 content = fh.read()
 
         self.assertEqual(
-            content, "a ssh://a.example/repo.git\nb ssh://b.example/repo.git\n"
+            content, "b ssh://b.example/repo.git\na ssh://a.example/repo.git\n"
         )
 
     def test_write_mirrors_file_preview_does_not_create_file(self) -> None:

@@ -189,6 +189,31 @@ class ConfigAddTests(unittest.TestCase):
             interactive_add({}, self.path)
         return self._repositories()[0]
 
+    def test_an_interactive_entry_without_a_yes_fails_and_writes_nothing(self):
+        answers = ["github.com", "alice", "tool", "tool-cli", "", "", "", "n"]
+        for last in ("n", "", EOFError()):
+            with (
+                self.subTest(last=repr(last)),
+                patch("builtins.input", side_effect=[*answers, last]),
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as raised,
+            ):
+                interactive_add({}, self.path)
+
+            self.assertEqual(raised.exception.code, 1)
+            self.assertFalse(os.path.exists(self.path))
+
+    def test_an_input_that_ends_early_says_what_to_do(self):
+        with (
+            patch("builtins.input", side_effect=["github.com", EOFError()]),
+            redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(EOFError, "Account.*terminal"),
+        ):
+            interactive_add({}, self.path)
+
+        self.assertFalse(os.path.exists(self.path))
+
     def test_interactive_blank_command_declared_absent_writes_null(self):
         self.assertIsNone(self._interactive("", "y")["command"])
 

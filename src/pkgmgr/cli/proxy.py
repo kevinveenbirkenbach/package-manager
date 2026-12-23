@@ -3,16 +3,23 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from operator import itemgetter
 from typing import Any
 
 from pkgmgr.actions.proxy import exec_proxy_command
-from pkgmgr.actions.repository.clone import clone_repos
-from pkgmgr.actions.repository.pull import pull_with_verification
+from pkgmgr.actions.repository.clone import CloneOptions, clone_repos
+from pkgmgr.actions.repository.pull import PullOptions, pull_with_verification
 from pkgmgr.actions.repository.push import push_in_parallel, push_repo_dirs
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.core.git import GitRunError, run
-from pkgmgr.core.repository.dir import get_repo_dir
-from pkgmgr.core.repository.selected import get_selected_repos
+from pkgmgr.cli.selection import (
+    at_current_checkout,
+    checkout_here,
+    lacks_named_checkout,
+    print_selection,
+    print_targets,
+)
+from pkgmgr.core.repository.dir import resolve_repo_dir
+from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
 
 PROXY_COMMANDS: dict[str, list[str]] = {
     "git": [
@@ -42,6 +49,23 @@ PROXY_COMMANDS: dict[str, list[str]] = {
         "restart",
     ],
 }
+
+PUSH_DESCRIPTION = """\
+Pushes the current branch of each selected repository to the branch of the same
+name, on every push URL of one remote: the one git is set to push the branch to,
+else its upstream's, else origin. Without a selection it pushes the checkout
+around the current directory.
+
+Tags stay local unless you pass them on, for example with -a --follow-tags. Your
+newest commit is signed first, unless it is signed already, or a branch or tag of
+that remote or the upstream of the branch has it. When only another remote has it,
+push says so and signs it, which gives it a new hash. An unsigned commit of
+somebody else is never signed and stops the push. --no-sign pushes both kinds as
+they are. Git hooks do not run.
+
+It stops and overwrites nothing when the remote has commits whose work the branch
+lacks, when the newest commit has no good signature, or when a setting in the
+repository's own git config could run a program or reroute the push."""
 
 
 def _add_proxy_identifier_arguments(parser: argparse.ArgumentParser) -> None:
@@ -90,7 +114,7 @@ def _add_proxy_identifier_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--list",
         action="store_true",
-        help="List affected repositories (with preview or status)",
+        help="List affected repositories and do nothing else",
     )
     parser.add_argument(
         "-a",
@@ -102,50 +126,46 @@ def _add_proxy_identifier_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _proxy_has_explicit_selection(args: argparse.Namespace) -> bool:
-    """
-    Same semantics as in the main dispatch:
-    True if the user explicitly selected repositories.
-    """
-    identifiers = getattr(args, "identifiers", []) or []
-    use_all = getattr(args, "all", False)
-    categories = getattr(args, "category", []) or []
-    string_filter = getattr(args, "string", "") or ""
-
-    # Proxy commands currently do not support --tag, so it is not checked here.
-    return bool(use_all or identifiers or categories or string_filter)
-
-
 def _select_repo_for_current_directory(
     ctx: CLIContext,
 ) -> list[dict[str, Any]]:
     """
     Heuristic: find the repository whose local directory matches the
     current working directory or is the closest parent.
+
+    Returns:
+        That repository alone, or an empty list. Links are resolved; if several
+        entries lead to one directory, the entry without a link wins.
     """
-    cwd = os.path.abspath(os.getcwd())
-    candidates: list[tuple[str, dict[str, Any]]] = []
+    cwd = os.path.realpath(os.getcwd())
+    candidates: list[tuple[int, bool, dict[str, Any]]] = []
 
     for repo in ctx.all_repositories:
-        repo_dir = repo.get("directory")
-        if not repo_dir:
-            try:
-                repo_dir = get_repo_dir(ctx.repositories_base_dir, repo)
-            except (AttributeError, KeyError, TypeError):
-                repo_dir = None
-        if not repo_dir:
+        try:
+            repo_dir = resolve_repo_dir(ctx.repositories_base_dir, repo)
+        except (AttributeError, KeyError, TypeError):
             continue
 
-        repo_dir_abs = os.path.abspath(os.path.expanduser(repo_dir))
-        if cwd == repo_dir_abs or cwd.startswith(repo_dir_abs + os.sep):
-            candidates.append((repo_dir_abs, repo))
+        configured = os.path.abspath(repo_dir)
+        real = os.path.realpath(configured)
+        if cwd == real or cwd.startswith(real + os.sep):
+            candidates.append((len(real), real == configured, repo))
 
     if not candidates:
         return []
 
     # Pick the repo with the longest (most specific) path.
-    candidates.sort(key=lambda item: len(item[0]), reverse=True)
-    return [candidates[0][1]]
+    return [max(candidates, key=itemgetter(0, 1))[2]]
+
+
+def _description(tool: str, command: str) -> str:
+    if command == "push":
+        return PUSH_DESCRIPTION
+    return (
+        f"Executes '{tool} {command}' for the selected repositories. "
+        "For more details see the underlying tool's help: "
+        f"'{tool} {command} --help'"
+    )
 
 
 def register_proxy_commands(
@@ -159,12 +179,7 @@ def register_proxy_commands(
             parser = subparsers.add_parser(
                 subcommand,
                 help=f"Proxies '{command} {subcommand}' to repository/ies",
-                description=(
-                    f"Executes '{command} {subcommand}' for the "
-                    "selected repositories. "
-                    "For more details see the underlying tool's help: "
-                    f"'{command} {subcommand} --help'"
-                ),
+                description=_description(command, subcommand),
                 formatter_class=argparse.RawTextHelpFormatter,
             )
 
@@ -219,89 +234,99 @@ def register_proxy_commands(
             _add_proxy_identifier_arguments(parser)
 
 
-def maybe_handle_proxy(args: argparse.Namespace, ctx: CLIContext) -> bool:
-    """
-    If the top-level command is one of the proxy subcommands
-    (git / docker / docker compose), handle it here and return True.
-    """
-    all_proxy_subcommands = {sub for subs in PROXY_COMMANDS.values() for sub in subs}
+def _push_here(args: argparse.Namespace) -> None:
+    here = checkout_here()
+    if here is None:
+        print("[ERROR] Current directory is not inside a git checkout.")
+        sys.exit(1)
+    if args.list:
+        print_targets(args.command, [(os.path.basename(here), here)])
+        return
+    push_repo_dirs(
+        [(here, here)],
+        args.extra_args,
+        args.preview,
+        not args.no_sign,
+        jobs=args.jobs,
+        rewrite=args.rewrite,
+    )
 
-    if args.command not in all_proxy_subcommands:
-        return False
 
-    if args.command == "push" and not _proxy_has_explicit_selection(args):
-        try:
-            toplevel = run(["rev-parse", "--show-toplevel"])
-        except GitRunError:
-            print("[ERROR] Current directory is not inside a git checkout.")
-            sys.exit(1)
-        push_repo_dirs(
-            [(toplevel, toplevel)],
+def _selected(args: argparse.Namespace, ctx: CLIContext) -> list[dict[str, Any]]:
+    if has_explicit_selection(args):
+        return get_selected_repos(args, ctx.all_repositories)
+    selected = at_current_checkout(ctx, _select_repo_for_current_directory(ctx))
+    if not selected:
+        print(
+            "[ERROR] No repository matches the current directory. "
+            "Specify identifiers or use --all/--category/--string."
+        )
+        sys.exit(1)
+    return selected
+
+
+def _run(
+    tool: str,
+    args: argparse.Namespace,
+    ctx: CLIContext,
+    selected: list[dict[str, Any]],
+) -> bool:
+    """
+    Args:
+        tool: the program behind the command, such as "git" or "docker compose".
+        args: the parsed CLI arguments.
+        ctx: the CLI context.
+        selected: the repositories.
+
+    Returns:
+        Whether something was done for every repository that had to have it.
+
+    Raises:
+        SystemExit: the command failed in a repository.
+    """
+    repos = (selected, ctx.repositories_base_dir, ctx.all_repositories)
+    if args.command == "clone":
+        clone = CloneOptions(
+            args.clone_mode, args.preview, args.no_verification, args.extra_args
+        )
+        return clone_repos(*repos, clone)
+    if args.command == "pull":
+        pull = PullOptions(
+            args.extra_args, args.no_verification, args.preview, args.jobs
+        )
+        pull_with_verification(*repos, pull)
+    elif args.command == "push":
+        push_in_parallel(
+            *repos,
             args.extra_args,
             args.preview,
             not args.no_sign,
             jobs=args.jobs,
             rewrite=args.rewrite,
         )
-        sys.exit(0)
-
-    # Default semantics: without explicit selection → repo of current folder.
-    if _proxy_has_explicit_selection(args):
-        selected = get_selected_repos(args, ctx.all_repositories)
     else:
-        selected = _select_repo_for_current_directory(ctx)
-        if not selected:
-            print(
-                "[ERROR] No repository matches the current directory. "
-                "Specify identifiers or use --all/--category/--string."
-            )
-            sys.exit(1)
+        exec_proxy_command(tool, *repos, args.command, args.extra_args, args.preview)
+    return not lacks_named_checkout(args, ctx, selected)
 
-    for command, subcommands in PROXY_COMMANDS.items():
-        if args.command not in subcommands:
-            continue
 
-        if args.command == "clone":
-            clone_repos(
-                selected,
-                ctx.repositories_base_dir,
-                ctx.all_repositories,
-                args.preview,
-                args.no_verification,
-                args.clone_mode,
-            )
-        elif args.command == "pull":
-            pull_with_verification(
-                selected,
-                ctx.repositories_base_dir,
-                ctx.all_repositories,
-                args.extra_args,
-                args.no_verification,
-                args.preview,
-                jobs=args.jobs,
-            )
-        elif args.command == "push":
-            push_in_parallel(
-                selected,
-                ctx.repositories_base_dir,
-                ctx.all_repositories,
-                args.extra_args,
-                args.preview,
-                not args.no_sign,
-                jobs=args.jobs,
-                rewrite=args.rewrite,
-            )
-        else:
-            exec_proxy_command(
-                command,
-                selected,
-                ctx.repositories_base_dir,
-                ctx.all_repositories,
-                args.command,
-                args.extra_args,
-                args.preview,
-            )
+def maybe_handle_proxy(args: argparse.Namespace, ctx: CLIContext) -> bool:
+    """
+    If the top-level command is one of the proxy subcommands
+    (git / docker / docker compose), handle it here and exit; else return False.
+    """
+    tool = next(
+        (tool for tool, commands in PROXY_COMMANDS.items() if args.command in commands),
+        None,
+    )
+    if tool is None:
+        return False
 
+    if args.command == "push" and not has_explicit_selection(args):
+        _push_here(args)
         sys.exit(0)
 
-    return True
+    selected = _selected(args, ctx)
+    if args.list:
+        print_selection(args.command, ctx, selected)
+        sys.exit(0)
+    sys.exit(0 if _run(tool, args, ctx, selected) else 1)

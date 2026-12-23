@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import unittest
+
+from pkgmgr.core.git.urls import api_host, is_git_remote_url, parse_repo_from_git_url
+
+
+class TestUrls(unittest.TestCase):
+    """
+    Unit tests for URL parsing helpers used in mirror setup/provisioning.
+    """
+
+    def test_only_a_web_port_belongs_to_the_host_of_the_api(self) -> None:
+        for url, host in (
+            ("https://GIT.example:3000/alice/repo.git", "git.example:3000"),
+            ("http://git.example:3000/alice/repo.git", "git.example:3000"),
+            ("https://git.example:443/alice/repo.git", "git.example"),
+            ("http://git.example:80/alice/repo.git", "git.example"),
+            ("https://git.example/alice/repo.git", "git.example"),
+            ("ssh://git@git.example:2201/alice/repo.git", "git.example"),
+            ("git@GIT.example:alice/repo.git", "git.example"),
+            ("https://[::1]:3000/alice/repo.git", "[::1]:3000"),
+            ("git@[::1]:alice/repo.git", "[::1]"),
+            ("https://git.example:99999/alice/repo.git", ""),
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(api_host(url), host)
+
+    def test_parse_repo_from_git_url_ssh_url(self) -> None:
+        host, owner, name = parse_repo_from_git_url(
+            "ssh://git@code.example.org:2201/alice/repo.git"
+        )
+        self.assertEqual(host, "code.example.org")
+        self.assertEqual(owner, "alice")
+        self.assertEqual(name, "repo")
+
+    def test_parse_repo_from_git_url_https_url(self) -> None:
+        host, owner, name = parse_repo_from_git_url("https://github.com/alice/repo.git")
+        self.assertEqual(host, "github.com")
+        self.assertEqual(owner, "alice")
+        self.assertEqual(name, "repo")
+
+    def test_parse_repo_from_git_url_scp_like(self) -> None:
+        host, owner, name = parse_repo_from_git_url("git@github.com:alice/repo.git")
+        self.assertEqual(host, "github.com")
+        self.assertEqual(owner, "alice")
+        self.assertEqual(name, "repo")
+
+    def test_parse_repo_from_git_url_best_effort_host_owner_repo(self) -> None:
+        host, owner, name = parse_repo_from_git_url("git.veen.world/alice/repo.git")
+        self.assertEqual(host, "git.veen.world")
+        self.assertEqual(owner, "alice")
+        self.assertEqual(name, "repo")
+
+    def test_parse_repo_from_git_url_missing_owner_repo_returns_none(self) -> None:
+        host, owner, name = parse_repo_from_git_url("https://github.com/")
+        self.assertEqual(host, "github.com")
+        self.assertIsNone(owner)
+        self.assertIsNone(name)
+
+    def test_only_an_address_that_leads_to_a_server_is_a_git_remote(self) -> None:
+        for url, wanted in (
+            ("git@github.com:alice/repo.git", True),
+            ("git@[::1]:alice/repo.git", True),
+            ("ssh://git@github.com:22/alice/repo.git", True),
+            ("https://github.com/alice/repo.git", True),
+            ("http://localhost:3000/alice/repo.git", True),
+            ("git@github.com/alice/repo.git", False),
+            ("git@folder/alice:repo.git", False),
+            ("ext::sh -c true.git", False),
+            ("file:///srv/alice/repo.git", False),
+            ("/srv/alice/repo.git", False),
+            ("ssh://-oProxyCommand=true/alice/repo.git", False),
+            ("https://pypi.org/project/repo", False),
+        ):
+            with self.subTest(url=url):
+                self.assertIs(is_git_remote_url(url), wanted)
+
+    def test_a_broken_url_names_no_repository(self) -> None:
+        self.assertEqual(
+            parse_repo_from_git_url("https://[half/alice/repo.git"), ("", None, None)
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

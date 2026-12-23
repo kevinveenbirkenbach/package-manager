@@ -72,6 +72,7 @@ class TestIntegrationPublish(unittest.TestCase):
         args = SimpleNamespace(
             preview=True,
             non_interactive=False,
+            identifiers=[],
         )
 
         buf = io.StringIO()
@@ -111,6 +112,7 @@ class TestIntegrationPublish(unittest.TestCase):
         args = SimpleNamespace(
             preview=True,
             non_interactive=False,
+            identifiers=[],
         )
 
         buf = io.StringIO()

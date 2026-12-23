@@ -4,7 +4,10 @@ import json
 from collections.abc import Callable
 from dataclasses import asdict
 
-from .model import LABELS, Item, Repo
+from .model import COMPOSE_DOWN, HOST_PRUNE, LABELS, VOLUMES, Item, Repo
+
+GOING_VOLUMES = "with its volumes"
+KEPT_VOLUMES = "without its volumes, which its branch or another checkout may need"
 
 
 def human_size(size: int) -> str:
@@ -24,20 +27,35 @@ def _label(item: Item) -> str:
     return "KEEP" if item.state == "merged-clean" else LABELS[item.state]
 
 
-def _line(item: Item) -> str:
-    label = _label(item)
-    parts = [item.reason]
-    if item.skip and item.state != "protected":
-        parts.append(item.skip)
+def _stack(item: Item, project: str) -> str:
+    if item.skip or f"{COMPOSE_DOWN}{project}" not in item.actions:
+        return f"stack {project}"
+    emptied = f"{VOLUMES}{project}" in item.actions
+    return f"stack {project} {GOING_VOLUMES if emptied else KEPT_VOLUMES}"
+
+
+def _tree_facts(item: Item) -> list[str]:
+    facts = []
     if item.worktree and item.state != "stale":
-        parts.append(f"worktree {item.worktree}")
+        facts.append(f"worktree {item.worktree}")
     if item.size_bytes is not None:
-        parts.append(f"size {human_size(item.size_bytes)}")
-    if item.compose_projects:
-        parts.append("stack " + ", ".join(item.compose_projects))
+        facts.append(f"size {human_size(item.size_bytes)}")
+    facts += [_stack(item, project) for project in item.compose_projects]
+    if HOST_PRUNE in item.actions and not item.skip:
+        facts.append("then the dangling docker images and build cache of this host")
+    return facts
+
+
+def _line(item: Item) -> str:
+    facts = [item.reason]
+    if item.skip and item.state != "protected":
+        facts.append(item.skip)
+    if item.unpushed:
+        facts.append(f"{item.unpushed} commits on no remote")
+    facts += _tree_facts(item)
     if item.remotes:
-        parts.append("remotes " + ", ".join(item.remotes))
-    line = f"{label:<8} {item.branch or item.worktree}  {'; '.join(parts)}"
+        facts.append("remotes " + ", ".join(item.remotes))
+    line = f"{_label(item):<8} {item.branch or item.worktree}  {'; '.join(facts)}"
     return f"{line}  -> {item.result}" if item.result else line
 
 

@@ -1,21 +1,37 @@
+from __future__ import annotations
+
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
+from pkgmgr.actions.publish.types import PublishError
 from pkgmgr.actions.publish.workflow import publish
+from pkgmgr.core.credentials.types import NoCredentialsError
+
+MIRROR = "https://pypi.org/project/example/"
 
 
 class TestPublishWorkflowChildren(unittest.TestCase):
-    def publish_with(self, mirror: str, environ: dict) -> tuple[list, str]:
+    def publish_with(
+        self,
+        mirror: str,
+        environ: dict,
+        failing: str = "",
+        no_token: Exception | None = None,
+    ) -> tuple[list, str]:
         """
         Args:
             mirror: the PyPI project URL of the mirrors file.
             environ: extra environment variables of the pkgmgr process;
                 "{repo}" in a value becomes the repository directory.
+            failing: the module that ends with exit code 3.
+            no_token: the error of looking up the PyPI token, None when it is
+                there.
 
         Returns:
             The recorded subprocess.run calls and the repository directory,
@@ -31,6 +47,8 @@ class TestPublishWorkflowChildren(unittest.TestCase):
         os.symlink(foreign, os.path.join(repo_dir, "dist"))
 
         def run(argv, *_args, **kwargs):
+            if argv[2] == failing and "--help" not in argv:
+                raise subprocess.CalledProcessError(3, argv)
             if argv[2] == "build" and "--help" not in argv:
                 if "--outdir" in argv:
                     out = argv[argv.index("--outdir") + 1]
@@ -61,9 +79,30 @@ class TestPublishWorkflowChildren(unittest.TestCase):
                     },
                 )
             )
-            resolver.return_value.get_token.return_value = MagicMock(token="t")
+            answer = MagicMock(token="t") if no_token is None else no_token
+            resolver.return_value.get_token.side_effect = [answer]
             publish(repo={}, repo_dir=repo_dir, interactive=False, allow_prompt=False)
         return mock_run.call_args_list, repo_dir
+
+    def test_a_failed_build_or_upload_names_its_tool(self):
+        for module in ("build", "twine"):
+            with (
+                self.subTest(module=module),
+                self.assertRaisesRegex(PublishError, f"-m {module}'.* 3"),
+            ):
+                self.publish_with(MIRROR, {}, failing=module)
+
+    def test_a_missing_token_names_where_it_was_looked_for(self):
+        missing = NoCredentialsError("Provide it via the keyring.")
+
+        with self.assertRaisesRegex(PublishError, "via the keyring"):
+            self.publish_with(MIRROR, {}, no_token=missing)
+
+    def test_a_package_of_another_project_is_not_uploaded(self):
+        mirror = "https://pypi.org/project/other/"
+
+        with self.assertRaisesRegex(PublishError, "example-1.0.0.tar.gz.* other"):
+            self.publish_with(mirror, {}, failing="twine")
 
     def test_every_child_runs_under_the_current_interpreter(self):
         calls, _ = self.publish_with("https://pypi.org/project/example/", {})

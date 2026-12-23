@@ -97,7 +97,7 @@ class TestArchPkgbuildInstaller(unittest.TestCase):
         cmd = mock_run_command.call_args[0][0]
         self.assertEqual(
             cmd,
-            "makepkg --syncdeps --cleanbuild --install --noconfirm",
+            ["makepkg", "--syncdeps", "--cleanbuild", "--install", "--noconfirm"],
         )
         self.assertEqual(
             mock_run_command.call_args[1].get("cwd"),

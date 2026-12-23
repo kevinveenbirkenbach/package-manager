@@ -32,6 +32,7 @@ class GcFixture:
     def setUp(self) -> None:
         self.root = isolated_root(self, {})
         self.origin, self.repo = origin_and_repo(self.root)
+        self._containers([])
 
         self._branch_with_commit("merged")
         git(self.repo, "merge", "--no-ff", "-m", "merge merged", "merged")
@@ -56,8 +57,13 @@ class GcFixture:
 
         self.squashed_sha = git(self.repo, "rev-parse", "squashed")
         self.forge = ForgeFacts(
-            merged_heads={self.squashed_sha: 7}, open_heads={"wip": 3}
+            merged_heads={self.squashed_sha: {"main": 7}}, open_heads={"wip": 3}
         )
+
+    def _containers(self, listed: list[gc.Container] | None) -> None:
+        listing = patch.object(probes, "list_compose_containers", return_value=listed)
+        listing.start()
+        self.addCleanup(listing.stop)
 
     def _commit(self, name: str) -> None:
         with open(os.path.join(self.repo, f"{name}.txt"), "w") as fh:
@@ -108,7 +114,6 @@ class GcFixture:
     def _host(self, cwds: dict[int, str]) -> Iterator[None]:
         with (
             patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
             patch.object(gc_plan, "fetch_forge_facts", return_value=self.forge),
             patch.object(probes, "_process_cwds", return_value=cwds),
         ):
@@ -314,8 +319,10 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         self.assertEqual(git(self.origin, "branch", "--list", "merged"), "merged")
 
     def test_compose_project_with_containers_elsewhere_is_skipped(self) -> None:
-        inside = gc.Container("proj", os.path.join(self.merged_wt, "app"), "img")
-        elsewhere = gc.Container("proj", os.path.join(self.root, "other"), "img")
+        inside, elsewhere = (
+            gc.Container("proj", os.path.join(place, "app"), "img", "exited")
+            for place in (self.merged_wt, self.root)
+        )
 
         alone = self._items(self._plan(host_ns=True, cwds={}, containers=[inside]))
         shared = self._items(
@@ -420,8 +427,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
                 "--merged-into",
                 "fork/line",
                 "--sizes",
-                "--min-age",
-                "24",
+                "--min-age=24",
             ]
         )
         pins = {"worktree-fini": ["true"]}
@@ -435,7 +441,8 @@ class TestBranchGc(GcFixture, unittest.TestCase):
             config_merged={
                 "worktree_hooks": {"host/o/r": pins},
                 "repositories": [managed],
-            }
+            },
+            repositories_base_dir=self.root,
         )
         with (
             patch("pkgmgr.cli.commands.branch.main_repo_root", return_value=self.repo),
@@ -458,7 +465,7 @@ class TestBranchGc(GcFixture, unittest.TestCase):
             min_age=24.0,
             hooks={os.path.realpath(self.repo): pins},
         )
-        refresh.assert_called_once_with([self.repo])
+        refresh.assert_called_once_with([self.repo], ctx)
 
     def test_purge_never_prompts_an_item_left_without_actions(self) -> None:
         self._branch_with_commit("remote-only")

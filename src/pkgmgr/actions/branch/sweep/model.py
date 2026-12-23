@@ -4,17 +4,19 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Optional, Union
 
 from ..gc_forge import ForgeFacts
 
 Registrations = tuple[str, dict[str, list[str]]]
+Tracking = tuple[Optional[str], Optional[int], Optional[int], bool]
 Snapshot = tuple[
     dict[str, str],
     dict[str, dict[str, str]],
     dict[int, str],
-    dict[str, tuple[str | None, int | None, int | None, bool]],
+    dict[str, Tracking],
     Registrations,
-    Callable[[], dict[str, list[str]] | Exception],
+    Callable[[], Union[dict[str, list[str]], Exception]],
 ]
 
 # PROC_PID_INIT_INO: only the initial PID namespace sees every process of the host.
@@ -37,7 +39,28 @@ REFUSAL = (
     "processes and worktree locks cannot be verified. Run it on the host."
 )
 SCOPES = ("worktree", "branch", "all", "purge", "local")
+REMOTE_SCOPES = ("branch", "all", "purge")
+REMOTE_BRANCH = "remote-branch:"
+COMPOSE_DOWN = "compose-down:"
+VOLUMES = "volumes:"
+HOST_PRUNE = "docker-prune"
+STOPPED = ("created", "exited", "dead")
+ARCHIVE = "archive/"
 NOT_LINKED = "not a linked worktree of this repository"
+FETCH_FAILED = "fetch failed: the merge verdict may rest on stale remote refs"
+DOCKER_UNAVAILABLE = "docker unavailable"
+MERGE_CHECK_FAILED = "merge check failed"
+STATUS_FAILED = "status failed"
+IGNORED_UNREADABLE = "ignored paths unreadable"
+HOLDS_UNREADABLE = "holds unreadable"
+MOUNTS_UNREADABLE = "mount table unreadable"
+NOT_READ = (
+    MERGE_CHECK_FAILED,
+    STATUS_FAILED,
+    IGNORED_UNREADABLE,
+    HOLDS_UNREADABLE,
+    MOUNTS_UNREADABLE,
+)
 FORGE_UNAVAILABLE = "forge unavailable"
 NOT_UTF8 = "refused: git output (ref, remote or path names) is not UTF-8"
 DELETE_MERGED_KEY = r"^branch\..*\.deletemerged$"
@@ -60,6 +83,7 @@ class Container:
     project: str
     working_dir: str
     image: str
+    state: str
 
 
 @dataclass(frozen=True)
@@ -111,6 +135,12 @@ class PlanTarget:
 
 @dataclass
 class Item:
+    """
+    Attributes:
+        changes: digest of the worktree's changed paths, their sizes and times;
+            a later edit gives another one. None without a change.
+    """
+
     branch: str | None
     worktree: str | None = None
     head: str | None = None
@@ -131,6 +161,7 @@ class Item:
     state: str = ""
     merged: bool = False
     dirty: int = 0
+    changes: str | None = None
     merged_by: str | None = None
     merged_into: str | None = None
     unpushed: int | None = None
@@ -145,6 +176,17 @@ class Item:
     def eligible(self) -> bool:
         return self.skip is None and bool(self.actions)
 
+    @property
+    def unchecked(self) -> bool:
+        """
+        Whether it stays because something could not be read, so that nobody
+        knows if it could go; not for a forge that did not answer, without
+        which a cleanup is meant to work.
+        """
+        if (self.skip or "").startswith((FETCH_FAILED, DOCKER_UNAVAILABLE)):
+            return bool(self.actions)
+        return not self.eligible and (self.skip or self.reason).startswith(NOT_READ)
+
     def matches(self, name: str) -> bool:
         return name == self.branch or (
             self.worktree is not None and os.path.abspath(name) == self.worktree
@@ -153,6 +195,13 @@ class Item:
 
 @dataclass
 class Repo:
+    """
+    Attributes:
+        bases: branch names a pull request must have been merged into to count
+            as merged: the default and the merged-into lines.
+        kept_remotes: why no branch is deleted on a remote, by remote.
+    """
+
     repo: str
     default: str
     remotes: list[str]
@@ -170,7 +219,8 @@ class Repo:
     hooks: dict[str, list[str]]
     warnings: list[str] = field(default_factory=list)
     items: list[Item] = field(default_factory=list)
-    unsafe: list[str] = field(default_factory=list)
+    bases: set[str] = field(default_factory=set)
+    kept_remotes: dict[str, str] = field(default_factory=dict)
     fetch_failed: bool = False
     refused: str | None = None
     common: str = ""
@@ -179,3 +229,12 @@ class Repo:
 
     def may_hold(self, name: str) -> bool:
         return any(item.matches(name) for item in self.items)
+
+
+@dataclass(frozen=True)
+class Candidate:
+    repo: Repo
+    item: Item
+    tree: Worktree | None
+    checkout: bool
+    snapshot: Snapshot

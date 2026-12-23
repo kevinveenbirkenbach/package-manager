@@ -11,6 +11,7 @@ from pkgmgr.actions.branch import gc_forge
 from pkgmgr.core.remote_provisioning.http.client import HttpClient
 from pkgmgr.core.remote_provisioning.http.errors import HttpError
 
+OPEN = "urllib.request.OpenerDirector.open"
 TRUNCATED = (
     b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\n"
     b"Content-Type: application/json\r\n\r\n"
@@ -50,7 +51,7 @@ def truncated_error(*_args, **_kwargs) -> NoReturn:
 class TestTruncatedResponse(unittest.TestCase):
     def test_truncated_error_body_keeps_status_and_partial_body(self) -> None:
         with (
-            patch("urllib.request.urlopen", side_effect=truncated_error),
+            patch(OPEN, side_effect=truncated_error),
             self.assertRaises(HttpError) as caught,
         ):
             HttpClient(timeout_s=1).request_json("GET", "https://example.org/x")
@@ -60,7 +61,7 @@ class TestTruncatedResponse(unittest.TestCase):
 
     def test_incomplete_read_becomes_http_error(self) -> None:
         with (
-            patch("urllib.request.urlopen", side_effect=truncated_response),
+            patch(OPEN, side_effect=truncated_response),
             self.assertRaises(HttpError) as caught,
         ):
             HttpClient(timeout_s=1).request_json("GET", "https://example.org/x")
@@ -70,7 +71,7 @@ class TestTruncatedResponse(unittest.TestCase):
 
     def test_read_timeout_becomes_http_error(self) -> None:
         with (
-            patch("urllib.request.urlopen", side_effect=TimeoutError()),
+            patch(OPEN, side_effect=TimeoutError()),
             self.assertRaises(HttpError) as caught,
         ):
             HttpClient(timeout_s=1).request_json("GET", "https://example.org/x")
@@ -79,16 +80,29 @@ class TestTruncatedResponse(unittest.TestCase):
 
     def test_non_http_scheme_is_refused_before_any_request(self) -> None:
         with (
-            patch("urllib.request.urlopen") as urlopen,
+            patch(OPEN) as opened,
             self.assertRaises(HttpError) as caught,
         ):
             HttpClient(timeout_s=1).request_json("GET", "file:///etc/passwd")
 
-        urlopen.assert_not_called()
+        opened.assert_not_called()
         self.assertIn("unsupported URL scheme 'file'", str(caught.exception))
 
+    def test_an_unsendable_token_is_reported_without_its_value(self) -> None:
+        for token in ("first\nsecond", "abbreviated\u2026token"):
+            with self.subTest(token=token):
+                with self.assertRaises(HttpError) as caught:
+                    HttpClient(timeout_s=1).request_json(
+                        "GET",
+                        "https://127.0.0.1:1/",
+                        {"Authorization": f"token {token}"},
+                    )
+                for part in ("first", "second", "\u2026", "\\u2026"):
+                    self.assertNotIn(part, str(caught.exception))
+                self.assertIn("the token", str(caught.exception))
+
     def test_forge_facts_degrade_to_unavailable_instead_of_crashing(self) -> None:
-        with patch("urllib.request.urlopen", side_effect=truncated_response):
+        with patch(OPEN, side_effect=truncated_response):
             facts = gc_forge.facts_with_token([("owner", "repo")], "token")
 
         self.assertIn("GitHub API failed for owner/repo", facts.unavailable)
@@ -97,17 +111,17 @@ class TestTruncatedResponse(unittest.TestCase):
     def test_forge_budget_stops_paging(self) -> None:
         with (
             patch.object(gc_forge, "BUDGET_S", -1),
-            patch("urllib.request.urlopen") as urlopen,
+            patch(OPEN) as opened,
         ):
             facts = gc_forge.facts_with_token([("owner", "repo")], "token")
 
-        urlopen.assert_not_called()
+        opened.assert_not_called()
         self.assertIn("budget", facts.unavailable)
 
     def test_forge_requests_use_the_short_timeout(self) -> None:
         with (
             patch.object(gc_forge, "HttpClient", wraps=HttpClient) as client,
-            patch("urllib.request.urlopen", side_effect=truncated_response),
+            patch(OPEN, side_effect=truncated_response),
         ):
             gc_forge.facts_with_token([("owner", "repo")], "token")
 

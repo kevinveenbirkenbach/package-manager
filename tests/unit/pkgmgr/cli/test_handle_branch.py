@@ -10,12 +10,8 @@ from pkgmgr.cli.context import CLIContext
 
 class TestCliBranch(unittest.TestCase):
     def _dummy_ctx(self) -> CLIContext:
-        """
-        Minimal CLIContext; handle_branch does not actually use it,
-        but we keep the type consistent.
-        """
         return CLIContext(
-            config_merged={},
+            config_merged={"worktree_hooks": {}, "repositories": []},
             repositories_base_dir="/tmp/repos",
             all_repositories=[],
             binaries_dir="/tmp/bin",

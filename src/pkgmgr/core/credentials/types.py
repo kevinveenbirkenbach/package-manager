@@ -31,7 +31,14 @@ class TokenRequest:
 
 @dataclass(frozen=True)
 class TokenResult:
-    """A resolved token plus metadata about its source."""
+    """
+    A resolved token plus metadata about its source.
+
+    Attributes:
+        token: the token itself.
+        source: where it came from, as an error names it: the environment
+            variable, "gh", the keyring entry or "prompt".
+    """
 
     token: str
-    source: str  # "env" | "keyring" | "prompt"
+    source: str

@@ -54,3 +54,25 @@ def get_repo_dir(repositories_base_dir: str, repo: dict[str, Any]) -> str:
         sys.exit(3)
 
     return os.path.join(base_dir, str(provider), str(account), str(repository))
+
+
+def resolve_repo_dir(repositories_base_dir: str, repo: dict[str, Any]) -> str:
+    """
+    Args:
+        repositories_base_dir: base directory of repositories without a
+            `directory` setting.
+        repo: the repository's config entry.
+
+    Returns:
+        An absolute path: the entry's `directory` with `~` expanded, else what
+        get_repo_dir returns. A relative setting counts from the current
+        directory.
+
+    Raises:
+        SystemExit: code 3, from get_repo_dir, when the entry has no
+            `directory` and the base directory or a key is missing.
+    """
+    directory = repo.get("directory")
+    if directory:
+        return os.path.abspath(os.path.expanduser(str(directory)))
+    return os.path.abspath(get_repo_dir(repositories_base_dir, repo))

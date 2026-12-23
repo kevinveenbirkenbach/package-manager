@@ -53,6 +53,23 @@ def _path_binary_candidates(names: list[str]) -> list[str]:
     return binaries
 
 
+def command_names(repo: Repository, repo_identifier: str, repo_dir: str) -> list[str]:
+    """
+    Args:
+        repo: the repository's config entry.
+        repo_identifier: its name in the config.
+        repo_dir: its checkout.
+
+    Returns:
+        The names its command can have, the preferred one first: the
+        identifier, the alias, the repository's name and that of its Python
+        package.
+    """
+    package_root = _find_python_package_root(repo_dir) or ""
+    names = (repo_identifier, repo.get("alias"), repo.get("repository"))
+    return list(dict.fromkeys(filter(None, (*names, os.path.basename(package_root)))))
+
+
 def resolve_command_for_repo(
     repo: Repository,
     repo_identifier: str,
@@ -96,34 +113,8 @@ def resolve_command_for_repo(
 
     # ------------------------------------------------------------------
     # 2) Collect candidate names for CLI binaries
-    #
-    #    Order of preference:
-    #      - repo_identifier        (usually alias or configured id)
-    #      - alias                  (if defined)
-    #      - repository name        (e.g. "analysis-ready-code")
-    #      - python package name    (e.g. "arc" from src/arc/__main__.py)
     # ------------------------------------------------------------------
-    alias = repo.get("alias")
-    repository_name = repo.get("repository")
-
-    python_package_root = _find_python_package_root(repo_dir)
-    if python_package_root:
-        python_package_name = os.path.basename(python_package_root)
-    else:
-        python_package_name = None
-
-    candidate_names: list[str] = []
-    seen: set[str] = set()
-
-    for name in (
-        repo_identifier,
-        alias,
-        repository_name,
-        python_package_name,
-    ):
-        if name and name not in seen:
-            seen.add(name)
-            candidate_names.append(name)
+    candidate_names = command_names(repo, repo_identifier, repo_dir)
 
     # ------------------------------------------------------------------
     # 3) Try resolve via PATH (non-system and system) and Nix profile
@@ -194,6 +185,7 @@ def resolve_command_for_repo(
     #    NOT treat this as an error. The caller can then decide to simply
     #    skip symlink creation.
     # ------------------------------------------------------------------
+    python_package_root = _find_python_package_root(repo_dir)
     if python_package_root:
         print(
             f"[INFO] Repository '{repo_identifier}' appears to be a Python "

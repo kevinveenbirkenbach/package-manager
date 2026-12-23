@@ -1,10 +1,15 @@
 from __future__ import annotations
 
-import fnmatch
 import os
 import stat
 
 from pkgmgr.actions.branch.nofollow import canonical, remove_entry
+from pkgmgr.actions.branch.sweep.holds.losses import (
+    holds_git_dir,
+    is_secret,
+    matches,
+    mounted,
+)
 from pkgmgr.actions.branch.sweep.probes import _git
 from pkgmgr.actions.branch.sweep.worktrees import (
     _linked_meta,
@@ -15,68 +20,7 @@ from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.run import run
 
 from ..levels import MEDIUM, item
-from ..tmp_items import _mount_hold
 
-SECRET_PATTERNS = (
-    ".env",
-    ".env.*",
-    "*.env",
-    "*.key",
-    "*.pem",
-    "*.p12",
-    "*.pfx",
-    "*.kdbx",
-    "id_rsa*",
-    "id_ed25519*",
-    "id_ecdsa*",
-    "id_dsa*",
-    "*vault*",
-    "*secret*",
-    "*credential*",
-    "*token*",
-    "*password*",
-    ".netrc",
-    ".envrc",
-    ".npmrc",
-    ".pypirc",
-    ".htpasswd",
-    ".git-credentials",
-    "*.gpg",
-    "*.asc",
-    "*.jks",
-    "*.keystore",
-    "*.tfstate",
-    "*.tfstate.*",
-    "*.tfvars",
-    "*.kubeconfig",
-    "kubeconfig",
-    ".pgpass",
-    ".my.cnf",
-    ".docker",
-    "auth.json",
-    "*.ppk",
-    "*.keytab",
-    "*.ovpn",
-    "*key*.json",
-    "*-sa.json",
-    "*.p8",
-    "*.age",
-    "keys.txt",
-    ".s3cfg",
-    "rclone.conf",
-    ".terraformrc",
-    "terraform.rc",
-    ".yarnrc",
-    ".yarnrc.yml",
-    "settings.xml",
-    "hosts.yml",
-    ".boto",
-    ".aws",
-    ".ssh",
-    ".gnupg",
-    "authorized_keys*",
-    "known_hosts*",
-)
 STATE_PATTERNS = (
     ".state",
     ".claude",
@@ -92,7 +36,6 @@ STATE_PATTERNS = (
     "*.sqlite3",
     "*.db",
 )
-GIT_DIR_NAMES = {"HEAD", "objects", "refs"}
 SECRET = "secret"
 STATE = "state"
 CHECKOUT = "checkout"
@@ -113,26 +56,10 @@ SOURCES = ["check-ignore", "-v", "-z", "--stdin"]
 GITIGNORE = ".gitignore"
 
 
-def _matches(name: str, patterns: tuple[str, ...]) -> bool:
-    lower = name.lower()
-    return any(fnmatch.fnmatchcase(lower, pattern) for pattern in patterns)
-
-
-def is_secret(name: str) -> bool:
-    """
-    Args:
-        name: one path component.
-
-    Returns:
-        True when it matches a SECRET_PATTERNS entry, case ignored.
-    """
-    return _matches(name, SECRET_PATTERNS)
-
-
 def _name_hold(name: str) -> str | None:
     if is_secret(name):
         return SECRET
-    if _matches(name, STATE_PATTERNS):
+    if matches(name, STATE_PATTERNS):
         return STATE
     return None
 
@@ -142,7 +69,7 @@ def _names_hold(names: list[str]) -> str | None:
     for hold in (SECRET, STATE):
         if hold in holds:
             return hold
-    if ".git" in names or GIT_DIR_NAMES.issubset(names):
+    if holds_git_dir(names):
         return CHECKOUT
     return None
 
@@ -183,7 +110,7 @@ def _scan(path: str, relative: str) -> tuple[str | None, int]:
         return hold, 0
     st = os.lstat(path)
     size = st.st_blocks * 512
-    if _mount_hold(path):
+    if mounted(path):
         return MOUNT, size
     if not stat.S_ISDIR(st.st_mode):
         return None, size

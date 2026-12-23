@@ -34,7 +34,7 @@ class NixConflictResolver:
     def resolve(
         self,
         ctx: RepoContext,
-        install_cmd: str,
+        install_cmd: list[str],
         stdout: str,
         stderr: str,
         *,
@@ -61,44 +61,29 @@ class NixConflictResolver:
                     ctx, self._runner, output
                 )
 
-            if tokens:
+            # 4) Last-resort fallback: use textual remove tokens from stderr (“nix profile remove X”)
+            if not tokens:
+                tokens = self._parser.remove_tokens(combined)
+
+            if not tokens:
                 if not quiet:
                     print(
-                        "[nix] conflict detected; removing existing profile entries: "
-                        + ", ".join(tokens)
+                        "[nix] conflict detected but could not resolve profile entries to remove."
                     )
-
-                for t in tokens:
-                    # tokens may contain things like "pkgmgr" or "pkgmgr-1" or quoted tokens (we keep raw)
-                    self._runner.run(ctx, f"nix profile remove {t}", allow_failure=True)
-
-                res = self._retry.run_with_retry(ctx, self._runner, install_cmd)
-                if res.returncode == 0:
-                    return True
-
-                combined = f"{res.stdout}\n{res.stderr}"
-                continue
-
-            # 4) Last-resort fallback: use textual remove tokens from stderr (“nix profile remove X”)
-            tokens = self._parser.remove_tokens(combined)
-            if tokens:
-                if not quiet:
-                    print("[nix] fallback remove tokens: " + ", ".join(tokens))
-
-                for t in tokens:
-                    self._runner.run(ctx, f"nix profile remove {t}", allow_failure=True)
-
-                res = self._retry.run_with_retry(ctx, self._runner, install_cmd)
-                if res.returncode == 0:
-                    return True
-
-                combined = f"{res.stdout}\n{res.stderr}"
-                continue
+                return False
 
             if not quiet:
                 print(
-                    "[nix] conflict detected but could not resolve profile entries to remove."
+                    "[nix] conflict detected; removing existing profile entries: "
+                    + ", ".join(tokens)
                 )
-            return False
+            for t in tokens:
+                cmd = ["nix", "profile", "remove", "--", t]
+                self._runner.run(ctx, cmd, allow_failure=True)
+
+            res = self._retry.run_with_retry(ctx, self._runner, install_cmd)
+            if res.returncode == 0:
+                return True
+            combined = f"{res.stdout}\n{res.stderr}"
 
         return False

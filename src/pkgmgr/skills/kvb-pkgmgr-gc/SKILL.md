@@ -34,7 +34,7 @@ with `kind`, `name`, `risk` and `reason`, read without changing anything:
 | --- | --- | --- |
 | `worktree`, `branch`, `stale` | merged or pushed git items | low to high |
 | `image`, `build-cache`, `container`, `volume` | docker | low to high |
-| `tmp` | children of `/tmp` | low with `--owners`, else higher |
+| `tmp` | children of `/tmp` | low with `--owners`, else higher; high with a git checkout anywhere inside |
 | `compose-container`, `compose-network`, `compose-image` | compose project whose `working_dir` is gone | medium |
 | `compose-volume` | the same project's volumes | high |
 | `objects` | a repository's object store, size only | high and never pruned: a `--shared` clone outside the scanned roots may borrow the objects, and `git repack --unpack-unreachable` dates an object by its pack, not by how long it is unreachable |

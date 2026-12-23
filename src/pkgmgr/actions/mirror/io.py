@@ -1,78 +1,136 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping
-from typing import Union
-from urllib.parse import urlparse
+import stat
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from itertools import chain, count
+from pathlib import Path
+from typing import Any, Union
+from urllib.parse import urlsplit
+
+from pkgmgr.core.git.urls import redact_urls
+from pkgmgr.core.lock import write_atomic
 
 from .types import MirrorMap, Repository
 
+MIRRORS = "MIRRORS"
+
+
+class MirrorsFileError(RuntimeError):
+    """A MIRRORS file that cannot be read or written safely."""
+
+
+def _named(entry: Any) -> tuple[Any, Any]:
+    if isinstance(entry, dict):
+        return entry.get("name"), entry.get("url")
+    return None, None
+
 
 def load_config_mirrors(repo: Repository) -> MirrorMap:
-    mirrors = repo.get("mirrors") or {}
-    result: MirrorMap = {}
-
+    mirrors = repo.get("mirrors")
     if isinstance(mirrors, dict):
-        for name, url in mirrors.items():
-            if url:
-                result[str(name)] = str(url)
-        return result
-
-    if isinstance(mirrors, list):
-        for entry in mirrors:
-            if isinstance(entry, dict):
-                name = entry.get("name")
-                url = entry.get("url")
-                if name and url:
-                    result[str(name)] = str(url)
-
-    return result
+        pairs = list(mirrors.items())
+    elif isinstance(mirrors, list):
+        pairs = [_named(entry) for entry in mirrors]
+    else:
+        pairs = []
+    return {str(name): str(url) for name, url in pairs if name and url}
 
 
-def read_mirrors_file(repo_dir: str, filename: str = "MIRRORS") -> MirrorMap:
+def _exists(path: str) -> bool:
     """
-    Supports:
-        NAME URL
-        URL  -> auto-generate name from hostname
+    Args:
+        path: a MIRRORS file.
+
+    Returns:
+        Whether it is there.
+
+    Raises:
+        MirrorsFileError: It is no regular file: a tracked link would make
+            pkgmgr read, or even replace, a file outside the repository.
     """
-    path = os.path.join(repo_dir, filename)
-    mirrors: MirrorMap = {}
-
-    if not os.path.exists(path):
-        return mirrors
-
     try:
-        with open(path, encoding="utf-8") as fh:
-            for line in fh:
-                stripped = line.strip()
-                if not stripped or stripped.startswith("#"):
-                    continue
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode):
+        raise MirrorsFileError(
+            f"{path} is a link or no plain file, so pkgmgr does not use it. Replace "
+            "it with a plain text file."
+        )
+    return True
 
-                parts = stripped.split(None, 1)
 
-                # Case 1: "name url"
-                if len(parts) == 2:
-                    name, url = parts
+def _name_from(url: str, taken: Collection[str]) -> str:
+    try:
+        host = urlsplit(redact_urls(url)).netloc.split(":")[0]
+    except ValueError:
+        host = ""
+    base = host or "mirror"
+    names = chain([base], (f"{base}{number}" for number in count(2)))
+    return next(name for name in names if name not in taken)
 
-                # Case 2: "url" -> auto name
-                elif len(parts) == 1:
-                    url = parts[0]
-                    parsed = urlparse(url)
-                    host = (parsed.netloc or "").split(":")[0]
-                    base = host or "mirror"
-                    name = base
-                    i = 2
-                    while name in mirrors:
-                        name = f"{base}{i}"
-                        i += 1
-                else:
-                    continue
 
-                mirrors[name] = url
+def _entries(path: str, text: str) -> Iterator[tuple[int, str, str]]:
+    """
+    Args:
+        path: the MIRRORS file, for the error.
+        text: its content.
 
-    except OSError as exc:
-        print(f"[WARN] Could not read MIRRORS file at {path}: {exc}")
+    Yields:
+        The line number, the name, "" when the line gives none, and the URL of
+        every mirror.
 
+    Raises:
+        MirrorsFileError: A line would look different in a terminal.
+    """
+    for number, line in enumerate(text.splitlines(), 1):
+        words = line.strip().split(None, 1)
+        if not words or words[0].startswith("#"):
+            continue
+        if not "".join(words).isprintable():
+            raise MirrorsFileError(
+                f"{path}, line {number}: {redact_urls(repr(line))} holds a character "
+                "that a terminal hides or acts on. Remove it."
+            )
+        yield number, words[0] if len(words) == 2 else "", words[-1]
+
+
+def read_mirrors_file(repo_dir: str) -> MirrorMap:
+    """
+    Args:
+        repo_dir: directory of the checkout.
+
+    Returns:
+        The mirrors of its MIRRORS file, whose lines are `NAME URL`, or `URL`
+        alone, named after its host with a name no other line has; empty
+        without such a file.
+
+    Raises:
+        MirrorsFileError: The file is no plain file, cannot be read, gives two
+            mirrors the same name, or would look different in a terminal, so
+            that a question about an address could show another one.
+    """
+    path = os.path.join(repo_dir, MIRRORS)
+    try:
+        if not _exists(path):
+            return {}
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise MirrorsFileError(f"{path} cannot be read: {exc}") from exc
+    entries = list(_entries(path, text))
+    lines: dict[str, int] = {}
+    for number, name, _url in entries:
+        if name in lines:
+            raise MirrorsFileError(
+                f"{path}: lines {lines[name]} and {number} both use the name "
+                f"{redact_urls(name)}. Give every mirror its own name."
+            )
+        if name:
+            lines[name] = number
+    mirrors: MirrorMap = {}
+    for _number, name, url in entries:
+        mirrors[name or _name_from(url, {*lines, *mirrors})] = url
     return mirrors
 
 
@@ -80,57 +138,37 @@ MirrorsInput = Union[Mapping[str, str], Iterable[str]]
 
 
 def write_mirrors_file(
-    repo_dir: str,
-    mirrors: MirrorsInput,
-    filename: str = "MIRRORS",
-    preview: bool = False,
+    repo_dir: str, mirrors: MirrorsInput, preview: bool = False
 ) -> None:
     """
-    Write MIRRORS in one of two formats:
+    Args:
+        repo_dir: directory of the checkout.
+        mirrors: names with their URLs, written as `NAME URL` in this order,
+            because the first git URL is the primary one, or URLs alone, written
+            sorted.
+        preview: print instead of writing.
 
-    1) Mapping[str, str] -> "NAME URL" per line (legacy / compatible)
-    2) Iterable[str]     -> "URL" per line (new preferred)
-
-    Strings are treated as a single URL (not iterated character-by-character).
+    Raises:
+        MirrorsFileError: The present file is no plain file, or writing failed.
     """
-    path = os.path.join(repo_dir, filename)
-
-    lines: list[str]
-
+    path = os.path.join(repo_dir, MIRRORS)
     if isinstance(mirrors, Mapping):
-        items = [
-            (str(name), str(url))
-            for name, url in mirrors.items()
-            if url is not None and str(url).strip()
-        ]
-        items.sort(key=lambda x: (x[0], x[1]))
-        lines = [f"{name} {url}" for name, url in items]
-
+        lines = [f"{name} {url}" for name, url in mirrors.items()]
     else:
-        if isinstance(mirrors, (str, bytes)):
-            urls = [str(mirrors).strip()]
-        else:
-            urls = [
-                str(url).strip()
-                for url in mirrors
-                if url is not None and str(url).strip()
-            ]
-
-        urls = sorted(set(urls))
-        lines = urls
-
-    content = "\n".join(lines) + ("\n" if lines else "")
-
-    if preview:
-        print(f"[PREVIEW] Would write MIRRORS file at {path}:")
-        print(content or "(empty)")
-        return
+        lines = sorted(set(mirrors))
+    content = "".join(f"{line}\n" for line in lines)
 
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        print(f"[INFO] Wrote MIRRORS file at {path}")
-
+        exists = _exists(path)
+        if preview:
+            print(f"[PREVIEW] Would write MIRRORS file at {path}:")
+            print(redact_urls(content))
+            return
+        if exists:
+            write_atomic(path, content)
+        else:
+            with open(path, "x", encoding="utf-8") as fh:
+                fh.write(content)
     except OSError as exc:
-        print(f"[ERROR] Failed to write MIRRORS file at {path}: {exc}")
+        raise MirrorsFileError(f"{path} cannot be written: {exc}") from exc
+    print(f"[INFO] Wrote MIRRORS file at {path}")

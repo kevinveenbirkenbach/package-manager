@@ -12,7 +12,9 @@ from pkgmgr.actions.repository.configure import (
     load,
     profile_names,
 )
+from pkgmgr.actions.repository.configure.merge import named_branches
 
+_PROTECTION = "branches:\n  - default: true\n    protection:\n"
 _INVALID = {
     "unknown top-level key": ("colour: red\n", "colour"),
     "wrong type": ("repository: [a]\n", "repository"),
@@ -104,6 +106,18 @@ _INVALID = {
         "repository:\n  default_branch: 2024\n",
         "repository.default_branch: must be a str",
     ),
+    "topic in a spelling GitHub does not keep": (
+        "repository:\n  topics: [cli, Python]\n",
+        "repository.topics[1]: only a-z",
+    ),
+    "topics not a list": (
+        "repository:\n  topics: python\n",
+        "repository.topics: must be a list",
+    ),
+    "reviewer neither a name nor a mapping": (
+        "environments:\n  - name: e\n    reviewers: [kim, 7]\n",
+        "environments[0].reviewers[1]: must be a str or dict",
+    ),
     "archived not a bool": (
         'repository:\n  archived: "true"\n',
         "repository.archived: must be a bool",
@@ -111,6 +125,30 @@ _INVALID = {
     "protection neither dict nor null": (
         "branches:\n  - default: true\n    protection: yes\n",
         "branches[0].protection: must be a dict or null",
+    ),
+    "unknown protection key": (
+        _PROTECTION + "      required_conversations: true\n",
+        "branches[0].protection.required_conversations: unknown key",
+    ),
+    "protection toggle null": (
+        _PROTECTION + "      lock_branch: null\n",
+        "branches[0].protection.lock_branch: must be a bool",
+    ),
+    "required checks not a list": (
+        _PROTECTION + "      required_status_checks:\n        contexts: null\n",
+        "branches[0].protection.required_status_checks.contexts: must be a list",
+    ),
+    "restricted user not a string": (
+        _PROTECTION + "      restrictions:\n        users: [7]\n",
+        "branches[0].protection.restrictions.users[0]: must be a str",
+    ),
+    "required check without a context": (
+        _PROTECTION + "      required_status_checks:\n        checks: [{app_id: 1}]\n",
+        "branches[0].protection.required_status_checks.checks[0].context: required",
+    ),
+    "required checks without strict": (
+        _PROTECTION + "      required_status_checks:\n        contexts: [a]\n",
+        "protection.required_status_checks.strict: required",
     ),
 }
 
@@ -135,10 +173,39 @@ class TestDeclaration(unittest.TestCase):
     def test_missing_file_is_not_configured(self) -> None:
         self.assertIsNone(load(self.repo))
 
+    def test_a_directory_that_does_not_exist_is_refused(self) -> None:
+        with self.assertRaisesRegex(DeclarationError, "no such directory"):
+            load(self.repo / "clnoe")
+
+    def test_an_item_by_name_wins_over_the_default_marker(self) -> None:
+        marked = {"default": True, "protection": {"x": 1, "y": 1}}
+        by_name = {"name": "main", "protection": {"y": 2}}
+        other = {"name": "next", "default": False}
+        for declared in ([marked, by_name, other], [by_name, marked, other]):
+            with self.subTest(first=declared[0]):
+                self.assertEqual(
+                    named_branches(declared, "main"),
+                    [
+                        {"name": "main", "protection": {"x": 1, "y": 2}},
+                        {"name": "next"},
+                    ],
+                )
+        self.assertEqual(
+            named_branches([marked, by_name], "develop"),
+            [{"name": "develop", "protection": marked["protection"]}, by_name],
+        )
+
     def test_every_shipped_profile_loads(self) -> None:
         for name in profile_names():
             with self.subTest(profile=name):
                 self.assertTrue(self._load(f"extends: [{name}]\n"))
+
+    def test_no_shipped_profile_asks_for_an_app_of_its_own_choice(self) -> None:
+        for name in profile_names():
+            with self.subTest(profile=name):
+                self.assertFalse(self._load(f"extends: [{name}]\n").get("apps"))
+                own = self._load(f"extends: [{name}]\napps:\n  - name: my-merger\n")
+                self.assertEqual(own["apps"], [{"name": "my-merger"}])
 
     def _with_profiles(self, text: str, profiles: dict[str, dict]) -> dict:
         with patch(

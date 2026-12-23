@@ -5,14 +5,20 @@ from ..run import run
 
 
 class GitMergeError(GitCommandError):
-    """Raised when merging a branch fails."""
+    """Raised when merging a commit fails."""
 
 
-def merge_no_ff(branch: str, cwd: str = ".") -> None:
+def merge_no_ff(commit: str, message: str, cwd: str = ".") -> None:
+    """
+    Args:
+        commit: the commit id to merge; a branch name could name a tag too.
+        message: the subject of the merge commit.
+        cwd: any directory inside the repository.
+
+    Raises:
+        GitMergeError: the merge failed or stopped at a conflict.
+    """
     try:
-        run(["merge", "--no-ff", branch], cwd=cwd)
+        run(["merge", "--no-ff", "-m", message, commit], cwd=cwd)
     except GitRunError as exc:
-        raise GitMergeError(
-            f"Failed to merge branch {branch!r} with --no-ff.",
-            cwd=cwd,
-        ) from exc
+        raise GitMergeError(f"{message!r} failed.", cwd=cwd) from exc

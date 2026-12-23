@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 
 from .http.errors import HttpError
-from .registry import ProviderRegistry
+from .registry import ProviderRegistry, choose_provider
 from .types import (
     AuthError,
     EnsureResult,
@@ -14,7 +14,6 @@ from .types import (
     PermissionError,
     ProviderHint,
     RepoSpec,
-    UnsupportedProviderError,
 )
 
 
@@ -42,6 +41,15 @@ def _raise_mapped_http_error(exc: HttpError, host: str) -> None:
     ) from exc
 
 
+def _would_create(spec: RepoSpec) -> EnsureResult:
+    visibility = "private" if spec.private else "public"
+    return EnsureResult(
+        status="skipped",
+        message=f"Preview: would create {spec.host}/{spec.owner}/{spec.name} as a "
+        f"{visibility} repository if it does not exist yet.",
+    )
+
+
 def ensure_remote_repo(
     spec: RepoSpec,
     provider_hint: ProviderHint | None = None,
@@ -53,25 +61,16 @@ def ensure_remote_repo(
 
     - Uses TokenResolver (ENV -> keyring -> prompt)
     - Selects provider via ProviderRegistry (or provider_hint override)
-    - Respects preview mode (no remote changes)
+    - In preview mode it only says what it would do, without a token
     - Maps HTTP errors to domain-specific errors
     """
     opts = options or EnsureOptions()
     reg = registry or ProviderRegistry.default()
     resolver = token_resolver or TokenResolver()
+    provider = choose_provider(reg, spec.host, provider_hint)
 
-    provider = reg.resolve(spec.host)
-    if provider_hint and provider_hint.kind:
-        forced = provider_hint.kind.strip().lower()
-        forced_provider = next(
-            (p for p in reg.providers if getattr(p, "kind", "").lower() == forced),
-            None,
-        )
-        if forced_provider is not None:
-            provider = forced_provider
-
-    if provider is None:
-        raise UnsupportedProviderError(f"No provider matched host: {spec.host}")
+    if opts.preview:
+        return _would_create(spec)
 
     token_opts = ResolutionOptions(
         interactive=opts.interactive,
@@ -84,12 +83,6 @@ def ensure_remote_repo(
         owner=spec.owner,
         options=token_opts,
     )
-
-    if opts.preview:
-        return EnsureResult(
-            status="skipped",
-            message="Preview mode: no remote changes performed.",
-        )
 
     try:
         return provider.ensure_repo(token.token, spec)

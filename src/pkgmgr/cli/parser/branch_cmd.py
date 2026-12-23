@@ -3,6 +3,66 @@ from __future__ import annotations
 import argparse
 
 
+def _add_close_parser(branch_subparsers: argparse._SubParsersAction) -> None:
+    branch_close = branch_subparsers.add_parser(
+        "close",
+        help=(
+            "Merge a branch into the base branch, push the base and delete the "
+            "branch here and on origin; refused while origin has commits of it "
+            "that are missing here"
+        ),
+    )
+    branch_close.add_argument(
+        "name",
+        nargs="?",
+        help=(
+            "Name of the branch to close (optional; current branch is used if omitted)"
+        ),
+    )
+    branch_close.add_argument(
+        "--base",
+        default="main",
+        help="Branch to merge into (default: main; master when there is no main)",
+    )
+    branch_close.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="Skip confirmation prompt and close the branch directly",
+    )
+
+
+def _add_drop_parser(branch_subparsers: argparse._SubParsersAction) -> None:
+    branch_drop = branch_subparsers.add_parser(
+        "drop",
+        help=(
+            "Delete a branch here and on origin without merging it; refused while "
+            "it has commits that exist only on this computer"
+        ),
+    )
+    branch_drop.add_argument(
+        "name",
+        nargs="?",
+        help=(
+            "Name of the branch to drop (optional; current branch is used if omitted)"
+        ),
+    )
+    branch_drop.add_argument(
+        "--base",
+        default="main",
+        help=(
+            "Branch that is never dropped, and that is checked out when the "
+            "dropped one was current (default: main; master when there is no main)"
+        ),
+    )
+    branch_drop.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="Skip confirmation prompt and drop the branch directly",
+    )
+
+
 def add_branch_subparsers(
     subparsers: argparse._SubParsersAction,
 ) -> None:
@@ -39,69 +99,14 @@ def add_branch_subparsers(
         help="Base branch to create the new branch from (default: main)",
     )
 
-    # -----------------------------------------------------------------------
-    # branch close
-    # -----------------------------------------------------------------------
-    branch_close = branch_subparsers.add_parser(
-        "close",
-        help="Merge a feature branch into base and delete it",
-    )
-    branch_close.add_argument(
-        "name",
-        nargs="?",
-        help=(
-            "Name of the branch to close (optional; current branch is used if omitted)"
-        ),
-    )
-    branch_close.add_argument(
-        "--base",
-        default="main",
-        help=(
-            "Base branch to merge into (default: main; falls back to master "
-            "internally if main does not exist)"
-        ),
-    )
-    branch_close.add_argument(
-        "-f",
-        "--force",
-        action="store_true",
-        help="Skip confirmation prompt and close the branch directly",
-    )
-
-    # -----------------------------------------------------------------------
-    # branch drop
-    # -----------------------------------------------------------------------
-    branch_drop = branch_subparsers.add_parser(
-        "drop",
-        help="Delete a branch locally and on origin (without merging)",
-    )
-    branch_drop.add_argument(
-        "name",
-        nargs="?",
-        help=(
-            "Name of the branch to drop (optional; current branch is used if omitted)"
-        ),
-    )
-    branch_drop.add_argument(
-        "--base",
-        default="main",
-        help=(
-            "Base branch used to protect main/master from deletion "
-            "(default: main; falls back to master internally)"
-        ),
-    )
-    branch_drop.add_argument(
-        "-f",
-        "--force",
-        action="store_true",
-        help="Skip confirmation prompt and drop the branch directly",
-    )
+    _add_close_parser(branch_subparsers)
+    _add_drop_parser(branch_subparsers)
 
     branch_cleanup = branch_subparsers.add_parser(
         "cleanup",
         help=(
             "Remove merged branches that no worktree holds, locally and on the "
-            "remotes (dry-run unless --apply)"
+            "remotes; a branch below archive/ is kept (dry-run unless --apply)"
         ),
     )
     add_apply_options(branch_cleanup)
@@ -143,7 +148,10 @@ def add_branch_subparsers(
 
     branch_purge = branch_subparsers.add_parser(
         "purge",
-        help="Delete unmerged or dirty branches after a confirmation per item",
+        help=(
+            "Delete unmerged or dirty branches with their worktrees after a "
+            "question per item that names what is lost"
+        ),
     )
 
     for sub in (branch_cleanup, branch_purge):

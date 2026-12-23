@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 
 from .http.errors import HttpError
-from .registry import ProviderRegistry
+from .registry import ProviderRegistry, choose_provider
 from .types import (
     AuthError,
     EnsureResult,
@@ -14,7 +14,6 @@ from .types import (
     PermissionError,
     ProviderHint,
     RepoSpec,
-    UnsupportedProviderError,
 )
 
 
@@ -58,25 +57,22 @@ def set_repo_visibility(
       - If repo does not exist -> status=notfound
       - If already desired -> status=noop
       - If changed -> status=updated
-      - Respects preview mode -> status=skipped
+      - In preview mode it only says what it would do, without a token
+        -> status=skipped
       - Maps HTTP errors to domain-specific errors
     """
     opts = options or VisibilityOptions()
     reg = registry or ProviderRegistry.default()
     resolver = token_resolver or TokenResolver()
+    provider = choose_provider(reg, spec.host, provider_hint)
 
-    provider = reg.resolve(spec.host)
-    if provider_hint and provider_hint.kind:
-        forced = provider_hint.kind.strip().lower()
-        forced_provider = next(
-            (p for p in reg.providers if getattr(p, "kind", "").lower() == forced),
-            None,
+    wanted = "private" if private else "public"
+    if opts.preview:
+        return EnsureResult(
+            status="skipped",
+            message=f"Preview: would make {spec.host}/{spec.owner}/{spec.name} "
+            f"{wanted}.",
         )
-        if forced_provider is not None:
-            provider = forced_provider
-
-    if provider is None:
-        raise UnsupportedProviderError(f"No provider matched host: {spec.host}")
 
     token_opts = ResolutionOptions(
         interactive=opts.interactive,
@@ -90,12 +86,6 @@ def set_repo_visibility(
         options=token_opts,
     )
 
-    if opts.preview:
-        return EnsureResult(
-            status="skipped",
-            message="Preview mode: no remote changes performed.",
-        )
-
     try:
         current_private = provider.get_repo_private(token.token, spec)
         if current_private is None:
@@ -104,13 +94,13 @@ def set_repo_visibility(
         if bool(current_private) == bool(private):
             return EnsureResult(
                 status="noop",
-                message=f"Repository already {'private' if private else 'public'}.",
+                message=f"Repository already {wanted}.",
             )
 
         provider.set_repo_private(token.token, spec, private=private)
         return EnsureResult(
             status="updated",
-            message=f"Visibility updated to {'private' if private else 'public'}.",
+            message=f"Visibility updated to {wanted}.",
         )
     except HttpError as exc:
         _raise_mapped_http_error(exc, host=spec.host)

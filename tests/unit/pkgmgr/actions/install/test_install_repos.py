@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -29,7 +30,7 @@ class TestInstallReposOrchestration(unittest.TestCase):
 
     @patch("pkgmgr.actions.install.InstallationPipeline")
     @patch("pkgmgr.actions.install.clone_repos")
-    @patch("pkgmgr.actions.install.get_repo_dir")
+    @patch("pkgmgr.actions.install.resolve_repo_dir")
     @patch("pkgmgr.actions.install.os.path.exists", return_value=True)
     @patch(
         "pkgmgr.actions.install.verify_repository",
@@ -75,51 +76,57 @@ class TestInstallReposOrchestration(unittest.TestCase):
         pipeline_instance = mock_pipeline_cls.return_value
         self.assertEqual(pipeline_instance.run.call_count, len(selected))
 
-    @patch("pkgmgr.actions.install.InstallationPipeline")
-    @patch("pkgmgr.actions.install.clone_repos")
-    @patch("pkgmgr.actions.install.get_repo_dir")
-    @patch("pkgmgr.actions.install.os.path.exists", return_value=True)
-    @patch(
-        "pkgmgr.actions.install.verify_repository",
-        return_value=(False, ["invalid signature"], None, None),
-    )
-    @patch("builtins.input", return_value="n")
-    def test_install_repos_skips_on_failed_verification(
-        self,
-        _mock_input: MagicMock,
-        _mock_verify_repository: MagicMock,
-        _mock_exists: MagicMock,
-        mock_get_repo_dir: MagicMock,
-        mock_clone_repos: MagicMock,
-        mock_pipeline_cls: MagicMock,
-    ) -> None:
+    def _install_unverified(self, answer: MagicMock, silent: bool) -> MagicMock:
         """
-        When verification fails and the user does NOT confirm installation,
-        the InstallationPipeline must not be run for that repository.
+        Args:
+            answer: takes the place of input().
+            silent: the --silent option.
+
+        Returns:
+            The pipeline's run() after the installation of a repository whose
+            verification fails.
         """
-        mock_get_repo_dir.return_value = os.path.join(self.base_dir, "repo-one")
+        failed = (False, ["invalid signature"], None, None)
+        with (
+            tempfile.TemporaryDirectory() as checkout,
+            patch("pkgmgr.actions.install.verify_repository", return_value=failed),
+            patch("pkgmgr.actions.install.InstallationPipeline.run") as run,
+            patch("builtins.input", answer),
+        ):
+            repo = {**self.repo1, "directory": checkout}
+            try:
+                install_repos(
+                    selected_repos=[repo],
+                    repositories_base_dir=self.base_dir,
+                    bin_dir=self.bin_dir,
+                    all_repos=[repo],
+                    no_verification=False,
+                    preview=False,
+                    quiet=False,
+                    clone_mode="ssh",
+                    update_dependencies=False,
+                    silent=silent,
+                )
+            except SystemExit as exc:
+                self.assertEqual(exc.code, 1)
+                self.assertFalse(silent)
+            else:
+                self.assertTrue(silent)
+        return run
 
-        selected = [self.repo1]
+    def test_a_declined_repository_is_not_installed_and_fails(self) -> None:
+        answer = MagicMock(return_value="n")
 
-        install_repos(
-            selected_repos=selected,
-            repositories_base_dir=self.base_dir,
-            bin_dir=self.bin_dir,
-            all_repos=self.all_repos,
-            no_verification=False,
-            preview=False,
-            quiet=False,
-            clone_mode="ssh",
-            update_dependencies=False,
-        )
+        self._install_unverified(answer, silent=False).assert_not_called()
 
-        # clone_repos must not be called because directory "exists"
-        mock_clone_repos.assert_not_called()
+        answer.assert_called_once()
 
-        # Pipeline is constructed, but run() must not be called
-        mock_pipeline_cls.assert_called_once()
-        pipeline_instance = mock_pipeline_cls.return_value
-        pipeline_instance.run.assert_not_called()
+    def test_silent_skips_an_unverified_repository_without_asking(self) -> None:
+        answer = MagicMock(return_value="y")
+
+        self._install_unverified(answer, silent=True).assert_not_called()
+
+        answer.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from pkgmgr.core.credentials.rotation import (
@@ -37,6 +38,7 @@ NEXT_LISTING = (
 SECRET = "registry-token-value"
 SSH_AUTHENTICATED = 1
 SSH_REFUSED = 255
+GITHUB_SSH_KEYS = ("gh", "api", "user/keys?per_page=100")
 
 
 class KeyTestCase(unittest.TestCase):
@@ -51,13 +53,14 @@ class KeyTestCase(unittest.TestCase):
 
 
 class TestSsh(KeyTestCase):
-    def _io(self, ssh_code: int) -> FakeIO:
+    def _io(self, ssh_code: int, *added: dict) -> FakeIO:
         keys = [
             {"id": 42, "key": "ssh-ed25519 AAAAOLD", "title": "laptop"},
             {"id": 7, "key": "ssh-ed25519 AAAAOTHER", "title": "server"},
+            *added,
         ]
         return FakeIO(
-            responses={("gh", "api", "user/keys"): RunResult(0, json.dumps(keys))},
+            responses={GITHUB_SSH_KEYS: RunResult(0, json.dumps(keys))},
             interactive_codes={("ssh", "-T"): ssh_code},
         )
 
@@ -88,6 +91,21 @@ class TestSsh(KeyTestCase):
             ["gh", "ssh-key", "delete", "42", "--yes"],
         )
 
+    def test_complete_ends_only_when_github_lost_the_old_key(self) -> None:
+        for number, (left, code) in enumerate((([42], 1), ([7], 0))):
+            with self.subTest(left=left):
+                io = self._io(SSH_AUTHENTICATED)
+                rotation = Rotation(io, StateStore(self.tmp / f"{number}.json"))
+                self.assertEqual(rotation.start("ssh", None, self._options()), 0)
+                keys = json.dumps([{"id": number} for number in left])
+                io.responses[GITHUB_SSH_KEYS] = RunResult(0, keys)
+                io.responses[("gh", "ssh-key", "delete")] = RunResult(1, "")
+
+                done = rotation.complete("ssh", None, RotateOptions(force=True))
+
+                self.assertEqual(done, code)
+                self.assertEqual(rotation.store.get("ssh")["pending"], bool(code))
+
     def test_refused_ssh_login_fails_verification(self) -> None:
         self.assertEqual(
             Rotation(self._io(SSH_REFUSED), self.store).start(
@@ -104,6 +122,43 @@ class TestSsh(KeyTestCase):
         )
         self.assertEqual(io.interactive, [])
 
+    def _restarted(self, io: FakeIO, **first_start) -> Rotation:
+        options = self._options()
+        rotation = Rotation(io, self.store)
+        self.assertEqual(
+            rotation.start("ssh", None, replace(options, **first_start)), 0
+        )
+        again = replace(options, key_path=str(self.tmp / "next_key"), force=True)
+        self.assertEqual(rotation.start("ssh", None, again), 0)
+        return rotation
+
+    def test_forced_restart_deletes_the_old_key_the_first_start_missed(self) -> None:
+        io = self._io(SSH_AUTHENTICATED)
+        rotation = self._restarted(io, old_key=str(self.tmp / "missing.pub"))
+        self.assertEqual(rotation.complete("ssh", None, RotateOptions(force=True)), 0)
+        deleted = [call.argv[3] for call in io.commands("gh", "ssh-key", "delete")]
+        self.assertEqual(deleted, ["42"])
+
+    def test_forced_restart_names_the_key_of_the_abandoned_start(self) -> None:
+        first = str(self.tmp / "first_key")
+        Path(f"{first}.pub").write_text("ssh-ed25519 AAAAFIRST me\n", encoding="utf-8")
+        added = {"id": 43, "key": "ssh-ed25519 AAAAFIRST", "title": "pkgmgr"}
+        io = self._io(SSH_AUTHENTICATED, added)
+        self.store.put("ssh", {"pending": True, "refs": {"key_path": first}})
+        options = replace(self._options(), force=True)
+        self.assertEqual(Rotation(io, self.store).start("ssh", None, options), 0)
+        self.assertTrue(
+            any(first in text and "gh ssh-key delete 43" in text for text in io.said)
+        )
+
+    def test_forced_restart_names_an_abandoned_key_that_is_gone_from_disk(self) -> None:
+        io = self._io(SSH_AUTHENTICATED)
+        self._restarted(io)
+        first = str(self.tmp / "new_key")
+        self.assertTrue(
+            any(first in text and "gh ssh-key list" in text for text in io.said)
+        )
+
 
 class TestGpg(KeyTestCase):
     def _io(self) -> FakeIO:
@@ -119,6 +174,9 @@ class TestGpg(KeyTestCase):
                 ),
                 ("gpg", "--list-secret-keys"): RunResult(0, LISTING),
                 ("gpg", "--armor", "--export"): RunResult(0, "PUBLIC KEY BLOCK"),
+                ("gh", "api", GITHUB_GPG_KEYS): RunResult(
+                    0, json.dumps([{"id": 1, "key_id": OLD_FPR[-16:]}])
+                ),
             },
         )
 
@@ -192,6 +250,56 @@ class TestGpg(KeyTestCase):
         self.assertEqual(len(io.commands("gh", "gpg-key", "delete")), 1)
         self.assertEqual(self.store.get("gpg")["refs"]["new_fingerprint"], NEXT_FPR)
         self.assertIn(f"  Deleted {NEW_FPR} from GitHub.", io.said)
+
+    def _started(self, io: FakeIO) -> Rotation:
+        rotation = Rotation(io, self.store)
+        self.assertEqual(rotation.start("gpg", None, RotateOptions()), 0)
+        return rotation
+
+    @staticmethod
+    def _revocations(io: FakeIO) -> int:
+        return sum("--gen-revoke" in argv for argv in io.interactive)
+
+    def test_forced_restart_takes_the_abandoned_key_for_no_old_one(self) -> None:
+        signing_key = ("git", "config", "--global", "user.signingkey")
+        io = self._io()
+        io.responses[signing_key] = RunResult(0, "")
+        rotation = self._started(io)
+        io.responses[signing_key] = RunResult(0, NEW_FPR + "\n")
+        io.responses[("gpg", "--list-secret-keys")] = RunResult(0, NEXT_LISTING)
+        self.assertEqual(rotation.start("gpg", None, RotateOptions(force=True)), 0)
+        self.assertEqual(rotation.complete("gpg", None, RotateOptions(force=True)), 0)
+        self.assertEqual(self._revocations(io), 0)
+
+    def test_complete_finishes_when_github_does_not_hold_the_old_key(self) -> None:
+        io = self._io()
+        io.responses[("gh", "api", GITHUB_GPG_KEYS)] = RunResult(0, "[]")
+        io.responses[("gh", "gpg-key", "delete")] = RunResult(1, "")
+        rotation = self._started(io)
+        self.assertEqual(rotation.complete("gpg", None, RotateOptions(force=True)), 0)
+        self.assertEqual(self._revocations(io), 1)
+        self.assertFalse(self.store.get("gpg")["pending"])
+
+    def test_complete_deletes_the_key_that_holds_the_old_signing_subkey(self) -> None:
+        subkey = "E" * 40
+        held = {"key_id": OLD_FPR[-16:], "subkeys": [{"key_id": subkey[-16:]}]}
+        io = self._io()
+        io.responses[("git", "config", "--global", "user.signingkey")] = RunResult(
+            0, f"{subkey}!\n"
+        )
+        io.responses[("gh", "api", GITHUB_GPG_KEYS)] = RunResult(0, json.dumps([held]))
+        rotation = self._started(io)
+        self.assertEqual(rotation.complete("gpg", None, RotateOptions(force=True)), 0)
+        self.assertEqual(
+            io.commands("gh", "gpg-key", "delete")[0].argv[3], OLD_FPR[-16:]
+        )
+
+    def test_complete_revokes_nothing_before_github_answers(self) -> None:
+        io = self._io()
+        rotation = self._started(io)
+        io.responses[("gh", "api", GITHUB_GPG_KEYS)] = RunResult(1, "")
+        self.assertEqual(rotation.complete("gpg", None, RotateOptions(force=True)), 1)
+        self.assertEqual(self._revocations(io), 0)
 
 
 class TestDocker(KeyTestCase):

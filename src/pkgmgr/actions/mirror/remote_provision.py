@@ -1,84 +1,105 @@
 from __future__ import annotations
 
-from pkgmgr.core.remote_provisioning import ProviderHint, RepoSpec, ensure_remote_repo
+import sys
+from typing import Callable
+
+from pkgmgr.core.git.urls import api_host, parse_repo_from_git_url, redact_urls
+from pkgmgr.core.remote_provisioning import (
+    RepoSpec,
+    ensure_remote_repo,
+    set_repo_visibility,
+)
 from pkgmgr.core.remote_provisioning.ensure import EnsureOptions
+from pkgmgr.core.remote_provisioning.types import EnsureResult
+from pkgmgr.core.remote_provisioning.visibility import VisibilityOptions
+from pkgmgr.core.text import visible
 
-from .context import build_context
-from .git_remote import determine_primary_remote_url
-from .types import Repository
-from .url_utils import normalize_provider_host, parse_repo_from_git_url
-
-
-def _provider_hint_from_host(host: str) -> str | None:
-    h = (host or "").lower()
-    if h == "github.com":
-        return "github"
-    # Best-effort default for self-hosted git domains
-    return "gitea" if h else None
+NOT_DONE = {
+    "failed": "",
+    "notfound": " Create it with 'pkgmgr mirror provision'.",
+}
 
 
-def ensure_remote_repository_for_url(
-    *,
+def _attempt(
+    label: str,
     url: str,
-    private_default: bool,
+    private: bool,
     description: str,
-    preview: bool,
-) -> None:
-    host_raw, owner, name = parse_repo_from_git_url(url)
-    host = normalize_provider_host(host_raw)
+    call: Callable[[RepoSpec], EnsureResult],
+) -> bool:
+    """
+    Args:
+        label: what is done, for the output.
+        url: git URL of the remote repository.
+        private: the wanted visibility.
+        description: its description.
+        call: does it through the provider's API.
 
+    Returns:
+        Whether it is done; a refusal is printed.
+    """
+    _, owner, name = parse_repo_from_git_url(url)
+    host = api_host(url)
     if not host or not owner or not name:
-        print(f"[WARN] Could not parse repo from URL: {url}")
-        return
+        print(
+            f"[{label}] FAILED: {redact_urls(url)} names no host, owner "
+            "and repository.",
+            file=sys.stderr,
+        )
+        return False
+    try:
+        result = call(RepoSpec(host, owner, name, private, description))
+    except RuntimeError as exc:
+        print(f"[{label}] FAILED: {visible(redact_urls(str(exc)))}", file=sys.stderr)
+        return False
+    advice = NOT_DONE.get(result.status)
+    print(f"[{label}] {result.status.upper()}: {result.message}{advice or ''}")
+    if result.url:
+        print(f"[{label}] URL: {visible(result.url)}")
+    return advice is None
 
-    spec = RepoSpec(
-        host=host,
-        owner=owner,
-        name=name,
-        private=private_default,
-        description=description,
+
+def provision(*, url: str, private: bool, description: str, preview: bool) -> bool:
+    """
+    Create the repository behind url if it does not exist.
+
+    Args:
+        url: its git URL.
+        private: the visibility a new one gets.
+        description: the description a new one gets.
+        preview: change nothing.
+
+    Returns:
+        Whether it exists now; the outcome is printed.
+    """
+    options = EnsureOptions(preview=preview)
+    return _attempt(
+        "REMOTE ENSURE",
+        url,
+        private,
+        description,
+        lambda spec: ensure_remote_repo(spec, options=options),
     )
 
-    provider_kind = _provider_hint_from_host(host)
 
-    try:
-        result = ensure_remote_repo(
-            spec,
-            provider_hint=ProviderHint(kind=provider_kind),
-            options=EnsureOptions(
-                preview=preview,
-                interactive=True,
-                allow_prompt=True,
-                save_prompt_token_to_keyring=True,
-            ),
-        )
-        print(f"[REMOTE ENSURE] {result.status.upper()}: {result.message}")
-        if result.url:
-            print(f"[REMOTE ENSURE] URL: {result.url}")
-    except Exception as exc:  # noqa: BLE001
-        print(f"[ERROR] Remote provisioning failed for {url!r}: {exc}")
-
-
-def ensure_remote_repository(
-    repo: Repository,
-    repositories_base_dir: str,
-    all_repos: list[Repository],
-    preview: bool,
-) -> None:
+def set_visibility(*, url: str, private: bool, description: str, preview: bool) -> bool:
     """
-    Backwards-compatible wrapper: ensure the *primary* remote repository
-    derived from the primary URL.
+    Make the repository behind url private or public.
+
+    Args:
+        url: its git URL.
+        private: the wanted visibility.
+        description: its description.
+        preview: change nothing.
+
+    Returns:
+        Whether it has that visibility now; the outcome is printed.
     """
-    ctx = build_context(repo, repositories_base_dir, all_repos)
-
-    primary_url = determine_primary_remote_url(repo, ctx)
-    if not primary_url:
-        print("[INFO] No primary URL found; skipping remote provisioning.")
-        return
-
-    ensure_remote_repository_for_url(
-        url=primary_url,
-        private_default=bool(repo.get("private", True)),
-        description=str(repo.get("description", "")),
-        preview=preview,
+    options = VisibilityOptions(preview=preview)
+    return _attempt(
+        "REMOTE VISIBILITY",
+        url,
+        private,
+        description,
+        lambda spec: set_repo_visibility(spec, private=private, options=options),
     )

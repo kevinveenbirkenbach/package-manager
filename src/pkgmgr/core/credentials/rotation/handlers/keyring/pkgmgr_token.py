@@ -38,7 +38,8 @@ class PkgmgrTokenHandler(KeyringTokenHandler):
         if value is None:
             return False
         code = ctx.io.run(
-            ["gh", "api", "user", "--silent"], env={"GH_TOKEN": value}
+            ["gh", "api", "user", "--hostname", "github.com", "--silent"],
+            env={"GH_TOKEN": value},
         ).returncode
-        ctx.say(f"gh api user with the new token: exit {code}.")
+        ctx.say(f"gh api user on github.com with the new token: exit {code}.")
         return code == 0

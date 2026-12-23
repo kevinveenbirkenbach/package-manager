@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from datetime import timedelta
@@ -98,10 +99,14 @@ class TestRotationFlow(unittest.TestCase):
         self.assertEqual(rotation.start("llm", "openai", options), 1)
         self.assertEqual(io.keyring[OPENAI_PREVIOUS], OLD)
         io.responses[("gh", "secret", "set")] = OK
+        listed = [{"name": "API_OPENAI_KEY", "updatedAt": io.clock.isoformat()}]
+        io.responses[("gh", "secret", "list")] = RunResult(0, json.dumps(listed))
         self.assertEqual(rotation.start("llm", "openai", RotateOptions(force=True)), 0)
         self.assertEqual(
             (io.keyring[OPENAI], io.keyring[OPENAI_PREVIOUS]), (THIRD, OLD)
         )
+        reached = io.commands("gh", "secret", "set")[-1]
+        self.assertEqual((reached.argv[-1], reached.stdin), ("o/core", THIRD))
 
     def test_complete_refuses_an_unverified_rotation_until_verify_passes(self) -> None:
         io = FakeIO(secrets=[NEW], responses={("gh", "api", "user"): RunResult(1, "")})

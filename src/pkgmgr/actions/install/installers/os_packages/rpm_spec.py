@@ -180,27 +180,28 @@ class RpmSpecInstaller(BaseInstaller):
 
         return self._spec_path(ctx) is not None
 
-    def _find_built_rpms(self) -> list[str]:
+    def _written_rpms(self) -> dict[str, int]:
         """
-        Find RPMs built by rpmbuild.
-
-        By default, rpmbuild outputs RPMs into:
-          ~/rpmbuild/RPMS/*/*.rpm
+        Returns:
+          Each package in ~/rpmbuild/RPMS, where rpmbuild leaves what it built
+          next to packages of earlier builds and of other repositories, and the
+          time it was written.
         """
         topdir = self._rpmbuild_topdir()
         pattern = os.path.join(topdir, "RPMS", "**", "*.rpm")
-        return sorted(glob.glob(pattern, recursive=True))
+        found = sorted(glob.glob(pattern, recursive=True))
+        return {path: os.stat(path).st_mtime_ns for path in found}
 
-    def _install_build_dependencies(self, ctx: RepoContext, spec_path: str) -> None:
+    def _install_build_dependencies(self, ctx: RepoContext, spec: str) -> None:
         """
-        Install build dependencies for the given .spec file.
+        Args:
+          ctx: the repository.
+          spec: its .spec file, relative to the repository.
         """
-        spec_basename = os.path.basename(spec_path)
-
         if shutil.which("dnf") is not None:
-            cmd = f"sudo dnf builddep -y {spec_basename}"
+            cmd = ["sudo", "dnf", "builddep", "-y", spec]
         elif shutil.which("yum-builddep") is not None or shutil.which("yum") is not None:
-            cmd = f"sudo yum-builddep -y {spec_basename}"
+            cmd = ["sudo", "yum-builddep", "-y", spec]
         else:
             print(
                 "[Warning] No suitable RPM builddep tool (dnf/yum-builddep/yum) found. "
@@ -231,13 +232,13 @@ class RpmSpecInstaller(BaseInstaller):
         rpm = shutil.which("rpm")
 
         if dnf is not None:
-            install_cmd = "sudo dnf install -y " + " ".join(rpms)
+            installer = ["dnf", "install", "-y"]
         elif yum is not None:
-            install_cmd = "sudo yum install -y " + " ".join(rpms)
+            installer = ["yum", "install", "-y"]
         elif rpm is not None:
             # Fallback: use rpm in upgrade mode so an existing older
             # version is replaced instead of causing file conflicts.
-            install_cmd = "sudo rpm -Uvh " + " ".join(rpms)
+            installer = ["rpm", "-Uvh"]
         else:
             print(
                 "[Warning] No suitable RPM installer (dnf/yum/rpm) found. "
@@ -245,7 +246,7 @@ class RpmSpecInstaller(BaseInstaller):
             )
             return
 
-        run_command(install_cmd, cwd=ctx.repo_dir, preview=ctx.preview)
+        run_command(["sudo", *installer, *rpms], cwd=ctx.repo_dir, preview=ctx.preview)
 
     def run(self, ctx: RepoContext) -> None:
         """
@@ -265,13 +266,17 @@ class RpmSpecInstaller(BaseInstaller):
         self._prepare_source_tarball(ctx, spec_path)
 
         # 2) Install build dependencies
-        self._install_build_dependencies(ctx, spec_path)
+        spec = f"./{os.path.basename(spec_path)}"
+        self._install_build_dependencies(ctx, spec)
 
         # 3) Build RPMs
-        spec_basename = os.path.basename(spec_path)
-        build_cmd = f"rpmbuild -ba {spec_basename}"
-        run_command(build_cmd, cwd=ctx.repo_dir, preview=ctx.preview)
+        earlier = self._written_rpms()
+        run_command(["rpmbuild", "-ba", spec], cwd=ctx.repo_dir, preview=ctx.preview)
+        if ctx.preview:
+            print("[Preview] Would install the packages that rpmbuild writes.")
+            return
 
         # 4) Find and install built RPMs
-        rpms = self._find_built_rpms()
+        written = self._written_rpms().items()
+        rpms = [path for path, time in written if earlier.get(path) != time]
         self._install_built_rpms(ctx, rpms)

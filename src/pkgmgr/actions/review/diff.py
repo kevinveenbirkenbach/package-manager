@@ -1,11 +1,20 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from .model import FileDiff, Hunk, Line
 
 HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 GIT_HEADER = "diff --git "
+PLAIN = "100644"
+MODES = {
+    PLAIN: "plain file",
+    "100755": "executable",
+    "120000": "symbolic link",
+    "160000": "submodule",
+}
+KEPT_MODE = re.compile(rf"^:(?!{PLAIN})(\d{{6}}) \1 .*\t(.*)$", re.MULTILINE)
 ESCAPES = {
     "a": 7,
     "b": 8,
@@ -60,15 +69,30 @@ def _side(value: str, prefix: str) -> str | None:
     return unquote(value).removeprefix(prefix)
 
 
-def _file(
-    git_line: str, headers: list[str], pending: list[tuple[str, int, list[Line]]]
-) -> FileDiff:
+def _fields(headers: list[str]) -> dict[str, str]:
     fields: dict[str, str] = {}
     for header in headers:
         for key in HEADER_FIELDS:
             if header.startswith(key):
                 fields[key.strip()] = header[len(key) :]
                 break
+    return fields
+
+
+def _words(mode: str) -> str:
+    if mode in MODES:
+        return MODES[mode]
+    return f"mode {mode}"
+
+
+def _mode(fields: dict[str, str]) -> str | None:
+    if "old mode" in fields and "new mode" in fields:
+        return f"{_words(fields['old mode'])} → {_words(fields['new mode'])}"
+    mode = fields.get("new file mode") or fields.get("deleted file mode") or PLAIN
+    return None if mode == PLAIN else _words(mode)
+
+
+def _sides(git_line: str, fields: dict[str, str]) -> tuple[str | None, str | None, str]:
     half = (len(git_line) - 1) // 2
     old_path = _side(git_line[:half], "a/")
     new_path = _side(git_line[half + 1 :], "b/")
@@ -86,15 +110,20 @@ def _file(
         old_path, status = None, "added"
     if "deleted file mode" in fields:
         new_path, status = None, "deleted"
-    mode_change = None
-    if "old mode" in fields and "new mode" in fields:
-        mode_change = f"{fields['old mode']} → {fields['new mode']}"
+    return old_path, new_path, status
+
+
+def _file(
+    git_line: str, headers: list[str], pending: list[tuple[str, int, list[Line]]]
+) -> FileDiff:
+    fields = _fields(headers)
+    old_path, new_path, status = _sides(git_line, fields)
     return FileDiff(
         old_path=old_path,
         new_path=new_path,
         status=status,
         binary=any(header.startswith("Binary files ") for header in headers),
-        mode_change=mode_change,
+        mode=_mode(fields),
         hunks=tuple(
             Hunk(header, start, tuple(lines)) for header, start, lines in pending
         ),
@@ -152,3 +181,21 @@ def parse_patch(text: str) -> list[FileDiff]:
     if git_line is not None:
         files.append(_file(git_line, headers, pending))
     return files
+
+
+def parse_diff(text: str) -> list[FileDiff]:
+    """
+    Args:
+        text: Output of ``git diff`` or ``git show`` as ``parse_patch`` takes
+            it, with the ``--raw`` listing ahead of the patch.
+
+    Returns:
+        What ``parse_patch`` returns, with the mode that a change keeps: git
+        names it in the listing, but not in every block of the patch.
+    """
+    listing = text.partition(f"\n{GIT_HEADER}")[0]
+    kept = {unquote(path): _words(mode) for mode, path in KEPT_MODE.findall(listing)}
+    return [
+        replace(diff, mode=diff.mode or kept.get(diff.path))
+        for diff in parse_patch(text)
+    ]

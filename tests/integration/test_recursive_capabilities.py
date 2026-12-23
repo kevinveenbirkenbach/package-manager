@@ -82,7 +82,7 @@ class TestRecursiveCapabilitiesIntegration(unittest.TestCase):
         with (
             patch.object(install_mod, "INSTALLERS", patched_installers),
             patch.object(install_mod, "get_repo_identifier", return_value="dummy-repo"),
-            patch.object(install_mod, "get_repo_dir", return_value=repo_dir),
+            patch.object(install_mod, "resolve_repo_dir", return_value=repo_dir),
             patch.object(
                 install_mod, "verify_repository", return_value=(True, [], None, None)
             ),

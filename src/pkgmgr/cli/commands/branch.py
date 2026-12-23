@@ -14,19 +14,12 @@ from pkgmgr.actions.branch import (
 from pkgmgr.actions.branch.gc import local_repo_root, main_repo_root
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.git.errors import GitBaseError
-from pkgmgr.core.repository.dir import get_repo_dir
-
-
-def _repo_dir(ctx: CLIContext, repo: dict) -> str:
-    return (
-        os.path.expanduser(str(repo["directory"]))
-        if repo.get("directory")
-        else get_repo_dir(ctx.repositories_base_dir, repo)
-    )
+from pkgmgr.core.repository.dir import resolve_repo_dir
 
 
 def _known_dirs(ctx: CLIContext) -> list[str]:
-    return [_repo_dir(ctx, r) for r in ctx.all_repositories]
+    base = ctx.repositories_base_dir
+    return [resolve_repo_dir(base, repo) for repo in ctx.all_repositories]
 
 
 def pinned_hooks(ctx: CLIContext) -> dict[str, dict[str, list[str]]]:
@@ -44,7 +37,7 @@ def pinned_hooks(ctx: CLIContext) -> dict[str, dict[str, list[str]]]:
     """
     pins = ctx.config_merged["worktree_hooks"]
     return {
-        os.path.realpath(_repo_dir(ctx, repo)): pins[key]
+        os.path.realpath(resolve_repo_dir(ctx.repositories_base_dir, repo)): pins[key]
         for repo in ctx.config_merged["repositories"]
         if all(repo.get(part) for part in ("provider", "account", "repository"))
         and (key := f"{repo['provider']}/{repo['account']}/{repo['repository']}")
@@ -52,10 +45,10 @@ def pinned_hooks(ctx: CLIContext) -> dict[str, dict[str, list[str]]]:
     }
 
 
-def refresh_tree(roots: list[str]) -> None:
+def refresh_tree(roots: list[str], ctx: CLIContext) -> None:
     for root in roots:
         try:
-            tree.refresh_tree_entry(root)
+            tree.refresh_tree_entry(root, pinned_hooks(ctx))
         except (OSError, ValueError, KeyError, GitBaseError) as exc:
             print(f"WARN tree file not rewritten for {root}: {exc}", file=sys.stderr)
 
@@ -104,8 +97,31 @@ def run_cleanup(args, ctx: CLIContext, scope: str) -> None:
         **scan_options(args),
     )
     if args.apply and scope != "local":
-        refresh_tree(roots)
+        refresh_tree(roots, ctx)
     sys.exit(code)
+
+
+def _change_branch(args) -> None:
+    """
+    Run `branch open`, `close` or `drop`; exits with 1 and the reason when it
+    is refused or git fails.
+
+    Args:
+        args: parsed arguments of one of the three.
+    """
+    options = {
+        "name": getattr(args, "name", None),
+        "base_branch": getattr(args, "base", "main"),
+        "cwd": ".",
+    }
+    if args.subcommand != "open":
+        options["force"] = getattr(args, "force", False)
+    actions = {"open": open_branch, "close": close_branch, "drop": drop_branch}
+    try:
+        actions[args.subcommand](**options)
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
 
 def handle_branch(args, ctx: CLIContext) -> None:
@@ -130,6 +146,7 @@ def handle_branch(args, ctx: CLIContext) -> None:
                 fmt=args.format,
                 output=args.output,
                 worktrees_root=tree.WORKTREES_ROOT,
+                hooks=pinned_hooks(ctx),
             )
         )
 
@@ -144,36 +161,12 @@ def handle_branch(args, ctx: CLIContext) -> None:
             hooks=pinned_hooks(ctx),
             **scan_options(args),
         )
-        refresh_tree(roots)
+        refresh_tree(roots, ctx)
         sys.exit(code)
 
-    if args.subcommand == "open":
-        open_branch(
-            name=getattr(args, "name", None),
-            base_branch=getattr(args, "base", "main"),
-            cwd=".",
-        )
-        refresh_tree([main_repo_root(".")])
-        return
-
-    if args.subcommand == "close":
-        close_branch(
-            name=getattr(args, "name", None),
-            base_branch=getattr(args, "base", "main"),
-            cwd=".",
-            force=getattr(args, "force", False),
-        )
-        refresh_tree([main_repo_root(".")])
-        return
-
-    if args.subcommand == "drop":
-        drop_branch(
-            name=getattr(args, "name", None),
-            base_branch=getattr(args, "base", "main"),
-            cwd=".",
-            force=getattr(args, "force", False),
-        )
-        refresh_tree([main_repo_root(".")])
+    if args.subcommand in ("open", "close", "drop"):
+        _change_branch(args)
+        refresh_tree([main_repo_root(".")], ctx)
         return
 
     print(f"Unknown branch subcommand: {args.subcommand}")

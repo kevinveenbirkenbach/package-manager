@@ -25,7 +25,7 @@ class DummyInstaller(BaseInstaller):
 class TestInstallReposIntegration(unittest.TestCase):
     @patch("pkgmgr.actions.install.verify_repository")
     @patch("pkgmgr.actions.install.clone_repos")
-    @patch("pkgmgr.actions.install.get_repo_dir")
+    @patch("pkgmgr.actions.install.resolve_repo_dir")
     @patch("pkgmgr.actions.install.get_repo_identifier")
     def test_system_binary_vs_nix_binary(
         self,

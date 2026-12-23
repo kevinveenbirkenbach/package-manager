@@ -5,6 +5,8 @@ import re
 import stat
 from dataclasses import dataclass, field
 
+from pkgmgr.actions.branch.sweep.holds.losses import holds_git_dir
+
 BLOCK = 512
 CORE_NAME = re.compile(r"core(\.\d+)?")
 
@@ -16,6 +18,7 @@ class TreeStats:
     foreign_entries: int = 0
     unreadable: int = 0
     cores: list[str] = field(default_factory=list)
+    checkouts: list[str] = field(default_factory=list)
 
 
 def is_foreign(path: str, st: os.stat_result) -> bool:
@@ -38,10 +41,13 @@ def _account(
 def _children(path: str, stats: TreeStats) -> list[os.DirEntry]:
     try:
         with os.scandir(path) as entries:
-            return list(entries)
+            children = list(entries)
     except OSError:
         stats.unreadable += 1
         return []
+    if holds_git_dir([child.name for child in children]):
+        stats.checkouts.append(path)
+    return children
 
 
 def walk(path: str, dev: int | None = None) -> TreeStats:
@@ -55,8 +61,9 @@ def walk(path: str, dev: int | None = None) -> TreeStats:
     Returns:
         Allocated bytes (st_blocks * 512, each hard-linked inode once), the
         newest mtime, entries not owned by the current uid (none counted below a
-        foreign one), directories that could not be listed, and the regular
-        files named `core` or `core.<digits>`.
+        foreign one), directories that could not be listed, the regular
+        files named `core` or `core.<digits>`, and every checkout or git
+        directory, outer ones first.
     """
     stats = TreeStats()
     try:

@@ -1,33 +1,77 @@
 from __future__ import annotations
 
 import os
+from typing import Any
 
-from pkgmgr.core.config.load import load_user_config
+from pkgmgr.core.config.load import _repo_key, load_user_config
 from pkgmgr.core.config.save import save_user_config
+from pkgmgr.core.git.urls import redact_urls
 
-from .context import build_context
+from .context import for_each, is_checkout
 from .io import write_mirrors_file
-from .types import MirrorMap, Repository
+from .printing import print_header, print_named_mirrors
+from .types import MirrorMap, RepoMirrorContext, Repository
 
-# -----------------------------------------------------------------------------
-# Helpers
-# -----------------------------------------------------------------------------
+REPO_KEYS = ("provider", "account", "repository")
 
 
-def _repo_key(repo: Repository) -> tuple[str, str, str]:
+def _identity(repo: Repository) -> tuple[str, ...]:
     """
-    Normalised key for identifying a repository in config files.
+    Returns:
+        What tells the entry from others: provider, account and repository, or
+        the directory of an entry that has none of them.
     """
-    return (
-        str(repo.get("provider", "")),
-        str(repo.get("account", "")),
-        str(repo.get("repository", "")),
+    key = _repo_key(repo)
+    return key if any(key) else (str(repo.get("directory", "")),)
+
+
+def _set_in_config(
+    config: dict[str, Any], repo: Repository, mirrors: MirrorMap
+) -> None:
+    """
+    Args:
+        config: the user config; it gets an entry for the repository if it has
+            none.
+        repo: the repository's config entry.
+        mirrors: the mirrors of that entry from now on.
+    """
+    entries = config.setdefault("repositories", [])
+    wanted = _identity(repo)
+    entry = next(
+        (
+            entry
+            for entry in entries
+            if isinstance(entry, dict) and _identity(entry) == wanted
+        ),
+        None,
     )
+    if entry is None:
+        names = REPO_KEYS if any(_repo_key(repo)) else ("directory",)
+        entry = {name: repo[name] for name in names if name in repo}
+        entries.append(entry)
+    entry["mirrors"] = mirrors
 
 
-# -----------------------------------------------------------------------------
-# Main merge command
-# -----------------------------------------------------------------------------
+def _merged(ctx: RepoMirrorContext, source: str) -> MirrorMap:
+    """
+    Args:
+        ctx: the mirrors of a repository.
+        source: "config" or "file", whichever wins on the same name.
+
+    Returns:
+        The mirrors of both; a line of the MIRRORS file that would take away a
+        git mirror of the config is left out and named.
+    """
+    if source == "config":
+        return {**ctx.file_mirrors, **ctx.config_mirrors}
+    merged = ctx.resolved_mirrors
+    for name, url in ctx.file_mirrors.items():
+        if merged[name] != url:
+            print(
+                f"[WARN] {name} stays {redact_urls(merged[name])}: the MIRRORS file "
+                f"gives that name to {redact_urls(url)}, which is no git address."
+            )
+    return merged
 
 
 def merge_mirrors(
@@ -38,108 +82,55 @@ def merge_mirrors(
     target: str,
     preview: bool = False,
     user_config_path: str | None = None,
-) -> None:
+) -> bool:
     """
-    Merge mirrors between config and MIRRORS file.
+    Merge mirrors between config and MIRRORS file; the source wins on the same
+    name, except that a line of the file never takes away a git mirror of the
+    config. A target that already has every mirror is not written, and a
+    repository that is not cloned gets no file.
 
-    Rules:
-      - source, target ∈ {"config", "file"}.
-      - merged = (target_mirrors overridden by source_mirrors)
-      - If target == "file" → write MIRRORS file.
-      - If target == "config":
-            * update the user config YAML directly
-            * write it using save_user_config()
+    Args:
+        selected_repos: the repositories.
+        repositories_base_dir: base directory of repositories without a
+            `directory` setting.
+        all_repos: every configured repository.
+        source: "config" or "file".
+        target: the other one.
+        preview: print what would be written.
+        user_config_path: the user config, needed when target is "config".
 
-    The merge strategy is:
-        dst + src  (src wins on same name)
+    Returns:
+        Whether every repository was merged.
     """
+    path = os.path.expanduser(user_config_path or "")
+    writes = target == "config" and bool(path) and not preview
+    config = load_user_config(path) if writes else {}
+    changed = False
 
-    # Load user config once if we intend to write to it.
-    user_cfg: dict[str, object] | None = None
-    user_cfg_path_expanded: str | None = None
-
-    if target == "config" and user_config_path and not preview:
-        user_cfg_path_expanded = os.path.expanduser(user_config_path)
-        user_cfg = load_user_config(user_cfg_path_expanded)
-        if not isinstance(user_cfg.get("repositories"), list):
-            user_cfg["repositories"] = []
-
-    for repo in selected_repos:
-        ctx = build_context(repo, repositories_base_dir, all_repos)
-
-        print("============================================================")
-        print(f"[MIRROR MERGE] Repository: {ctx.identifier}")
-        print(f"[MIRROR MERGE] Directory:  {ctx.repo_dir}")
-        print(f"[MIRROR MERGE] {source} → {target}")
-        print("============================================================")
-
-        # Pick the correct source/target maps
-        if source == "config":
-            src = ctx.config_mirrors
-            dst = ctx.file_mirrors
-        else:  # source == "file"
-            src = ctx.file_mirrors
-            dst = ctx.config_mirrors
-
-        # Merge (src overrides dst)
-        merged: MirrorMap = dict(dst)
-        merged.update(src)
-
-        # ---------------------------------------------------------
-        # WRITE TO FILE
-        # ---------------------------------------------------------
+    def merge(repo: Repository, ctx: RepoMirrorContext) -> bool:
+        nonlocal changed
+        print_header("[MIRROR MERGE]", ctx)
+        if target == "file" and not is_checkout(ctx):
+            print(f"[SKIP] There is no git checkout at {ctx.repo_dir} yet.")
+            return True
+        merged = _merged(ctx, source)
+        present = ctx.config_mirrors if target == "config" else ctx.file_mirrors
+        if merged == present:
+            print(f"[OK] The {target} needs nothing from the {source}.")
+            return True
         if target == "file":
             write_mirrors_file(ctx.repo_dir, merged, preview=preview)
-            print()
-            continue
+            return True
+        if writes:
+            _set_in_config(config, repo, merged)
+            changed = True
+        print_named_mirrors("config mirrors after the merge", merged)
+        return True
 
-        # ---------------------------------------------------------
-        # WRITE TO CONFIG
-        # ---------------------------------------------------------
-        if target == "config":
-            # If preview or no config path → show intended output
-            if preview or not user_cfg:
-                print("[INFO] The following mirrors would be written to config:")
-                if not merged:
-                    print("       (no mirrors)")
-                else:
-                    for name, url in sorted(merged.items()):
-                        print(f"       - {name}: {url}")
-                print("       (Config not modified due to preview or missing path.)")
-                print()
-                continue
-
-            repos = user_cfg.get("repositories")
-            target_key = _repo_key(repo)
-            existing_repo: Repository | None = None
-
-            # Find existing repo entry
-            for entry in repos:
-                if isinstance(entry, dict) and _repo_key(entry) == target_key:
-                    existing_repo = entry
-                    break
-
-            # Create entry if missing
-            if existing_repo is None:
-                existing_repo = {
-                    "provider": repo.get("provider"),
-                    "account": repo.get("account"),
-                    "repository": repo.get("repository"),
-                }
-                repos.append(existing_repo)
-
-            # Write or delete mirrors
-            if merged:
-                existing_repo["mirrors"] = dict(merged)
-            else:
-                existing_repo.pop("mirrors", None)
-
-            print("       [OK] Updated repo['mirrors'] in user config.")
-            print()
-
-    # -------------------------------------------------------------
-    # SAVE CONFIG (once at the end)
-    # -------------------------------------------------------------
-    if user_cfg is not None and user_cfg_path_expanded is not None and not preview:
-        save_user_config(user_cfg, user_cfg_path_expanded)
-        print(f"[OK] Saved updated config: {user_cfg_path_expanded}")
+    done = for_each(selected_repos, repositories_base_dir, all_repos, merge)
+    if changed:
+        save_user_config(config, path)
+        print(f"[OK] Saved updated config: {path}")
+    elif target == "config" and not writes:
+        print("[PREVIEW] The config was not changed.")
+    return done

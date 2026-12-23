@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from pkgmgr.actions.branch import close_branch
@@ -34,12 +36,20 @@ from .git_ops import (
 )
 from .options import ReleaseOptions
 from .package_name import resolve_package_name
-from .prompts import confirm_proceed_release, should_delete_branch
+from .prompts import closing_question, confirm_proceed_release, may_close_branch
 from .retry import retry_release
 from .versioning import bump_semver, determine_current_version
 
 MAIN_BRANCHES = ("main", "master")
 CARGO_FILES = ("Cargo.toml", "Cargo.lock")
+
+
+class ReleaseCancelledError(RuntimeError):
+    pass
+
+
+class ReleasedBranchKeptError(RuntimeError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -190,12 +200,8 @@ def _finish_preview(prepared: _Prepared, options: ReleaseOptions) -> None:
 
     branch = prepared.branch
     if options.close and branch not in MAIN_BRANCHES:
-        if options.force:
-            print(f"[PREVIEW] Would delete branch {branch} (forced).")
-        else:
-            print(
-                f"[PREVIEW] Would ask whether to delete branch {branch} after release."
-            )
+        action = "answer with yes" if options.force else "ask"
+        print(f"[PREVIEW] Would {action} at the end: {closing_question(branch)}")
 
 
 def _move_latest(tag: str) -> None:
@@ -209,22 +215,31 @@ def _move_latest(tag: str) -> None:
         print("'latest' tag was not updated.")
 
 
-def _close_released_branch(branch: str, force: bool) -> None:
+def _close_released_branch(force: bool) -> None:
+    """
+    Raises:
+        ReleasedBranchKeptError: the user said no, nobody could answer, or
+            closing failed.
+    """
+    branch = _current_branch()
     if branch in MAIN_BRANCHES:
-        print(
-            f"[INFO] close=True but current branch is {branch}; skipping branch deletion."
+        print(f"[INFO] The current branch is {branch}, which is never closed.")
+        return
+
+    if not may_close_branch(branch, force):
+        raise ReleasedBranchKeptError(
+            f"The release is done, but branch {branch!r} stays, because nobody "
+            "confirmed closing it. To close it, run "
+            f"'pkgmgr branch close {shlex.quote(branch)}'."
         )
-        return
 
-    if not should_delete_branch(force=force):
-        print(f"[INFO] Branch deletion declined. Keeping branch {branch}.")
-        return
-
-    print(f"[INFO] Deleting branch {branch} after successful release...")
+    print(f"[INFO] Closing branch {branch} after successful release...")
     try:
-        close_branch(name=branch, base_branch="main", cwd=".")
-    except (RuntimeError, GitRunError) as exc:
-        print(f"[WARN] Failed to close branch {branch} automatically: {exc}")
+        close_branch(name=branch, base_branch="main", cwd=".", force=True)
+    except RuntimeError as exc:
+        raise ReleasedBranchKeptError(
+            f"The release is done, but closing branch {branch!r} failed: {exc}"
+        ) from exc
 
 
 def _release_impl(options: ReleaseOptions) -> None:
@@ -245,11 +260,28 @@ def _release_impl(options: ReleaseOptions) -> None:
     _move_latest(prepared.tag)
     print(f"Release {prepared.version} completed.")
 
-    if options.close:
-        _close_released_branch(branch, options.force)
+
+def release(options: ReleaseOptions, publish: Callable[[], None] | None = None) -> None:
+    """
+    Args:
+        options: what to release and how; at a terminal a preview runs first,
+            unless it is forced.
+        publish: publishes the release. It runs before the branch is closed,
+            because closing moves HEAD away from the version tag.
+
+    Raises:
+        ReleaseCancelledError: the user said no after that preview.
+        ReleasedBranchKeptError: the release is done, but the branch was not
+            closed.
+    """
+    _tag_and_push(options)
+    if publish:
+        publish()
+    if options.close and not options.preview and not options.retry:
+        _close_released_branch(options.force)
 
 
-def release(options: ReleaseOptions) -> None:
+def _tag_and_push(options: ReleaseOptions) -> None:
     if options.retry:
         ensure_head_tree(options.expect_tree)
         retry_release(pyproject_path=options.pyproject_path, preview=options.preview)
@@ -263,8 +295,7 @@ def release(options: ReleaseOptions) -> None:
     _release_impl(replace(options, preview=True))
 
     if not confirm_proceed_release():
-        print()
-        return
+        raise ReleaseCancelledError("Release cancelled, nothing was changed.")
 
     print("\n[INFO] Running REAL release...\n")
     _release_impl(options)

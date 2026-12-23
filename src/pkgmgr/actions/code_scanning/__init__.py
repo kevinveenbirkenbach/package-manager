@@ -49,7 +49,7 @@ def _resolve_repo(repo: str | None) -> str:
 
 
 def _fetch_json(endpoint: str, params: list[str] | None = None) -> Any:
-    args = ["api", endpoint, "--paginate"]
+    args = ["api", endpoint, "--method", "GET", "--paginate"]
     for param in params or []:
         args += ["-f", param]
     proc = _gh(args)
@@ -152,6 +152,7 @@ def download_code_scanning(
         )
     except CodeScanningError as exc:
         _write("analyses.json", json.dumps({"error": str(exc)}, indent=2) + "\n")
+        raise CodeScanningError(f"{exc}; the alerts are in {output_dir}") from exc
 
     return CodeScanningResult(
         repo=repo,

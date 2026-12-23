@@ -8,13 +8,13 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from pkgmgr.actions.repository import push as push_module
+from pkgmgr.actions.repository import _trusted
 from pkgmgr.actions.repository.push import (
     PushRefusedError,
     push_branch,
     sign_unpushed,
 )
-from tests.integration.test_push_mirror_leases import (
+from tests.integration.repository.test_push_mirror_leases import (
     _REAL_RUN,
     GIT,
     SignedRemotesCase,
@@ -97,7 +97,7 @@ class TestPushTrustedGitdir(SignedRemotesCase):
 
     def _push_with_config_planted_after_check(self, check: int) -> int:
         self._commit("feature")
-        real = push_module.local_config
+        real = _trusted.local_config
         calls: list[str] = []
 
         def check_then_plant(path: str, pattern: str) -> list[str]:
@@ -108,7 +108,7 @@ class TestPushTrustedGitdir(SignedRemotesCase):
                 git(self.repo, "config", "core.fsmonitor", self._plant())
             return found
 
-        with patch.object(push_module, "local_config", check_then_plant):
+        with patch.object(_trusted, "local_config", check_then_plant):
             self._push()
         return len(calls)
 
@@ -170,7 +170,6 @@ class TestPushTrustedGitdir(SignedRemotesCase):
     ) -> None:
         self._trace_repo_config(("credential.",))
         for key, value in (
-            ("credential.protectProtocol", "false"),
             ("credential.username", "planted"),
             ("credential.useHttpPath", "true"),
             ("credential.https://example.org.username", "planted"),

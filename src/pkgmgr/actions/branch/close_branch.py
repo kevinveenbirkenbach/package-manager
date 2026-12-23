@@ -10,8 +10,9 @@ from pkgmgr.core.git.commands import (
     pull,
     push,
 )
-from pkgmgr.core.git.errors import GitRunError
-from pkgmgr.core.git.queries import get_current_branch, resolve_base_branch
+from pkgmgr.core.prompt import confirmed
+
+from .tips import feature_branch, local_tip, origin_tip, require_tip
 
 
 def close_branch(
@@ -23,52 +24,40 @@ def close_branch(
 ) -> None:
     """
     Merge a feature branch into the base branch and delete it afterwards.
+
+    Args:
+        name: the branch, or None for the one checked out.
+        base_branch: the branch to merge into.
+        fallback_base: the base when base_branch does not exist.
+        cwd: any directory inside the repository.
+        force: skip the question.
+
+    Raises:
+        RuntimeError: the branch cannot be closed, or the answer was no; also
+            when origin has commits of it that the local branch lacks, or when
+            either got some while closing.
     """
-    # Determine branch name
-    if not name:
-        try:
-            name = get_current_branch(cwd=cwd)
-        except GitRunError as exc:
-            raise RuntimeError(f"Failed to detect current branch: {exc}") from exc
+    branch, base = feature_branch(name, (base_branch, fallback_base), cwd)
+    if not force and not confirmed(
+        f"Merge branch '{branch}' into '{base}' and delete it afterwards?"
+    ):
+        raise RuntimeError(f"Branch {branch!r} was not closed, nothing was changed.")
 
-    if not name:
-        raise RuntimeError("Branch name must not be empty.")
-
-    target_base = resolve_base_branch(base_branch, fallback_base, cwd=cwd)
-
-    if name == target_base:
-        raise RuntimeError(
-            f"Refusing to close base branch {target_base!r}. "
-            "Please specify a feature branch."
-        )
-
-    # Confirmation
-    if not force:
-        answer = (
-            input(
-                f"Merge branch '{name}' into '{target_base}' and delete it afterwards? (y/N): "
-            )
-            .strip()
-            .lower()
-        )
-        if answer != "y":
-            print("Aborted closing branch.")
-            return
-
-    # Execute workflow (commands raise specific GitRunError subclasses)
     fetch("origin", cwd=cwd)
-    checkout(target_base, cwd=cwd)
-    pull("origin", target_base, cwd=cwd)
-    merge_no_ff(name, cwd=cwd)
-    push("origin", target_base, cwd=cwd)
+    tip = local_tip(branch, cwd)
+    remote = origin_tip(branch, tip, cwd)
+    checkout(base, cwd=cwd)
+    pull("origin", f"refs/heads/{base}", cwd=cwd)
+    merge_no_ff(tip, f"Merge branch '{branch}' into {base}", cwd=cwd)
+    push("origin", f"refs/heads/{base}", cwd=cwd)
 
-    # Delete local branch (safe delete by default)
-    delete_local_branch(name, cwd=cwd, force=False)
-
-    # Delete remote branch (special-case error message)
+    require_tip(branch, tip, cwd)
+    delete_local_branch(branch, cwd=cwd, force=True)
+    if remote is None:
+        return
     try:
-        delete_remote_branch("origin", name, cwd=cwd)
+        delete_remote_branch("origin", branch, remote, cwd=cwd)
     except GitDeleteRemoteBranchError as exc:
         raise RuntimeError(
-            f"Branch {name!r} deleted locally, but remote deletion failed: {exc}"
+            f"Branch {branch!r} is merged and deleted here, but stays on origin: {exc}"
         ) from exc

@@ -5,9 +5,9 @@ description: >
 ---
 
 `pkgmgr worktree cleanup` removes a clean worktree whose commits are merged
-or pushed: the pinned `worktree-fini` hook, its compose stack with volumes and
-images, the checkout; the branch stays. Run the steps of the
-`kvb-pkgmgr-branch-cleanup` skill
+or pushed: the pinned `worktree-fini` hook, its stopped compose stack with the
+images, the checkout. The branch stays, and so do the stack's volumes unless
+the branch is merged. Run the steps of the `kvb-pkgmgr-branch-cleanup` skill
 (`${CLAUDE_SKILL_DIR}/../kvb-pkgmgr-branch-cleanup/SKILL.md`) with these
 changes.
 
@@ -23,6 +23,12 @@ changes.
   defines a `worktree-fini` target: name such a target in the item's note,
   since its teardown then does not run. Never run the target in place of
   pkgmgr.
+- **Kept worktrees**: `skip` names a stack that is not stopped, a rebase or
+  merge that stopped half way, a mount, or an ignored secret or checkout
+  (`ignored <path> ...`). Report it with its path; never stop the stack, end
+  the rebase or delete the file to get the worktree removed. A path the
+  project generates, such as `.env`, is the operator's to pin as
+  `worktree-disposable` in the same `worktree_hooks` entry.
 - **Apply**: `pkgmgr worktree cleanup --apply --json --branch <name or path>`,
   one `--branch` per chosen item, `| tee
   /tmp/worktree-cleanup-apply-<N>.json`, on the host: pkgmgr refuses inside a

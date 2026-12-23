@@ -142,7 +142,7 @@ class TestCheck(unittest.TestCase):
             ],
         }
         routes = {
-            "repos/o/r": {"id": 42, "topics": ["linux", "python"]},
+            "repos/o/r": {**ROUTES["repos/o/r"], "topics": ["linux", "python"]},
             "repos/o/r/branches/main/protection": {
                 "restrictions": {"users": [{"login": "kim", "url": "u"}], "url": "u"}
             },
@@ -314,10 +314,28 @@ class TestCheck(unittest.TestCase):
             )
         )
 
-    def test_unlisted_installations_leave_apps_unverified(self) -> None:
-        report, _ = self._check(**{"user/installations": FORBIDDEN})
+    def test_unlisted_installations_leave_each_app_to_check_by_hand(self) -> None:
+        apps = {"apps": [{"name": "merge"}, {"name": "renovate"}]}
+        report = self._check_only(apps, **{"user/installations": FORBIDDEN})
         self.assertEqual(report.drift, [])
-        self.assertTrue(any(line.startswith("apps") for line in report.unverified))
+        self.assertEqual([line.split(":")[0] for line in report.unverified], ["apps"])
+        self.assertEqual(
+            [(str(step), step.verifiable) for step in report.guided],
+            [("apps[merge]", False), ("apps[renovate]", False)],
+        )
+
+    def test_team_reviewer_matches_whatever_type_the_team_itself_has(self) -> None:
+        team = {"id": 3, "slug": "ops", "name": "Ops", "type": "organization"}
+        rule = {
+            "type": "required_reviewers",
+            "reviewers": [{"type": "Team", "reviewer": team}],
+        }
+        reviewers = [{"type": "Team", "slug": "Ops"}]
+        report = self._check_only(
+            {"environments": [{"name": "updater", "reviewers": reviewers}]},
+            **{"repos/o/r/environments/updater": {"protection_rules": [rule]}},
+        )
+        self.assertEqual(report.drift, [])
 
     def test_unreadable_installation_repositories_leave_the_app_unverified(
         self,
@@ -326,7 +344,10 @@ class TestCheck(unittest.TestCase):
             {"apps": [{"name": "merge"}]},
             **{"user/installations/5/repositories": FORBIDDEN},
         )
-        self.assertEqual(report.guided, [])
+        self.assertEqual(
+            [(str(step), step.verifiable) for step in report.guided],
+            [("apps[merge]", False)],
+        )
         self.assertEqual(
             [line.split(":")[0] for line in report.unverified], ["apps[merge]"]
         )

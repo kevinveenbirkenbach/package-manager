@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
@@ -18,6 +19,7 @@ from pkgmgr.actions.branch import gc, tree
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
 from pkgmgr.actions.branch.sweep import plan as gc_plan
 from pkgmgr.actions.branch.sweep import probes
+from pkgmgr.actions.worktree.hooks import DISPOSABLE
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.parser import create_parser
@@ -31,6 +33,8 @@ GIT_ENV = {
     "GIT_COMMITTER_EMAIL": "t@example.org",
 }
 VOLATILE = ("generated_at", "scanned_at")
+STATE = ("branch", "worktree", "state", "merged_by", "skip")
+CONFIG: dict = {"worktree_hooks": {}, "repositories": []}
 
 
 def git(cwd: str, *args: str) -> str:
@@ -95,7 +99,7 @@ class TestBranchTree(unittest.TestCase):
         git(self.repo, "worktree", "add", "-b", "missing", self.missing, "main")
         shutil.rmtree(self.missing)
 
-        self.facts = ForgeFacts(merged_heads={}, open_heads={})
+        self.pins: dict = {}
         self.tree_file = os.path.join(self.root, "state", "tree", "branch-tree.json")
         self.env = patch.dict(
             os.environ,
@@ -108,7 +112,7 @@ class TestBranchTree(unittest.TestCase):
         self.addCleanup(self.env.stop)
         self.patches = [
             patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(probes, "list_compose_containers", return_value=[]),
             patch.object(probes, "_process_cwds", return_value={}),
             patch.object(
                 tree,
@@ -136,11 +140,25 @@ class TestBranchTree(unittest.TestCase):
         git(self.repo, "push", "-u", "origin", name)
         git(self.repo, "checkout", "main")
 
+    def _save(self, target: str) -> None:
+        code = tree.branch_tree(
+            [self.repo],
+            fmt="json",
+            output=target,
+            worktrees_root=self.shared,
+            hooks={},
+        )
+        self.assertEqual(code, 0)
+
     def _tree(self, fmt: str = "json", repos: list[str] | None = None) -> str:
         out = io.StringIO()
         with redirect_stdout(out):
             code = tree.branch_tree(
-                repos or [self.repo], fmt=fmt, output=None, worktrees_root=self.shared
+                repos or [self.repo],
+                fmt=fmt,
+                output=None,
+                worktrees_root=self.shared,
+                hooks=self.pins,
             )
         self.assertEqual(code, 0)
         return out.getvalue()
@@ -162,13 +180,9 @@ class TestBranchTree(unittest.TestCase):
             (entry["remote"], entry["default"], entry["missing"]),
             (self.origin, "main", False),
         )
+        ahead = branches["ahead"]
         self.assertEqual(
-            (
-                branches["ahead"]["upstream"],
-                branches["ahead"]["ahead"],
-                branches["ahead"]["behind"],
-            ),
-            ("origin/ahead", 1, 0),
+            (ahead["upstream"], ahead["ahead"], ahead["behind"]), ("origin/ahead", 1, 0)
         )
         self.assertEqual(
             (branches["behind"]["ahead"], branches["behind"]["behind"]), (0, 1)
@@ -278,22 +292,10 @@ class TestBranchTree(unittest.TestCase):
                 min_age=None,
                 hooks={},
             )
-        planned = {
-            (item["branch"], item["worktree"]): (
-                item["state"],
-                item["merged_by"],
-                item["skip"],
-            )
-            for item in json.loads(out.getvalue())["repos"][0]["items"]
-        }
-        listed = {
-            (item["branch"], item["worktree"]): (
-                item["state"],
-                item["merged_by"],
-                item["skip"],
-            )
-            for item in self._entry()["items"]
-        }
+        listed, planned = (
+            {tuple(item[key] for key in STATE) for item in entry["items"]}
+            for entry in (self._entry(), json.loads(out.getvalue())["repos"][0])
+        )
         self.assertEqual(listed, planned)
 
     def test_the_scan_runs_no_hook_fsmonitor_or_local_filter(self) -> None:
@@ -362,12 +364,25 @@ class TestBranchTree(unittest.TestCase):
         run(["log", "-1", "--format=%ct", signed], cwd=self.repo, scan=True)
         self.assertFalse(os.path.exists(marker))
 
+    def test_a_disposable_pin_reaches_the_tree(self) -> None:
+        self._pushed("shipped")
+        shipped = os.path.join(self.root, "wt-shipped")
+        git(self.repo, "worktree", "add", shipped, "shipped")
+        self._write(
+            os.path.join(self.repo, ".git", "info"), "exclude", ".worktrees/\n.env\n"
+        )
+        self._write(shipped, ".env", "x")
+
+        kept = self._by_branch(self._entry())["shipped"]
+        self.pins = {self.repo: {DISPOSABLE: [".env"]}}
+        pinned = self._by_branch(self._entry())["shipped"]
+
+        self.assertIn(".env", kept["skip"])
+        self.assertNotIn(".env", pinned["skip"] or "")
+
     def test_output_is_written_atomically(self) -> None:
         target = os.path.join(self.root, "out", "branch-tree.json")
-        code = tree.branch_tree(
-            [self.repo], fmt="json", output=target, worktrees_root=self.shared
-        )
-        self.assertEqual(code, 0)
+        self._save(target)
         with open(target, encoding="utf-8") as fh:
             self.assertEqual(json.load(fh)["repos"][0]["path"], self.repo)
         self.assertEqual(
@@ -380,28 +395,13 @@ class TestBranchTree(unittest.TestCase):
         git(self.root, "init", "-b", "main", plain)
         self._commit("plain", cwd=plain)
         absent = os.path.join(self.root, "repos", "absent")
+        known = {"repo": self.repo, "plain": plain, "absent": absent}
         ctx = CLIContext(
-            config_merged={},
+            config_merged=CONFIG,
             repositories_base_dir=os.path.join(self.root, "base"),
             all_repositories=[
-                {
-                    "provider": "x",
-                    "account": "y",
-                    "repository": "repo",
-                    "directory": self.repo,
-                },
-                {
-                    "provider": "x",
-                    "account": "y",
-                    "repository": "plain",
-                    "directory": plain,
-                },
-                {
-                    "provider": "x",
-                    "account": "y",
-                    "repository": "absent",
-                    "directory": absent,
-                },
+                {"provider": "x", "account": "y", "repository": name, "directory": path}
+                for name, path in known.items()
             ],
             binaries_dir="",
             user_config_path="",
@@ -442,7 +442,8 @@ class TestBranchTree(unittest.TestCase):
         self.assertEqual(self._by_branch(locked)["ahead"]["skip"], "forge unavailable")
         facts = ForgeFacts(
             merged_heads={
-                git(self.repo, "rev-parse", ref): 9 for ref in ("ahead", "origin/ahead")
+                git(self.repo, "rev-parse", ref): {"main": 9}
+                for ref in ("ahead", "origin/ahead")
             },
             open_heads={},
         )
@@ -483,14 +484,12 @@ class TestBranchTree(unittest.TestCase):
         self.assertIn("main", self._by_branch(entry))
 
     def test_branch_actions_rewrite_the_tree_file_when_it_exists(self) -> None:
-        tree.branch_tree(
-            [self.repo], fmt="json", output=self.tree_file, worktrees_root=self.shared
-        )
+        self._save(self.tree_file)
         args = create_parser("test").parse_args(["branch", "open", "fresh"])
         cwd = os.getcwd()
         os.chdir(self.repo)
         self.addCleanup(os.chdir, cwd)
-        handle_branch(args, ctx=None)
+        handle_branch(args, SimpleNamespace(config_merged=CONFIG))
         with open(self.tree_file, encoding="utf-8") as fh:
             entry = json.load(fh)["repos"][0]
         self.assertIn("fresh", [item["branch"] for item in entry["items"]])

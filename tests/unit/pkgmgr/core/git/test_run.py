@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import io
 import os
 import pwd
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import MagicMock, patch
 
 from pkgmgr.core.git.errors import GitRunError
@@ -163,6 +165,18 @@ class TestGitRun(unittest.TestCase):
                 self.assertIsNone(env.get("GIT_CONFIG_NOSYSTEM"))
                 self.assertEqual(env.get("HOME"), home)
                 self.assertNotIn("XDG_CONFIG_HOME", env)
+
+    def test_a_password_in_an_address_is_never_shown(self) -> None:
+        command = ["ls-remote", "--no-such-option", "https://me:hunter2@a.test/x.git"]
+        out = io.StringIO()
+
+        with redirect_stdout(out), self.assertRaises(GitRunError) as raised:
+            run(command, preview=True)
+            run(command)
+
+        for shown in (out.getvalue(), str(raised.exception)):
+            self.assertIn("https://***@a.test/x.git", shown)
+            self.assertNotIn("hunter2", shown)
 
     def test_failure_raises_giterror_with_details(self) -> None:
         # Build a CalledProcessError with stdout/stderr populated

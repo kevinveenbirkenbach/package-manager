@@ -31,7 +31,7 @@ class GhTokenProvider:
         try:
             out = subprocess.check_output(
                 ["gh", "auth", "token", "--hostname", host],
-                stderr=subprocess.STDOUT,
+                stderr=subprocess.DEVNULL,
                 text=True,
             ).strip()
         except (OSError, subprocess.SubprocessError):

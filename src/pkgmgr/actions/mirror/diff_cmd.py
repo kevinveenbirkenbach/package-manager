@@ -1,58 +1,54 @@
 from __future__ import annotations
 
-from .context import build_context
+from pkgmgr.core.git.urls import redact_urls
+
+from .context import for_each
 from .printing import print_header
-from .types import Repository
+from .types import MirrorMap, RepoMirrorContext, Repository
+
+
+def _only_in(label: str, mirrors: MirrorMap, others: MirrorMap) -> None:
+    for name, url in sorted(mirrors.items()):
+        if name not in others:
+            print(f"  {label} {name}: {redact_urls(url)}")
+
+
+def _show(_repo: Repository, ctx: RepoMirrorContext) -> bool:
+    print_header("[MIRROR DIFF]", ctx)
+    config_m = ctx.config_mirrors
+    file_m = ctx.file_mirrors
+
+    if not config_m and not file_m:
+        print("  No mirrors configured in config or MIRRORS file.")
+        return True
+
+    _only_in("[ONLY IN CONFIG]", config_m, file_m)
+    _only_in("[ONLY IN FILE]  ", file_m, config_m)
+    for name in sorted(set(config_m) & set(file_m)):
+        if config_m[name] != file_m[name]:
+            print(
+                f"  [URL MISMATCH]  {name}:\n"
+                f"      config: {redact_urls(config_m[name])}\n"
+                f"      file:   {redact_urls(file_m[name])}"
+            )
+
+    if config_m == file_m:
+        print("  [OK] Mirrors in config and MIRRORS file are in sync.")
+    return True
 
 
 def diff_mirrors(
     selected_repos: list[Repository],
     repositories_base_dir: str,
     all_repos: list[Repository],
-) -> None:
+) -> bool:
     """
     Show differences between config mirrors and MIRRORS file.
 
     - Mirrors present only in config are reported as "ONLY IN CONFIG".
     - Mirrors present only in MIRRORS file are reported as "ONLY IN FILE".
     - Mirrors with same name but different URLs are reported as "URL MISMATCH".
+
+    Returns whether every MIRRORS file could be read.
     """
-    for repo in selected_repos:
-        ctx = build_context(repo, repositories_base_dir, all_repos)
-
-        print_header("[MIRROR DIFF]", ctx)
-
-        config_m = ctx.config_mirrors
-        file_m = ctx.file_mirrors
-
-        if not config_m and not file_m:
-            print("  No mirrors configured in config or MIRRORS file.")
-            print()
-            continue
-
-        # Mirrors only in config
-        for name, url in sorted(config_m.items()):
-            if name not in file_m:
-                print(f"  [ONLY IN CONFIG] {name}: {url}")
-
-        # Mirrors only in MIRRORS file
-        for name, url in sorted(file_m.items()):
-            if name not in config_m:
-                print(f"  [ONLY IN FILE]   {name}: {url}")
-
-        # Mirrors with same name but different URLs
-        shared = set(config_m) & set(file_m)
-        for name in sorted(shared):
-            url_cfg = config_m.get(name)
-            url_file = file_m.get(name)
-            if url_cfg != url_file:
-                print(
-                    f"  [URL MISMATCH]  {name}:\n"
-                    f"      config: {url_cfg}\n"
-                    f"      file:   {url_file}"
-                )
-
-        if config_m and file_m and config_m == file_m:
-            print("  [OK] Mirrors in config and MIRRORS file are in sync.")
-
-        print()
+    return for_each(selected_repos, repositories_base_dir, all_repos, _show)

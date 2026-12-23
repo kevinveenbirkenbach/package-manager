@@ -169,6 +169,38 @@ class TestApprove(unittest.TestCase):
         self.assertEqual(fake.posts(), [])
 
 
+class TestForeignText(unittest.TestCase):
+    def test_a_name_from_a_fork_cannot_act_on_the_terminal(self) -> None:
+        raw = _raw_run(
+            name="CI\x1b[2K",
+            event="push\r",
+            head_branch="x\n[actions] Approved run 1",
+            actor={"login": "someone\x07"},
+        )
+        fake = FakeGh(
+            {
+                _RUNS.format(_REPO): json_lines([raw]),
+                _RUN: json_lines([raw]),
+                _APPROVE: ok(""),
+            }
+        )
+        listed = _pending(fake, [], [_REPO], False, _NO_REPOS)
+        for code, out, _, _ in (listed, _approve(fake, True, False, None)):
+            with self.subTest(out=out):
+                self.assertEqual(code, 0)
+                lines = out.split("\n")
+                self.assertEqual([x for x in lines if not x.isprintable()], [])
+                self.assertNotIn("[actions] Approved run 1", lines)
+
+    def test_neither_can_the_text_of_an_error(self) -> None:
+        fake = FakeGh({_RUNS.format(_REPO): http_error(403, "no\x1b[2K\nmore")})
+        code, _, err, _ = _pending(fake, [], [_REPO], False, _NO_REPOS)
+
+        self.assertEqual(code, 1)
+        self.assertTrue(err.removesuffix("\n").isprintable(), repr(err))
+        self.assertIn("more", err)
+
+
 class TestWiring(unittest.TestCase):
     def test_parser_accepts_both_subcommands(self) -> None:
         parser = create_parser("pkgmgr")
@@ -226,6 +258,7 @@ class TestPending(unittest.TestCase):
     def test_without_selection_scans_owners_of_configured_github_repos(self) -> None:
         fake = FakeGh(
             {
+                "user": ok("alice\n"),
                 "users/kvb/repos?per_page=100": ok("kvb/pkgmgr\n"),
                 _RUNS.format("kvb/pkgmgr"): json_lines([]),
             }
@@ -276,6 +309,21 @@ class TestPending(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("ghost", err)
         self.assertIn(f"{_REPO} run {_RUN_ID}", out)
+
+    def test_failed_identity_call_exits_1_with_the_reason_and_no_scan(self) -> None:
+        fake = FakeGh(
+            {
+                "user": http_error(502, "Server Error"),
+                "users/kvb/repos?per_page=100": ok("kvb/public\n"),
+                _RUNS.format("kvb/public"): json_lines([]),
+            }
+        )
+        code, out, err, _ = _pending(fake, ["kvb"], [], False, _NO_REPOS)
+
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 502", err)
+        self.assertEqual(out, "")
+        self.assertNotIn(_RUNS.format("kvb/public"), fake.endpoints())
 
     def test_every_owner_failing_exits_1_without_a_scan(self) -> None:
         fake = FakeGh({})

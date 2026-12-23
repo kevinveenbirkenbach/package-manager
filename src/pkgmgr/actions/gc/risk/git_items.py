@@ -41,7 +41,8 @@ def pr_state(repo: Repo, it: Item) -> str:
     if number:
         return f"open #{number}"
     shas = [it.local_sha, it.head, *it.remotes.values()]
-    merged = [repo.forge.merged_heads[s] for s in shas if s in repo.forge.merged_heads]
+    heads = repo.forge.merged_heads
+    merged = [number for sha in shas for number in heads.get(sha, {}).values()]
     return f"merged #{merged[0]}" if merged else "none"
 
 

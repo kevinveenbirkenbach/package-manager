@@ -40,9 +40,10 @@ the apply re-checks both on the host.
 
 | Repo | Branch or worktree | Merged into | Size | Actions | Note |
 
-Each row names `merged_by` and every action (hook, stack with volumes, the
-`images`, worktree, local and remote branches), and `lock checked at apply`
-where liveness was unknown.
+Each row names `merged_by` and every action (hook, stack, the `images`,
+worktree, local and remote branches), says that the data goes too where
+`volumes:<project>` is among them, and `lock checked at apply` where liveness
+was unknown.
 
 ## Step 3: apply
 
@@ -55,12 +56,13 @@ of the skill that planned it:
 pkgmgr branch cleanup --apply --json --branch <name> --branch <name> | tee /tmp/branch-cleanup-apply-<N>.json
 ```
 
-The apply ends with a host-wide `docker image prune -f` and
-`docker builder prune -f`, which reach every image and build cache on the
-host. Read every item's `result`: `done`, `done; image kept: <img>` (still in
-use elsewhere), `skipped: <why>` (changed since the plan or during the fini
-hook), or `failed: <why>`. Report a failure as it stands; never remove by
-hand what pkgmgr skipped or refused.
+An apply that removed a compose stack (`docker-prune` among its `actions`)
+ends with a host-wide `docker image prune -f` and `docker builder prune -f`,
+which reach every image and build cache on the host. Read every item's
+`result`: `done`, `done; image kept: <img>` (still in use elsewhere),
+`skipped: <why>` (changed since the plan or during the fini hook), or
+`failed: <why>`. Report a failure as it stands; never remove by hand what
+pkgmgr skipped or refused.
 
 ## Step 4: unmerged and dirty
 

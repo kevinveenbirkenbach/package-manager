@@ -55,7 +55,8 @@ class KeyringTokenProvider:
                 f"Reading the keyring entry for {key.service!r} failed."
             ) from exc
         if token:
-            return TokenResult(token=token.strip(), source=self.source_name)
+            source = f"{self.source_name} entry {key.service} {key.username}"
+            return TokenResult(token=token.strip(), source=source)
         return None
 
     def set(self, request: TokenRequest, token: str) -> None:

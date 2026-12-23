@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import stat
 import tempfile
 import unittest
@@ -75,6 +76,23 @@ class TestInventoryEdit(ProviderTestCase):
         self.assertEqual(stat.S_IMODE(self.inventory.stat().st_mode), 0o640)
         self.assertEqual(
             read_value(self.inventory, "HETZNER_ROBOT_PASSWORD"), NEW_PASSWORD
+        )
+
+    def test_write_through_a_symlink_changes_the_file_behind_it(self) -> None:
+        link = self.tmp / "link.yml"
+        link.symlink_to(self.inventory)
+        write_value(link, "TELEGRAM_BOT_TOKEN", NEW_TOKEN)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(read_value(self.inventory, "TELEGRAM_BOT_TOKEN"), NEW_TOKEN)
+        self.assertEqual(stat.S_IMODE(self.inventory.stat().st_mode), 0o640)
+
+    def test_write_keeps_crlf_line_ends(self) -> None:
+        crlf = INVENTORY.replace("\n", "\r\n")
+        self.inventory.write_bytes(crlf.encode("utf-8"))
+        write_value(self.inventory, "HETZNER_ROBOT_PASSWORD", "changed")
+        self.assertEqual(
+            self.inventory.read_bytes(),
+            crlf.replace("oldpassword", "changed").encode("utf-8"),
         )
 
     def test_hash_inside_a_plain_value_is_read_and_replaced_like_yaml(self) -> None:
@@ -179,6 +197,25 @@ class TestProviderTokenHandler(ProviderTestCase):
             1,
         )
         self.assertEqual((io.opened, io.secrets), ([], [NEW_TOKEN]))
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes into a read-only directory")
+    def test_a_read_only_directory_stops_before_the_provider(self) -> None:
+        folder = self.tmp / "read-only"
+        folder.mkdir()
+        inventory = folder / "all.yml"
+        inventory.write_text(INVENTORY, encoding="utf-8")
+        folder.chmod(0o500)
+        io = FakeIO(secrets=[NEW_TOKEN])
+        options = RotateOptions(inventory_file=str(inventory))
+
+        code = Rotation(io, self.store).start(
+            "provider-token", "TELEGRAM_BOT_TOKEN", options
+        )
+
+        self.assertEqual((code, io.opened, io.secrets), (1, [], [NEW_TOKEN]))
+        with self.assertRaises(RotationError):
+            write_value(inventory, "TELEGRAM_BOT_TOKEN", NEW_TOKEN)
+        self.assertEqual(inventory.read_text(encoding="utf-8"), INVENTORY)
 
     def test_needs_an_inventory_file(self) -> None:
         io = FakeIO(secrets=[NEW_TOKEN])

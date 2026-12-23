@@ -88,7 +88,7 @@ class TestExecuteAfterThePlan(GcFixture, unittest.TestCase):
         plan = self._plan(host_ns=True, cwds={})
         item = self._items(plan)["merged"]
         with patch.object(
-            gc_execute, "local_config", side_effect=GitBaseError("bad config line 3")
+            gc_execute, "push_hazards", side_effect=GitBaseError("bad config line 3")
         ):
             gc.execute(plan, item)
         self.assertEqual(item.result, "failed: bad config line 3")

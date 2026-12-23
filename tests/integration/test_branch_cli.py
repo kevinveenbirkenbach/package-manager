@@ -11,10 +11,13 @@ These tests verify that:
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.parser import create_parser
+
+CTX = SimpleNamespace(config_merged={"worktree_hooks": {}, "repositories": []})
 
 
 class TestBranchCLI(unittest.TestCase):
@@ -49,8 +52,7 @@ class TestBranchCLI(unittest.TestCase):
         self.assertEqual(args.name, "feature/test-branch")
         self.assertEqual(args.base, "develop")
 
-        # ctx is currently unused by handle_branch, so we can pass None
-        handle_branch(args, ctx=None)
+        handle_branch(args, ctx=CTX)
 
         mock_open_branch.assert_called_once()
         _args, kwargs = mock_open_branch.call_args
@@ -73,7 +75,7 @@ class TestBranchCLI(unittest.TestCase):
         self.assertEqual(args.name, "feature/default-base")
         self.assertEqual(args.base, "main")
 
-        handle_branch(args, ctx=None)
+        handle_branch(args, ctx=CTX)
 
         mock_open_branch.assert_called_once()
         _args, kwargs = mock_open_branch.call_args
@@ -104,7 +106,7 @@ class TestBranchCLI(unittest.TestCase):
         self.assertEqual(args.base, "main")
         self.assertFalse(args.force)
 
-        handle_branch(args, ctx=None)
+        handle_branch(args, ctx=CTX)
 
         mock_close_branch.assert_called_once()
         _args, kwargs = mock_close_branch.call_args
@@ -130,7 +132,7 @@ class TestBranchCLI(unittest.TestCase):
         self.assertEqual(args.base, "main")
         self.assertFalse(args.force)
 
-        handle_branch(args, ctx=None)
+        handle_branch(args, ctx=CTX)
 
         mock_close_branch.assert_called_once()
         _args, kwargs = mock_close_branch.call_args
@@ -152,7 +154,7 @@ class TestBranchCLI(unittest.TestCase):
 
         self.assertTrue(args.force)
 
-        handle_branch(args, ctx=None)
+        handle_branch(args, ctx=CTX)
 
         mock_close_branch.assert_called_once()
         _args, kwargs = mock_close_branch.call_args
@@ -183,7 +185,7 @@ class TestBranchCLI(unittest.TestCase):
         self.assertEqual(args.base, "develop")
         self.assertFalse(args.force)
 
-        handle_branch(args, ctx=None)
+        handle_branch(args, ctx=CTX)
 
         mock_drop_branch.assert_called_once()
         _args, kwargs = mock_drop_branch.call_args
@@ -208,7 +210,7 @@ class TestBranchCLI(unittest.TestCase):
         self.assertEqual(args.base, "main")
         self.assertFalse(args.force)
 
-        handle_branch(args, ctx=None)
+        handle_branch(args, ctx=CTX)
 
         mock_drop_branch.assert_called_once()
         _args, kwargs = mock_drop_branch.call_args
@@ -228,7 +230,7 @@ class TestBranchCLI(unittest.TestCase):
 
         self.assertTrue(args.force)
 
-        handle_branch(args, ctx=None)
+        handle_branch(args, ctx=CTX)
 
         mock_drop_branch.assert_called_once()
         _args, kwargs = mock_drop_branch.call_args

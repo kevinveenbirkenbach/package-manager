@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import http.client
 import os
 import subprocess
@@ -13,6 +14,7 @@ from datetime import datetime, timezone
 from getpass import getpass
 from typing import Protocol
 
+from pkgmgr.core.credentials.opener import open_with_credential
 from pkgmgr.core.credentials.providers.keyring import KeyringTokenProvider
 from pkgmgr.core.credentials.types import TokenRequest
 
@@ -20,40 +22,7 @@ from .errors import RotationError
 
 HTTP_TIMEOUT = 15
 PROBE_SCHEME = "https"
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_args: object) -> None:
-        """
-        Returns:
-            None, so a redirect surfaces as its 3xx status; urllib would
-            otherwise resend the Authorization header to the new host.
-        """
-
-
-class _PriorBasicAuth(
-    urllib.request.AbstractBasicAuthHandler, urllib.request.BaseHandler
-):
-    pass
-
-
-def _probe_opener(
-    url: str, basic_auth: tuple[str, str] | None
-) -> urllib.request.OpenerDirector:
-    """
-    Args:
-        url: the probed URL, the only one the credentials are bound to.
-        basic_auth: user and password sent with the first request, so no
-            401 challenge is needed; a 401 is returned, never retried.
-
-    Returns:
-        An opener that follows no redirect.
-    """
-    if basic_auth is None:
-        return urllib.request.build_opener(_NoRedirect)
-    passwords = urllib.request.HTTPPasswordMgrWithPriorAuth()
-    passwords.add_password(None, url, *basic_auth, is_authenticated=True)
-    return urllib.request.build_opener(_NoRedirect, _PriorBasicAuth(passwords))
+USER_AGENT = "pkgmgr"
 
 
 @dataclass(frozen=True)
@@ -90,7 +59,12 @@ class RotationIO(Protocol):
     def open_url(self, url: str) -> None:
         pass
 
-    def http_status(self, url: str, basic_auth: tuple[str, str] | None = None) -> int:
+    def http_status(
+        self,
+        url: str,
+        basic_auth: tuple[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> int:
         pass
 
     def keyring_get(self, request: TokenRequest) -> str | None:
@@ -171,30 +145,43 @@ class SystemIO:
         except FileNotFoundError:
             self.say("xdg-open is not available; open the URL yourself.")
 
-    def http_status(self, url: str, basic_auth: tuple[str, str] | None = None) -> int:
+    def http_status(
+        self,
+        url: str,
+        basic_auth: tuple[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> int:
         """
         Args:
             url: the probed URL; it may carry a credential, so it is never
                 printed, logged or put into an error message.
             basic_auth: user and password for HTTP basic authentication,
-                sent to url only.
+                sent with the first request to the server of url only.
+            headers: headers sent to the server of url only; they may carry
+                a credential and are as little shown as the URL.
 
         Returns:
-            The HTTP status code, 0 when no response arrived; a redirect is
-            not followed and returns its 3xx status.
+            The HTTP status code, 0 when no response arrived or a header
+            holds characters HTTP does not allow; a redirect to another
+            server is not followed and returns its 3xx status.
 
         Raises:
             RotationError: the URL is not https.
         """
         if urllib.parse.urlsplit(url).scheme != PROBE_SCHEME:
             raise RotationError("Credential probes go over https only.")
-        opener = _probe_opener(url, basic_auth)
+        request = urllib.request.Request(
+            url, headers={"User-Agent": USER_AGENT, **(headers or {})}
+        )
+        if basic_auth is not None:
+            login = base64.b64encode(":".join(basic_auth).encode()).decode()
+            request.add_header("Authorization", f"Basic {login}")
         try:
-            with opener.open(url, timeout=HTTP_TIMEOUT) as response:
+            with open_with_credential(request, HTTP_TIMEOUT) as response:
                 return int(response.status)
         except urllib.error.HTTPError as exc:
             return int(exc.code)
-        except (OSError, http.client.HTTPException):
+        except (OSError, http.client.HTTPException, ValueError):
             return 0
 
     def keyring_get(self, request: TokenRequest) -> str | None:

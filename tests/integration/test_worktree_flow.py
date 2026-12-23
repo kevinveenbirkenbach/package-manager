@@ -17,6 +17,7 @@ from tests.integration.test_branch_gc import GcFixture, git
 
 PULL = ["origin/main", "store-i18n"]
 PUSH = ["feature/iam-profile-rbac", "production"]
+CTX = SimpleNamespace()
 
 
 class FlowFixture(GcFixture):
@@ -35,7 +36,7 @@ class FlowFixture(GcFixture):
             redirect_stderr(err),
             self.assertRaises(SystemExit) as done,
         ):
-            handle_worktree(args, SimpleNamespace())
+            handle_worktree(args, CTX)
         return done.exception.code, out.getvalue(), err.getvalue()
 
     def _json(self, *argv: str) -> dict:
@@ -59,7 +60,7 @@ class TestFlowCli(FlowFixture, unittest.TestCase):
         }
 
         self.assertEqual(self._json("flow", "set", self.merged_wt, *argv), expected)
-        self.refresh.assert_called_once_with([self.repo])
+        self.refresh.assert_called_once_with([self.repo], CTX)
         self.assertEqual(self._json("flow", self.merged_wt), expected)
         self.assertTrue(os.path.isfile(self.linked_file))
         self.assertEqual(git(self.merged_wt, "status", "--porcelain"), "")

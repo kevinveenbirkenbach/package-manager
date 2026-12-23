@@ -434,6 +434,26 @@ class LoadUserConfigTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"a: [1,\nb: }{")
 
 
+class EmptySectionTests(unittest.TestCase):
+    def test_a_section_without_content_counts_as_absent(self):
+        for content in ("repositories:\n", "directories:\n", "repositories: ~\nx: 1\n"):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as td:
+                path = Path(td, "config.yaml")
+                path.write_text(content, encoding="utf-8")
+                Path(td, "defaults.yaml").write_text(
+                    yaml.safe_dump({"repositories": [LAYER_REPO]}), encoding="utf-8"
+                )
+
+                merged = load_config(str(path))
+
+                self.assertEqual(
+                    [entry["repository"] for entry in merged["repositories"]], ["r"]
+                )
+                self.assertEqual(merged["directories"], {})
+                self.assertNotIn("repositories", load_user_config(str(path)))
+                self.assertNotIn("directories", load_user_config(str(path)))
+
+
 class PackageDefaultKeysTests(unittest.TestCase):
     def _load(self, files: dict[str, dict]) -> dict:
         with tempfile.TemporaryDirectory() as td:

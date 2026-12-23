@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..context import RotationContext
 from ..errors import RotationError
-from ..inventory import read_value, write_value
+from ..inventory import read_value, require_writable, write_value
 from ..steps import browser_step, confirm_done, prompt_secret
 from .base import Handler, StartResult
 
@@ -90,6 +90,7 @@ class ProviderTokenHandler(Handler):
     def start(self, ctx: RotationContext) -> StartResult:
         path, key = self._location(ctx)
         old = read_value(path, key)
+        require_writable(path)
         guide = GUIDES[str(ctx.target)]
         ctx.step(f"Issue the new {guide.label}")
         browser_step(ctx, guide.url, guide.action)

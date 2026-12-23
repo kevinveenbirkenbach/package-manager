@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pkgmgr.core.git.urls import redact_urls
+
 from .types import MirrorMap, RepoMirrorContext
 
 
@@ -30,6 +32,10 @@ def print_named_mirrors(label: str, mirrors: MirrorMap) -> None:
     print(f"  [{label}]")
     if mirrors:
         for name, url in sorted(mirrors.items()):
-            print(f"    - {name}: {url}")
+            print(f"    - {name}: {redact_urls(url)}")
     else:
         print("    (none)")
+
+
+def described(name: str, url: str) -> str:
+    return f"mirror {name!r}: {redact_urls(url)}"

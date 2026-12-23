@@ -237,6 +237,19 @@ def _checked_apply(
     return [], None
 
 
+def _undecided(request: RiskRequest, git: list) -> int:
+    """
+    Args:
+        request: the apply flag.
+        git: the git items with their repository and item objects.
+
+    Returns:
+        1 when an apply left a branch or worktree alone because something about
+        it could not be read, else 0.
+    """
+    return int(request.apply and any(it.unchecked for _, it, _ in git))
+
+
 def _report(
     request: RiskRequest,
     host_ns: bool,
@@ -269,7 +282,8 @@ def risk_cleanup(repo_roots: list[str], request: RiskRequest) -> int:
 
     Returns:
         2 when refused, a high item picked included, 1 when a pick is not
-        in the plan or an applied item failed, else 0.
+        in the plan, an applied item failed, or a branch or worktree stayed
+        because something could not be read, else 0.
 
     Raises:
         ValueError: for a level outside LEVELS.
@@ -299,4 +313,4 @@ def risk_cleanup(repo_roots: list[str], request: RiskRequest) -> int:
     code = _report(
         request, host_ns, now, entries, [*git_warnings, *host_warnings, *notes]
     )
-    return code if forced is None else forced
+    return max(code, _undecided(request, git)) if forced is None else forced

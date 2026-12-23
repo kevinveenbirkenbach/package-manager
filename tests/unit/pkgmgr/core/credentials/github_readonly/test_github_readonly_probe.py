@@ -152,6 +152,17 @@ class TestFineGrainedProof(SetupProofCase):
                 self.assertNotIn(USER_REPOS, self.http_routes())
                 self.assertEqual(self.writes(), [])
 
+    def test_a_given_repo_that_was_renamed_is_refused_with_its_new_name(self):
+        self.store_token(AGENT, OWNER)
+        location = {"Location": "https://api.github.com/repositories/7"}
+        self.state["https"][READ_REPO] = {"status": 301, "headers": location}
+        self.state["https"]["GET /repositories/7"] = administered(f"{OWNER}/renamed")
+        done = self.run_cli("check", "--repos", REPO)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        [line] = [line for line in self.fails(done) if "proves nothing" in line]
+        self.assertIn(f"{OWNER}/renamed", line)
+        self.assertEqual(self.writes(), [])
+
     def test_a_not_found_is_no_proof_and_is_refused(self):
         self.state["https"][probe_route(SECOND, REPO)] = {"status": 404}
         self.refused(refusal(SECOND, 404))

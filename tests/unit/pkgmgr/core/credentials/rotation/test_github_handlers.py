@@ -180,6 +180,21 @@ class TestGithubSecret(HandlerTestCase):
             rotation.complete("github-secret", "X_TOKEN", RotateOptions(force=True)), 0
         )
 
+    def test_a_forced_restart_without_a_repo_sets_the_same_ones(self) -> None:
+        listing = secret_list("X_TOKEN", updated=AFTER_START)
+        io = FakeIO(
+            secrets=["first-value", SECRET],
+            responses={("gh", "secret", "list"): listing},
+        )
+        rotation = Rotation(io, self.store)
+        for options in (RotateOptions(repos=("o/a",)), RotateOptions(force=True)):
+            self.assertEqual(rotation.start("github-secret", "X_TOKEN", options), 0)
+        sets = io.commands("gh", "secret", "set")
+        self.assertEqual(
+            [(call.argv[-1], call.stdin) for call in sets],
+            [("o/a", "first-value"), ("o/a", SECRET)],
+        )
+
     def _app_io(self) -> FakeIO:
         pem = self.write("key.pem", PEM)
         listing = secret_list(
@@ -298,6 +313,35 @@ class TestLlm(HandlerTestCase):
         self.assertNotIn(("pkgmgr:openai_previous", "api.openai.com|-"), io.keyring)
         assert_never_leaked(self, io, SECRET, self.state_path)
         assert_never_leaked(self, io, "old-key", self.state_path)
+
+    def test_a_forced_restart_reaches_all_that_the_first_start_changed(self) -> None:
+        envs = [self.write(f"{name}/.env", "API_OPENAI_KEY=old-key\n") for name in "ab"]
+        listing = secret_list("API_OPENAI_KEY", updated=AFTER_START)
+        io = FakeIO(
+            secrets=["first-key", SECRET],
+            responses={("gh", "secret", "list"): listing},
+            keyring={("pkgmgr:openai", "api.openai.com|-"): "old-key"},
+        )
+        rotation = Rotation(io, self.store)
+        for name, force in (("a", False), ("b", True)):
+            options = RotateOptions(
+                repos=(f"o/{name}",), root=str(self.tmp / name), force=force
+            )
+            self.assertEqual(rotation.start("llm", "openai", options), 0)
+
+        sets = io.commands("gh", "secret", "set", "API_OPENAI_KEY")
+        last = {call.argv[-1]: call.stdin for call in sets}
+        self.assertEqual(last, {"o/a": SECRET, "o/b": SECRET})
+        for env in envs:
+            self.assertEqual(
+                env.read_text(encoding="utf-8"), f"API_OPENAI_KEY={SECRET}\n"
+            )
+
+        envs[0].write_text("API_OPENAI_KEY=first-key\n", encoding="utf-8")
+        io.clock += timedelta(days=2)
+        io.confirms = [False]
+        self.assertEqual(rotation.complete("llm", "openai", RotateOptions()), 1)
+        self.assertEqual(rotation.complete("llm", "openai", RotateOptions()), 0)
 
 
 if __name__ == "__main__":

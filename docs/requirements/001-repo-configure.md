@@ -15,7 +15,8 @@ reproducible and checked for drift.
    skill-only script (untested, unusable outside agents); the Probot
    Settings app (a third-party app with write access to every repository).
 2. **Modes**: *--check* reads the live state, prints the drift and exits 1
-   on drift, without writes; agents may run it. *--dry-run* prints every
+   on drift, 2 when it could not read a declared setting, without writes;
+   agents may run it. *--dry-run* prints every
    API call *--apply* would make. *--apply* runs as an operator row with
    the operator's token: API steps first, then the printed guided steps.
 3. **Declaration**: one file per repository, *.github/repository.yml*. Its
@@ -62,11 +63,14 @@ reproducible and checked for drift.
    opens a browser, because it runs in non-interactive operator rows: it
    applies every API write and secret, then prints each pending step with
    what to set, the declared value and its settings URL, and exits 1
-   while a verifiable step is pending. An App step is verifiable: the
-   operator sets it by hand and a later *--check* confirms it. The
-   actions policies are not: no API reads them back, so every *--apply*
-   prints them under "check by hand" with URL and value and still exits
-   0 when only such steps remain. *--check* and *--dry-run* name the
+   while a verifiable step is pending. An App step is verifiable while the
+   token may list the App's installations: the operator sets it by hand
+   and a later *--check* confirms it. GitHub shows them only to a token
+   issued to a GitHub App, so with gh's own login the step is one to
+   check by hand. The actions policies always are, because no API reads
+   them back. Every *--apply* prints such steps under "check by hand"
+   with URL and value and still exits 0 when only they remain.
+   *--check* and *--dry-run* name the
    steps (hand-check ones marked) and never print a URL. A settings URL
    never appears in chat or in a radio message. Rejected: an opener plus
    an Enter prompt (blocks a row whose stdin is /dev/null).
@@ -116,82 +120,104 @@ flowchart TD
 
 ### CLI
 
-- [ ] *pkgmgr repo configure --help* lists *--check*, *--dry-run* and
+- [x] *pkgmgr repo configure --help* lists *--check*, *--dry-run* and
       *--apply* as mutually exclusive modes and a repository argument.
-- [ ] Without a mode the command exits 2 with a usage error and makes no
+- [x] Without a mode the command exits 2 with a usage error and makes no
       API call.
-- [ ] *--check* exits 0 when the live state matches, 1 on drift, 2 on an
+- [x] *--check* exits 0 when the live state matches, 1 on drift, 2 on an
       invalid declaration, and makes no write call (fake gh records only
       GET requests).
+- [x] *--check* exits 2 instead of 0 when the token may not read a declared
+      setting, and names each one; an App it cannot look up is a step to
+      check by hand and changes no exit code
+      (*test_check_fails_when_a_declared_setting_cannot_be_read*,
+      *test_an_app_this_token_cannot_look_up_is_named_with_its_page*).
 
 ### Declaration
 
-- [ ] A repository without *.github/repository.yml* is reported as
+- [x] A repository without *.github/repository.yml* is reported as
       "not configured", exit 0, no API call.
-- [ ] An unknown top-level key, a wrong type or an unknown profile in
+- [x] An unknown top-level key, a wrong type or an unknown profile in
       *extends* exits 2 naming the key path, before any API call.
-- [ ] *extends: [automerge-ci]* plus a repository override yields the
+- [x] *extends: [automerge-ci]* plus a repository override yields the
       merged declaration that *pkgmgr repo configure --dry-run* prints;
       the override wins key by key.
-- [ ] A secret entry with a *value* key exits 2: values are never declared.
+- [x] A secret entry with a *value* key exits 2: values are never declared.
+- [x] A DIRECTORY that does not exist exits 2 in every mode
+      (*test_a_path_that_is_no_directory_is_never_not_configured*).
+- [x] *default: true* of a profile and the default branch by its name are one
+      branch, and the item by name wins key by key
+      (*test_the_branch_by_name_beats_the_profile_for_good*).
 
 ### Check and apply
 
-- [ ] Every section (repository, branch protection, environments with
+- [x] Every section (repository, branch protection, environments with
       reviewers and branch policies, labels, actions permissions, security
       features, secrets and variables by name) has a reader and a writer;
       *--dry-run* prints one line per write call with method and path.
       The actions policies and App repository access have no writer and
       are guided steps.
-- [ ] The actions policy of *automerge-ci* is a guided step whose detail
+- [x] The actions policy of *automerge-ci* is a guided step whose detail
       names every event the targeted workflow uses in its allowlist; it
       is a "check by hand" step while declared, because no API reads it
       back, and never makes *--apply* exit 1.
-- [ ] A second *--apply* on an unchanged repository makes no write call.
-- [ ] A secret value reaches gh only through stdin: the fake gh's recorded
+- [x] A second *--apply* on an unchanged repository makes no write call, also
+      when GitHub answers a declared value in other words: *null* for a toggle
+      that is off, an empty mapping for a list nobody is on, a login in
+      another case (*test_what_github_answers_in_other_words_is_no_drift*).
+- [x] *--apply* keeps every live setting of a branch, an environment and the
+      actions permissions that the declaration does not name
+      (*test_undeclared_live_settings_are_kept*).
+- [x] No declared name adds a line or a control character to the output
+      (*test_a_declared_name_cannot_forge_a_line_of_the_report*).
+- [x] A secret value reaches gh only through stdin: the fake gh's recorded
       argv and the run's output contain no secret value.
-- [ ] *--check* on a repository whose declared secrets all exist by name
+- [x] *--check* on a repository whose declared secrets all exist by name
       reports no secret drift and prints the line "secret values: not
       compared".
-- [ ] *--apply* sends a declared secret that exists by name no second time;
+- [x] *--apply* sends a declared secret that exists by name no second time;
       *--apply --rotate NAME* sends exactly that secret once, read anew
       from its source; *--rotate-all* sends every declared secret once.
-- [ ] *--rotate NAME* for a name the file does not declare exits 2 before
+- [x] *--rotate NAME* for a name the file does not declare exits 2 before
       any API call.
-- [ ] With *TOKEN* declared at repository level and in environment
+- [x] With *TOKEN* declared at repository level and in environment
       *updater*, *--rotate TOKEN* sends both once, *--rotate updater:TOKEN*
       only the environment secret and *--rotate :TOKEN* only the repository
       secret; *--rotate other:TOKEN* for an undeclared scope exits 2 before
       any API call.
-- [ ] A declared file outside *repo_configure.secret_sources.files* or a
+- [x] A declared file outside *repo_configure.secret_sources.files* or a
       pass entry outside its *pass* prefixes exits 2 with no write and no
       *pass* call (*test_source_outside_the_user_allow_list_is_never_read*).
 
 ### Guided steps
 
-- [ ] A browser-only setting (an App without access to the repository,
+- [x] A browser-only setting (an App without access to the repository,
       the actions policies) that is not in place is a numbered step of
       *--apply*: it prints what to set, the exact declared value and the
       settings URL of that step. No step is listed when the live state
       already matches. *--apply* never prompts and never opens a
       browser.
-- [ ] *--apply* exits 1 while a verifiable guided step (an App) is
+- [x] *--apply* exits 1 while a verifiable guided step (an App) is
       pending and exits 0 otherwise, also when only the actions policies
-      remain; those print under "check by hand" on every run. The
-      already applied API writes stay in place and the summary lists
-      what is done, which steps are not and what to check by hand.
-- [ ] No settings URL is printed in *--check* or *--dry-run* output; only
+      or an App this token cannot look up remain; those print under
+      "check by hand" on every run. The already applied API writes stay
+      in place and the summary lists what is done, which steps are not
+      and what to check by hand.
+- [x] No settings URL is printed in *--check* or *--dry-run* output; only
       the step names. A later *--check* no longer lists an App step once
       the App reaches the repository.
 
 ### Profiles
 
-- [ ] *automerge-ci* declares: pull_request_target allowed only for
+- [x] *automerge-ci* declares: pull_request_target allowed only for
       *.github/workflows/automerge.yml*, environment *updater* with
       secrets *BOT_APP_CLIENT_ID* and *BOT_APP_PRIVATE_KEY*, branch
-      protection on the default branch, auto-merge enabled, the merge App
-      as a guided step.
-- [ ] *scorecard* declares branch protection on the default branch with
+      protection on the default branch, auto-merge enabled.
+- [x] No profile names an App, because a general name such as *merge* may
+      belong to a stranger's App: the repository's own file names its merge
+      App under *apps*, which makes it a guided step
+      (*test_no_shipped_profile_asks_for_an_app_of_its_own_choice*).
+- [x] *scorecard* declares branch protection on the default branch with
       required status checks, one approving review and no force pushes.
 - [ ] *--check* on kevinveenbirkenbach/cosmos with *automerge-ci* exits 0
       after its *--apply* row.

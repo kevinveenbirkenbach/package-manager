@@ -52,6 +52,14 @@ class Handler:
                 f"Unknown {self.target_hint} '{target}'; choose {choices}."
             )
 
+    def tries(self, target: str | None) -> bool:
+        """
+        Returns:
+            Whether verify uses the credential, False when it only looks at
+            the places the credential is stored in.
+        """
+        return True
+
     def start(self, ctx: RotationContext) -> StartResult:
         raise NotImplementedError
 

@@ -45,11 +45,8 @@ def _unique_candidates(names: Iterable[str]) -> list[str]:
 
 def get_installed_python_version(*candidates: str) -> InstalledVersion | None:
     """
-    Detect installed Python package version in the CURRENT Python environment.
-
-    Strategy:
-      1) Exact normalized match using importlib.metadata.version()
-      2) Substring fallback by scanning installed distributions
+    Detect installed Python package version in the CURRENT Python environment
+    by an exact normalized match using importlib.metadata.version().
     """
     try:
         from importlib import metadata as importlib_metadata
@@ -64,30 +61,12 @@ def get_installed_python_version(*candidates: str) -> InstalledVersion | None:
         expanded.extend([c, n, n.replace("-", "_"), n.replace("-", ".")])
     expanded = _unique_candidates(expanded)
 
-    # 1) Direct queries first (fast path)
     for name in expanded:
         try:
             version = importlib_metadata.version(name)
             return InstalledVersion(name=name, version=version)
         except importlib_metadata.PackageNotFoundError:
             continue
-
-    # 2) Fallback: scan distributions (last resort)
-    try:
-        dists = importlib_metadata.distributions()
-    except (OSError, ImportError):
-        return None
-
-    norm_candidates = {_normalize(c) for c in candidates}
-
-    for dist in dists:
-        dist_name = dist.metadata.get("Name", "") or ""
-        norm_dist = _normalize(dist_name)
-        for c in norm_candidates:
-            if c and (c in norm_dist or norm_dist in c):
-                ver = getattr(dist, "version", None)
-                if ver:
-                    return InstalledVersion(name=dist_name, version=ver)
 
     return None
 

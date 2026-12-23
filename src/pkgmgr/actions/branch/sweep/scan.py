@@ -3,22 +3,40 @@ from __future__ import annotations
 import os
 from dataclasses import replace
 
+from pkgmgr.actions.worktree.hooks import FINI_HOOK, defined_in
+
+from .changes import digest
 from .classify import (
-    Candidate,
     MergeCheckError,
     _actions,
-    _age_skip,
-    _compose,
     _measure,
     _merge_facts,
     _new_item,
-    _skip,
     _snapshot,
 )
-from .model import FORGE_UNAVAILABLE, Item, Repo, Snapshot, Worktree
+from .holds.skips import _age_skip, _loss_skip, _skip
+from .holds.stacks import _compose
+from .model import (
+    ARCHIVE,
+    FETCH_FAILED,
+    FORGE_UNAVAILABLE,
+    MERGE_CHECK_FAILED,
+    REMOTE_BRANCH,
+    Candidate,
+    Item,
+    Repo,
+    Snapshot,
+    Worktree,
+)
 from .worktrees import _read_worktree, _stale
 
-FETCH_FAILED = "fetch failed: the merge verdict may rest on stale remote refs"
+
+def _protection(repo: Repo, branch: str | None) -> str | None:
+    if branch in repo.protected:
+        return "default or protected branch"
+    if branch and branch.startswith(ARCHIVE):
+        return "archived branch"
+    return None
 
 
 def _build(
@@ -42,8 +60,10 @@ def _build(
     checkout = tree is not None and not tree.prunable and os.path.isdir(tree.path)
     dirty, unread, changed = _read_worktree(item, checkout)
     item.dirty = max(dirty, 0)
-    if branch in repo.protected:
-        item.state, item.reason = "protected", "default or protected branch"
+    item.changes = digest(tree.path, changed) if changed else None
+    protection = _protection(repo, branch)
+    if protection:
+        item.state, item.reason = "protected", protection
         return item
 
     c = Candidate(repo, item, tree, checkout, snapshot)
@@ -52,28 +72,47 @@ def _build(
     try:
         verdicts = _merge_facts(c, dirty, unread)
         _measure(c, verdicts, changed)
-        item.skip = _skip(repo, item, tree, checkout, snapshot[2])
+        item.skip = _skip(c)
         _age_skip(repo, item)
         item.actions = _actions(c, dirty)
     except MergeCheckError as exc:
         exc.observed = observed
         raise
     _restrict(repo, item)
+    _loss_skip(repo, item)
     return item
 
 
 def _restrict(repo: Repo, item: Item) -> None:
     """
     Args:
-        repo: the scanned repository; its unsafe config drops remote deletes,
-            its failed fetch skips every delete, also over the forge skip
-            that risk gc accepts.
+        repo: the scanned repository; its kept remotes lose their remote
+            deletes, its failed fetch skips every delete, also over the forge
+            skip that risk gc accepts.
         item: the classified item, changed in place.
     """
-    if repo.unsafe:
-        item.actions = [a for a in item.actions if not a.startswith("remote-branch:")]
+    kept = {f"{REMOTE_BRANCH}{remote}" for remote in repo.kept_remotes}
+    item.actions = [action for action in item.actions if action not in kept]
     if repo.fetch_failed and item.actions and item.skip in (None, FORGE_UNAVAILABLE):
         item.skip = FETCH_FAILED
+
+
+def _note_unpinned_hook(repo: Repo, items: list[Item]) -> None:
+    """
+    Args:
+        repo: the scanned repository; it gets a warning when a worktree about
+            to be removed defines a FINI_HOOK target that nobody pinned.
+        items: its classified items.
+    """
+    if FINI_HOOK in repo.hooks:
+        return
+    leaving = (i.worktree for i in items if i.eligible and "worktree" in i.actions)
+    found = next(filter(None, (defined_in(tree, FINI_HOOK) for tree in leaving)), None)
+    if found:
+        repo.warnings.append(
+            f"{FINI_HOOK} in {found} does not run: worktree_hooks in the pkgmgr "
+            "config does not pin it"
+        )
 
 
 def _items(repo: Repo) -> list[Item]:
@@ -86,7 +125,7 @@ def _items(repo: Repo) -> list[Item]:
         except MergeCheckError as exc:
             item = exc.observed or _new_item(branch, tree, snapshot)
             item.state = "unmerged"
-            item.reason = item.skip = f"merge check failed: {exc}"
+            item.reason = item.skip = f"{MERGE_CHECK_FAILED}: {exc}"
             return item
 
     by_branch = {t.branch: t for t in trees if t.branch}
@@ -100,4 +139,5 @@ def _items(repo: Repo) -> list[Item]:
     items += [
         _scanned(None, tree) for tree in trees if tree.branch is None and not tree.main
     ]
+    _note_unpinned_hook(repo, items)
     return items + _stale(repo.repo)

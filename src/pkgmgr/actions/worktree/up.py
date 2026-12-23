@@ -5,8 +5,9 @@ import os
 import re
 import sys
 
-from pkgmgr.core.git.errors import GitRunError
-from pkgmgr.core.git.queries import FILTER_CONFIG, local_config
+from pkgmgr.actions.branch.sweep.worktrees import main_repo_root
+from pkgmgr.core.git.errors import GitBaseError, GitRunError
+from pkgmgr.core.git.queries import FILTER_CONFIG, fetch_hazards, local_config
 from pkgmgr.core.git.run import END_OF_OPTIONS, run
 
 from .flow import NONE_LISTED, FlowError, check_name, check_names, write_flow
@@ -15,10 +16,6 @@ from .slots import new_worktree_meta, next_slot, used_slots, write_slot
 
 PORT_PREFIX = re.compile(r"^\d+/")
 HOST_AND_PATH = re.compile(r"([^:/]+)[:/](.*)")
-NETWORK_CONFIG = (
-    r"^(core\.(sshcommand|gitproxy)|remote\..*\.(uploadpack|receivepack)"
-    r"|credential\..*helper|url\..*\.insteadof|protocol\..*allow)$"
-)
 
 
 def worktree_location(url: str) -> str:
@@ -127,6 +124,18 @@ def _record_flow(
     return {"pull": pull, "push": push}
 
 
+def _show(result: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(result, indent=2))
+        return
+    for warning in result["warnings"]:
+        print(f"WARN     {warning}")
+    for key in ("path", "branch", "origin", "slot", "hook"):
+        print(f"{key:<8} {result[key]}")
+    for key, names in (result["flow"] or {}).items():
+        print(f"{key:<8} {', '.join(names) or NONE_LISTED}")
+
+
 def worktree_up(
     repo_dir: str,
     branch: str,
@@ -165,11 +174,11 @@ def worktree_up(
     """
     try:
         common = _common_dir(repo_dir)
-        root = os.path.dirname(common)
+        root = main_repo_root(repo_dir)
         url = run(["remote", "get-url", "--", "origin"], cwd=root, scan=True)
         run(["check-ref-format", "--branch", branch], cwd=root, scan=True)
         filters = local_config(root, FILTER_CONFIG)
-    except GitRunError as exc:
+    except GitBaseError as exc:
         print(f"Refusing: {str(exc).splitlines()[0]}", file=sys.stderr)
         return 2
     if filters:
@@ -206,13 +215,19 @@ def worktree_up(
         return 2
 
     warnings: list[str] = []
-    network = local_config(root, NETWORK_CONFIG)
-    if network:
-        warnings.append(f"fetch skipped: {', '.join(network)} in the repository config")
+    hazards = fetch_hazards(root)
+    if hazards:
+        warnings.append(f"fetch skipped: {', '.join(hazards)} in the repository config")
     else:
         try:
             run(
-                ["fetch", "--quiet", "--no-auto-maintenance", "origin"],
+                [
+                    "fetch",
+                    "--quiet",
+                    "--no-auto-maintenance",
+                    "--no-recurse-submodules",
+                    "origin",
+                ],
                 cwd=root,
                 scan=True,
             )
@@ -274,13 +289,5 @@ def worktree_up(
         "flow": flow,
         "warnings": warnings,
     }
-    if as_json:
-        print(json.dumps(result, indent=2))
-    else:
-        for warning in warnings:
-            print(f"WARN     {warning}")
-        for key in ("path", "branch", "origin", "slot", "hook"):
-            print(f"{key:<8} {result[key]}")
-        for key, names in (flow or {}).items():
-            print(f"{key:<8} {', '.join(names) or NONE_LISTED}")
+    _show(result, as_json)
     return code

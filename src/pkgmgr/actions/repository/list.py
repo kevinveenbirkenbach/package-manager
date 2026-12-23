@@ -15,6 +15,8 @@ import re
 from textwrap import wrap
 from typing import Any
 
+from pkgmgr.core.repository.dir import resolve_repo_dir
+
 Repository = dict[str, Any]
 
 RESET = "\033[0m"
@@ -53,29 +55,6 @@ def _status_matches(status: str, status_filter: str) -> bool:
     if regex:
         return bool(regex.search(status))
     return status_filter.lower() in status.lower()
-
-
-def _compute_repo_dir(repositories_base_dir: str, repo: Repository) -> str:
-    """
-    Compute the local directory for a repository.
-
-    If the repository already has a 'directory' key, that is used;
-    otherwise the path is constructed from provider/account/repository
-    under repositories_base_dir.
-    """
-    if repo.get("directory"):
-        return os.path.expanduser(str(repo["directory"]))
-
-    provider = str(repo.get("provider", ""))
-    account = str(repo.get("account", ""))
-    repository = str(repo.get("repository", ""))
-
-    return os.path.join(
-        os.path.expanduser(repositories_base_dir),
-        provider,
-        account,
-        repository,
-    )
 
 
 def _compute_status(
@@ -199,7 +178,7 @@ def list_repositories(
         description = str(repo.get("description") or "")
         homepage = str(repo.get("homepage") or "")
 
-        repo_dir = _compute_repo_dir(repositories_base_dir, repo)
+        repo_dir = resolve_repo_dir(repositories_base_dir, repo)
         status = _compute_status(repo, repo_dir, binaries_dir)
 
         if not _status_matches(status, status_filter):

@@ -1,26 +1,24 @@
 """
 Unit tests for pkgmgr.cli.commands.repos
 
-We focus on the behaviour of:
-
-  - _resolve_repository_directory(...)
-  - handle_repos_command(...) for the "path" and "shell" commands
+We focus on the behaviour of handle_repos_command(...) for the "path" and
+"shell" commands.
 
 Goals:
 
   * "path" should:
-      - print repo["directory"] if present
-      - fall back to get_repo_dir(ctx.repositories_base_dir, repo) otherwise
+      - print repo["directory"] if present, with "~" expanded
+      - print the path below the repositories base directory otherwise
       - handle "no selected repos" gracefully
 
   * "shell" should:
-      - resolve the directory via _resolve_repository_directory(...)
-      - call run_command(...) with cwd set to the resolved directory
+      - call run_command(...) with cwd set to the same directory
 """
 
 from __future__ import annotations
 
 import io
+import os
 import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
@@ -50,78 +48,42 @@ class TestReposCommand(unittest.TestCase):
     # "path" command tests
     # ------------------------------------------------------------------
 
+    def _printed_path(self, **settings: str) -> str:
+        repo = {
+            "provider": "github.com",
+            "account": "kevinveenbirkenbach",
+            "repository": "package-manager",
+            **settings,
+        }
+        args = SimpleNamespace(
+            command="path",
+            preview=False,
+            list=False,
+            system=False,
+            extra_args=[],
+        )
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            handle_repos_command(args, self._make_ctx([repo]), selected=[repo])
+        return buf.getvalue().rstrip("\n")
+
     def test_path_uses_explicit_directory_if_present(self) -> None:
-        """
-        When repository["directory"] is present, handle_repos_command("path")
-        should print this value directly without calling get_repo_dir().
-        """
-        repos: list[Repository] = [
-            {
-                "provider": "github.com",
-                "account": "kevinveenbirkenbach",
-                "repository": "package-manager",
-                "directory": "/custom/path/pkgmgr",
-            }
-        ]
-        ctx = self._make_ctx(repos)
-
-        args = SimpleNamespace(
-            command="path",
-            preview=False,
-            list=False,
-            system=False,
-            extra_args=[],
+        self.assertEqual(
+            self._printed_path(directory="/custom/path/pkgmgr"), "/custom/path/pkgmgr"
         )
 
-        buf = io.StringIO()
+    def test_path_expands_the_home_directory(self) -> None:
+        with patch.dict(os.environ, {"HOME": "/home/me"}):
+            self.assertEqual(
+                self._printed_path(directory="~/work/pkgmgr"), "/home/me/work/pkgmgr"
+            )
 
-        with (
-            patch("pkgmgr.cli.commands.repos.get_repo_dir") as mock_get_repo_dir,
-            redirect_stdout(buf),
-        ):
-            handle_repos_command(args, ctx, selected=repos)
-
-        output = buf.getvalue().strip().splitlines()
-        self.assertIn("/custom/path/pkgmgr", output)
-        mock_get_repo_dir.assert_not_called()
-
-    def test_path_falls_back_to_get_repo_dir_if_directory_missing(self) -> None:
-        """
-        When repository["directory"] is missing, handle_repos_command("path")
-        should call get_repo_dir(ctx.repositories_base_dir, repo) and print
-        the returned value.
-        """
-        repos: list[Repository] = [
-            {
-                "provider": "github.com",
-                "account": "kevinveenbirkenbach",
-                "repository": "package-manager",
-            }
-        ]
-        ctx = self._make_ctx(repos)
-
-        args = SimpleNamespace(
-            command="path",
-            preview=False,
-            list=False,
-            system=False,
-            extra_args=[],
+    def test_path_lies_below_the_base_directory_if_directory_is_missing(self) -> None:
+        self.assertEqual(
+            self._printed_path(),
+            "/base/dir/github.com/kevinveenbirkenbach/package-manager",
         )
-
-        buf = io.StringIO()
-
-        with (
-            patch(
-                "pkgmgr.cli.commands.repos.get_repo_dir",
-                return_value="/resolved/from/get_repo_dir",
-            ) as mock_get_repo_dir,
-            redirect_stdout(buf),
-        ):
-            handle_repos_command(args, ctx, selected=repos)
-
-        output = buf.getvalue().strip().splitlines()
-        self.assertIn("/resolved/from/get_repo_dir", output)
-        mock_get_repo_dir.assert_called_once_with("/base/dir", repos[0])
 
     def test_path_with_no_selected_repos_prints_message(self) -> None:
         """
@@ -168,26 +130,20 @@ class TestReposCommand(unittest.TestCase):
             shell_command=["echo", "hello"],
         )
 
-        with (
-            patch(
-                "pkgmgr.cli.commands.repos.get_repo_dir",
-                return_value="/resolved/for/shell",
-            ) as mock_get_repo_dir,
-            patch("pkgmgr.cli.commands.repos.run_command") as mock_run_command,
-        ):
+        with patch("pkgmgr.cli.commands.repos.run_command") as mock_run_command:
             buf = io.StringIO()
             with redirect_stdout(buf):
                 handle_repos_command(args, ctx, selected=repos)
-
-        # _resolve_repository_directory should have called get_repo_dir
-        mock_get_repo_dir.assert_called_once_with("/base/dir", repos[0])
 
         # run_command should be invoked with cwd set to the resolved path
         mock_run_command.assert_called_once()
         called_args, called_kwargs = mock_run_command.call_args
 
-        self.assertEqual("echo hello", called_args[0])  # command string
-        self.assertEqual("/resolved/for/shell", called_kwargs["cwd"])
+        self.assertEqual(["/bin/sh", "-c", "echo hello"], called_args[0])
+        self.assertEqual(
+            "/base/dir/github.com/kevinveenbirkenbach/package-manager",
+            called_kwargs["cwd"],
+        )
         self.assertFalse(called_kwargs["preview"])
 
     def test_shell_without_command_exits_with_error(self) -> None:

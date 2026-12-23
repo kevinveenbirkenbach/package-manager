@@ -13,18 +13,13 @@ from .check import (
 )
 from .guided import Step
 from .live import LiveError, Unreadable, gh_get, gh_list
+from .merge import named_branches
+from .protection import PROTECTION_KEYS, protection_body
 from .secrets import Rotation, SecretWrite, one_stdin_reader, secret_writes
 from .sources import SOURCES_KEY
 
-PROTECTION_KEYS = (
-    "required_status_checks",
-    "enforce_admins",
-    "required_pull_request_reviews",
-    "restrictions",
-)
-WORKFLOW_KEYS = frozenset(
-    {"default_workflow_permissions", "can_approve_pull_request_reviews"}
-)
+GENERAL_KEYS = ("enabled", "allowed_actions", "sha_pinning_required")
+WORKFLOW_KEYS = ("default_workflow_permissions", "can_approve_pull_request_reviews")
 _REVIEWER_LOOKUP = {"User": ("users", "login"), "Team": ("orgs/{owner}/teams", "slug")}
 
 
@@ -233,13 +228,10 @@ def _security(result: Plan, slug: str, repo: dict, declared: dict) -> None:
 
 
 def _branches(result: Plan, slug: str, repo: dict, declared: list) -> None:
-    for item in declared:
-        if "protection" not in item or not _drifts(
-            result, "branches", slug, repo, [item]
-        ):
-            continue
-        name = repo["default_branch"] if item.get("default") else item["name"]
-        result.calls.append(_protection_call(slug, name, item["protection"]))
+    for item in named_branches(declared, repo["default_branch"]):
+        if "protection" in item and _drifts(result, "branches", slug, repo, [item]):
+            call = _protection_call(slug, item["name"], item["protection"])
+            result.calls.append(call)
 
 
 def _protection_call(slug: str, name: str, protection: dict | None) -> Call:
@@ -252,7 +244,7 @@ def _protection_call(slug: str, name: str, protection: dict | None) -> Call:
             f"branches[{name}].protection: --apply needs {', '.join(missing)}"
             "; null turns one off"
         )
-    return Call("PUT", path, protection)
+    return Call("PUT", path, protection_body(protection, gh_get(path) or {}))
 
 
 def _environments(result: Plan, slug: str, repo: dict, declared: list) -> None:
@@ -301,9 +293,12 @@ def _live_environment_body(live: dict) -> dict:
             for entry in environment_reviewers(live)
         ]
     }
-    timer = environment_rules(live).get("wait_timer")
+    rules = environment_rules(live)
+    timer = rules.get("wait_timer")
     if timer is not None:
         body["wait_timer"] = timer["wait_timer"]
+    if rules.get("required_reviewers", {}).get("prevent_self_review"):
+        body["prevent_self_review"] = True
     if "deployment_branch_policy" in live:
         body["deployment_branch_policy"] = live["deployment_branch_policy"]
     return body
@@ -358,22 +353,26 @@ def _permissions(result: Plan, slug: str, repo: dict, declared: dict) -> None:
     general = {k: v for k, v in declared.items() if k not in WORKFLOW_KEYS}
     workflow = {k: v for k, v in declared.items() if k in WORKFLOW_KEYS}
     if _part_drifts(result, slug, repo, general):
-        if "enabled" not in general:
-            general = {"enabled": _live_enabled(path), **general}
-        result.calls.append(Call("PUT", path, general))
+        result.calls.append(Call("PUT", path, _general_body(path, general)))
     if _part_drifts(result, slug, repo, workflow):
-        result.calls.append(Call("PUT", f"{path}/workflow", workflow))
+        target = f"{path}/workflow"
+        body = {**_kept(gh_get(target), WORKFLOW_KEYS), **workflow}
+        result.calls.append(Call("PUT", target, body))
 
 
 def _part_drifts(result: Plan, slug: str, repo: dict, part: dict) -> bool:
     return bool(part) and _drifts(result, "actions", slug, repo, {"permissions": part})
 
 
-def _live_enabled(path: str) -> bool:
-    live = gh_get(path)
-    if live is None:
+def _general_body(path: str, declared: dict) -> dict:
+    body = {**_kept(gh_get(path), GENERAL_KEYS), **declared}
+    if "enabled" not in body:
         raise LiveError(f"{path}: not found; declare actions.permissions.enabled")
-    return live["enabled"]
+    return body if body["enabled"] else {"enabled": False, **declared}
+
+
+def _kept(live: dict | None, keys: tuple[str, ...]) -> dict:
+    return {key: live[key] for key in keys if key in live} if live else {}
 
 
 def _repo_variables(result: Plan, slug: str, _repo: dict, declared: list) -> None:

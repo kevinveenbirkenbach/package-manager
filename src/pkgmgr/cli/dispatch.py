@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import sys
 from typing import Any
 
@@ -14,24 +13,22 @@ from pkgmgr.cli.commands import (
     handle_make,
     handle_mirror_command,
     handle_publish,
+    handle_release,
     handle_repos_command,
     handle_review,
     handle_tools_command,
     handle_version,
     handle_worktree,
-    release_at_cwd,
 )
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.credentials import handle_credentials
 from pkgmgr.cli.github_actions import handle_actions
-from pkgmgr.cli.proxy import maybe_handle_proxy
+from pkgmgr.cli.proxy import _select_repo_for_current_directory, maybe_handle_proxy
 from pkgmgr.cli.repo import handle_repo
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.cli.selection import at_current_checkout, print_selection
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
 
-REPOS_COMMANDS = frozenset(
-    {"install", "deinstall", "delete", "status", "path", "shell", "create", "list"}
-)
+REPOS_COMMANDS = frozenset({"install", "deinstall", "delete", "path", "shell", "list"})
 TOOLS_COMMANDS = frozenset({"explore", "terminal", "code", "workspace"})
 COMMANDS_WITH_SELECTION = (
     REPOS_COMMANDS
@@ -40,12 +37,17 @@ COMMANDS_WITH_SELECTION = (
         {"update", "make", "release", "publish", "version", "changelog", "mirror"}
     )
 )
+RUN_IN_CHECKOUT = frozenset(
+    {"changelog", "make", "publish", "release", "shell", "version"}
+)
+OWN_LIST = frozenset({"delete", "list", "release"})
 _HANDLERS_WITHOUT_SELECTION = {
     "actions": handle_actions,
     "archive": handle_archive,
     "branch": handle_branch,
     "code-scanning": handle_code_scanning,
     "config": handle_config,
+    "create": lambda args, ctx: handle_repos_command(args, ctx, []),
     "credentials": handle_credentials,
     "gc": handle_gc,
     "repo": handle_repo,
@@ -54,27 +56,13 @@ _HANDLERS_WITHOUT_SELECTION = {
 }
 
 
-def _select_repo_for_current_directory(ctx: CLIContext) -> list[dict[str, Any]]:
-    cwd = os.path.abspath(os.getcwd())
-    matches = []
-
-    for repo in ctx.all_repositories:
-        repo_dir = repo.get("directory")
-        if not repo_dir:
-            try:
-                repo_dir = get_repo_dir(ctx.repositories_base_dir, repo)
-            except (AttributeError, KeyError, TypeError):
-                continue
-
-        repo_dir = os.path.abspath(os.path.expanduser(repo_dir))
-        if cwd == repo_dir or cwd.startswith(repo_dir + os.sep):
-            matches.append((repo_dir, repo))
-
-    if not matches:
-        return []
-
-    matches.sort(key=lambda x: len(x[0]), reverse=True)
-    return [matches[0][1]]
+def _selected(args, ctx: CLIContext) -> list[dict[str, Any]]:
+    if has_explicit_selection(args):
+        return get_selected_repos(args, ctx.all_repositories)
+    selected = _select_repo_for_current_directory(ctx)
+    if args.command in RUN_IN_CHECKOUT:
+        return at_current_checkout(ctx, selected)
+    return selected
 
 
 def dispatch_command(args, ctx: CLIContext) -> None:
@@ -90,11 +78,10 @@ def dispatch_command(args, ctx: CLIContext) -> None:
     if handler is None:
         print(f"Unknown command: {args.command}")
         sys.exit(2)
-    selected = (
-        get_selected_repos(args, ctx.all_repositories)
-        if has_explicit_selection(args)
-        else _select_repo_for_current_directory(ctx)
-    )
+    selected = _selected(args, ctx)
+    if getattr(args, "list", False) and args.command not in OWN_LIST:
+        print_selection(args.command, ctx, selected)
+        return
     handler(args, ctx, selected)
 
 
@@ -128,7 +115,7 @@ _HANDLERS_WITH_SELECTION = {
     "make": handle_make,
     "mirror": _handle_mirror,
     "publish": handle_publish,
-    "release": release_at_cwd,
+    "release": handle_release,
     "update": _run_update,
     "version": handle_version,
 }

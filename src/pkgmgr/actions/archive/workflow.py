@@ -6,6 +6,8 @@ import contextlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from pkgmgr.core.lock import write_atomic
+
 from .discovery import iter_archivable_files
 from .inspect import count_unchecked_items, extract_h1
 from .readme import existing_archive_entries, merge_archive_section
@@ -20,7 +22,7 @@ class ArchivePlan:
             would be) archived. Order matches the original directory
             listing.
         skipped_incomplete: ``(source_path, unchecked_count)`` for files
-            that still hold ``- [ ]`` markers.
+            that still hold open ``[ ]`` task items.
         skipped_without_h1: files that had no H1 heading to use as title.
         new_entries: titles that will be appended to the README index.
         existing_entries: titles already present in the README index.
@@ -98,7 +100,7 @@ def run_archive(
     if not dry_run and new_entries:
         merged_text = merge_archive_section(readme_text, new_entries)
         if merged_text != readme_text:
-            readme_path.write_text(merged_text, encoding="utf-8")
+            write_atomic(str(readme_path), merged_text)
 
     if not dry_run:
         for path, _title in archived:

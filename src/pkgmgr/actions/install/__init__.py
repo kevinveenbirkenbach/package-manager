@@ -30,8 +30,9 @@ from pkgmgr.actions.install.installers.os_packages import (
 )
 from pkgmgr.actions.install.installers.python import PythonInstaller
 from pkgmgr.actions.install.pipeline import InstallationPipeline
-from pkgmgr.actions.repository.clone import clone_repos
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.actions.repository.clone import CloneOptions, clone_repos
+from pkgmgr.core.prompt import confirmed
+from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.repository.verify import verify_repository
 
@@ -53,27 +54,24 @@ def _ensure_repo_dir(
     repositories_base_dir: str,
     all_repos: list[Repository],
     preview: bool,
-    no_verification: bool,
     clone_mode: str,
     identifier: str,
+    silent: bool,
 ) -> str | None:
     """
-    Compute and, if necessary, clone the repository directory.
+    Compute and, if necessary, clone the repository directory; the caller
+    verifies it. A silent run asks nothing about a clone that failed.
 
     Returns the absolute repository path or None if cloning ultimately failed.
     """
-    repo_dir = get_repo_dir(repositories_base_dir, repo)
+    repo_dir = resolve_repo_dir(repositories_base_dir, repo)
 
     if not os.path.exists(repo_dir):
         print(f"Repository directory '{repo_dir}' does not exist. Cloning it now...")
-        clone_repos(
-            [repo],
-            repositories_base_dir,
-            all_repos,
-            preview,
-            no_verification,
-            clone_mode,
+        options = CloneOptions(
+            mode=clone_mode, preview=preview, no_verification=True, silent=silent
         )
+        clone_repos([repo], repositories_base_dir, all_repos, options)
         if not os.path.exists(repo_dir):
             print(f"Cloning failed for repository {identifier}. Skipping installation.")
             return None
@@ -89,35 +87,24 @@ def _verify_repo(
     silent: bool,
 ) -> bool:
     """
-    Verify a repository using the configured verification data.
-
-    Returns True if verification is considered okay and installation may continue.
+    Returns:
+        Whether the installation may go on: the checkout is what the config pins,
+        nothing is pinned, --no-verification is set, or the user says yes. A
+        silent run asks nobody, so only --no-verification installs the rest.
     """
-    verified_info = repo.get("verified")
-    verified_ok, errors, _commit_hash, _signing_key = verify_repository(
-        repo,
-        repo_dir,
-        mode="local",
-        no_verification=no_verification,
-    )
+    if no_verification or not repo.get("verified"):
+        return True
+    verified_ok, errors, _commit_hash, _signing_key = verify_repository(repo, repo_dir)
+    if verified_ok:
+        return True
 
-    if not no_verification and verified_info and not verified_ok:
-        print(f"Warning: Verification failed for {identifier}:")
-        for err in errors:
-            print(f"  - {err}")
-
-        if silent:
-            # Non-interactive mode: continue with a warning.
-            print(
-                f"[Warning] Continuing despite verification failure for {identifier} (--silent)."
-            )
-        else:
-            choice = input("Continue anyway? [y/N]: ").strip().lower()
-            if choice != "y":
-                print(f"Skipping installation for {identifier}.")
-                return False
-
-    return True
+    print(f"Warning: Verification failed for {identifier}:")
+    for err in errors:
+        print(f"  - {err}")
+    if not silent and confirmed("Continue anyway?"):
+        return True
+    print(f"Skipping installation for {identifier}.")
+    return False
 
 
 def _create_context(
@@ -189,21 +176,16 @@ def install_repos(
                 repositories_base_dir=repositories_base_dir,
                 all_repos=all_repos,
                 preview=preview,
-                no_verification=no_verification,
                 clone_mode=clone_mode,
                 identifier=identifier,
+                silent=silent,
             )
             if not repo_dir:
                 failures.append((identifier, "clone/ensure repo directory failed"))
                 continue
 
-            if not _verify_repo(
-                repo=repo,
-                repo_dir=repo_dir,
-                no_verification=no_verification,
-                identifier=identifier,
-                silent=silent,
-            ):
+            if not _verify_repo(repo, repo_dir, no_verification, identifier, silent):
+                failures.append((identifier, "verification failed"))
                 continue
 
             ctx = _create_context(

@@ -1,7 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.core.repository.dir import get_repo_dir, resolve_repo_dir
+from tests.support.git_sandbox import isolated_root
 
 
 class TestGetRepoDir(unittest.TestCase):
@@ -27,3 +28,19 @@ class TestGetRepoDir(unittest.TestCase):
             get_repo_dir("/repos", None)  # type: ignore[arg-type]
 
         self.assertEqual(ctx.exception.code, 3)
+
+
+class TestResolveRepoDir(unittest.TestCase):
+    def test_a_relative_path_counts_from_the_current_directory(self):
+        root = isolated_root(self, {})
+        entry = {"provider": "github.com", "account": "alice", "repository": "demo"}
+
+        for base, directory, expected in (
+            ("/repos", ".", root),
+            ("/repos", "work/demo", f"{root}/work/demo"),
+            ("repos", None, f"{root}/repos/github.com/alice/demo"),
+        ):
+            with self.subTest(base=base, directory=directory):
+                found = resolve_repo_dir(base, {**entry, "directory": directory})
+
+                self.assertEqual(found, expected)

@@ -24,6 +24,3 @@ actions:
     pull_request_target:
       workflows:
         - .github/workflows/automerge.yml
-
-apps:
-  - name: merge

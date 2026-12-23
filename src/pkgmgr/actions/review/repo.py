@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 
 from pkgmgr.core.git.errors import GitBaseError
@@ -8,14 +9,29 @@ from pkgmgr.core.git.run import END_OF_OPTIONS, SCAN_FLAGS, SCAN_TIMEOUT, _scan_
 from .model import ReviewError
 
 BRANCH_NAMESPACES = ("refs/heads/", "refs/remotes/")
+REVIEW_FLAGS = (
+    "-c",
+    "core.quotepath=false",
+    "-c",
+    "core.bigFileThreshold=512m",
+    "-c",
+    "diff.default.binary=auto",
+    "-c",
+    "log.showRoot=true",
+    "-c",
+    "core.commitGraph=false",
+    "-c",
+    "advice.graftFileDeprecated=false",
+)
+REVIEW_ENV = {"GIT_GRAFT_FILE": os.devnull}
 
 
 def git_text(args: list[str], cwd: str, env: dict[str, str] | None = None) -> str:
     try:
         result = subprocess.run(
-            ["git", *SCAN_FLAGS, "-c", "core.quotepath=false", *args],
+            ["git", *SCAN_FLAGS, *REVIEW_FLAGS, *args],
             cwd=cwd,
-            env={**_scan_env(), **(env or {})},
+            env={**_scan_env(), **REVIEW_ENV, **(env or {})},
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=SCAN_TIMEOUT,

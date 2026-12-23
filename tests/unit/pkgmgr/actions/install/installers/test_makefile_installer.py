@@ -50,7 +50,7 @@ class TestMakefileInstaller(unittest.TestCase):
         )
 
         cmd = mock_run_command.call_args[0][0]
-        self.assertEqual(cmd, "make install")
+        self.assertEqual(cmd, ["make", "install"])
         self.assertEqual(
             mock_run_command.call_args[1].get("cwd"),
             self.ctx.repo_dir,

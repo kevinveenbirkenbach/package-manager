@@ -122,6 +122,17 @@ class TestWorktreeUp(WorktreeFixture, unittest.TestCase):
         )
         self.assertTrue(os.path.isdir(result["path"]))
 
+    def test_a_submodule_gets_a_worktree_of_its_own(self) -> None:
+        allow = "protocol.file.allow=always"
+        git(self.repo, "-c", allow, "submodule", "add", "--quiet", self.origin, "sub")
+        outer, self.repo = self.repo, os.path.join(self.repo, "sub")
+
+        code, result = self._up("feature/s", None)
+
+        self.assertEqual(code, 0)
+        self.assertIn(result["path"], git(self.repo, "worktree", "list"))
+        self.assertNotIn(result["path"], git(outer, "worktree", "list"))
+
     def test_location_of_remote_urls(self) -> None:
         cases = {
             "git@github.com:owner/repo.git": "github.com/owner/repo",
@@ -216,6 +227,75 @@ class TestWorktreeUp(WorktreeFixture, unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertFalse(os.path.exists(marker))
         self.assertIn("core.sshcommand", " ".join(result["warnings"]))
+
+    def test_local_alternate_refs_command_skips_the_fetch(self) -> None:
+        marker = os.path.join(self.root, "alternates-ran")
+        git(self.repo, "config", "core.alternateRefsCommand", f"touch {marker}; :")
+        with open(
+            os.path.join(self.repo, ".git", "objects", "info", "alternates"), "w"
+        ) as fh:
+            fh.write(os.path.join(self.origin, "objects") + "\n")
+        self._push_from_elsewhere()
+
+        code, result = self._up("feature/a", None)
+
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(marker))
+        self.assertIn("core.alternaterefscommand", " ".join(result["warnings"]))
+
+    def test_mirror_refspec_keeps_an_unpushed_branch(self) -> None:
+        git(self.repo, "branch", "topic/never-pushed")
+        git(self.repo, "config", "fetch.prune", "true")
+        git(
+            self.repo,
+            "config",
+            "--add",
+            "remote.origin.fetch",
+            "+refs/heads/topic/*:refs/heads/topic/*",
+        )
+
+        code, result = self._up("feature/m", None)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            git(self.repo, "branch", "--list", "topic/*"), "topic/never-pushed"
+        )
+        self.assertIn("refs/heads/topic/*", " ".join(result["warnings"]))
+
+    def test_fetch_never_enters_a_submodule(self) -> None:
+        marker = os.path.join(self.root, "submodule-ran")
+        elsewhere = self._push_from_elsewhere()
+        lib = os.path.join(self.root, "lib")
+        git(self.root, "clone", self.origin, lib)
+        add = ("-c", "protocol.file.allow=always", "submodule", "add", lib, "lib")
+        git(self.repo, *add)
+        git(self.repo, "commit", "-m", "add lib")
+        git(self.repo, "pull", "--rebase", "origin", "main")
+        git(self.repo, "push", "origin", "main")
+        git(
+            os.path.join(self.repo, "lib"),
+            "config",
+            "remote.origin.uploadpack",
+            f"touch {marker}; git-upload-pack",
+        )
+        git(lib, "commit", "--allow-empty", "-m", "lib moves")
+        moved = git(lib, "rev-parse", "HEAD")
+        git(elsewhere, "pull", "origin", "main")
+        git(elsewhere, "update-index", "--cacheinfo", f"160000,{moved},lib")
+        git(elsewhere, "commit", "-m", "bump lib")
+        git(elsewhere, "push", "origin", "main")
+
+        code, result = self._up("feature/s", None)
+
+        self.assertEqual((code, result["warnings"]), (0, []))
+        self.assertFalse(os.path.exists(marker))
+
+    def _push_from_elsewhere(self) -> str:
+        elsewhere = os.path.join(self.root, "elsewhere")
+        git(self.root, "clone", self.origin, elsewhere)
+        git(elsewhere, "commit", "--allow-empty", "-m", "elsewhere")
+        git(elsewhere, "push", "origin", "main")
+        return elsewhere
 
     def test_remote_branch_is_tracked(self) -> None:
         git(self.repo, "checkout", "-b", "remote-only", "main")

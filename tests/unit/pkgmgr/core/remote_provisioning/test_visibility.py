@@ -60,6 +60,7 @@ class TestSetRepoVisibility(unittest.TestCase):
         )
 
         self.assertEqual(res.status, "skipped")
+        resolver.get_token.assert_not_called()
         provider.get_repo_private.assert_not_called()
         provider.set_repo_private.assert_not_called()
 

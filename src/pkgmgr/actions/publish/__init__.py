@@ -1,5 +1,6 @@
 from __future__ import annotations
 
-from .workflow import publish
+from .types import PublishError as PublishError
+from .workflow import publish, pypi_target
 
-__all__ = ["publish"]
+__all__ = ["publish", "pypi_target"]

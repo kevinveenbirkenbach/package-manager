@@ -1,16 +1,67 @@
 from __future__ import annotations
 
-import contextlib
+import codecs
+import os
 import selectors
+import shlex
 import subprocess
 import sys
-from typing import Union
 
-CommandType = Union[str, list[str]]
+
+def _stream(process: subprocess.Popen) -> tuple[str, str]:
+    """
+    Args:
+        process: A running process with binary pipes for stdout and stderr.
+
+    Returns:
+        All it wrote to stdout and to stderr, each part passed on at once.
+    """
+    assert process.stdout is not None
+    assert process.stderr is not None
+
+    captured: dict[str, list[str]] = {"stdout": [], "stderr": []}
+    with selectors.DefaultSelector() as sel, process.stdout, process.stderr:
+        for name, pipe in (("stdout", process.stdout), ("stderr", process.stderr)):
+            decoder = codecs.getincrementaldecoder("utf-8")("replace")
+            sel.register(pipe, selectors.EVENT_READ, data=(name, decoder))
+
+        while sel.get_map():
+            for key, _ in sel.select():
+                name, decoder = key.data
+                chunk = os.read(key.fd, 65536)
+                text = decoder.decode(chunk, final=not chunk)
+                captured[name].append(text)
+                print(text, end="", file=getattr(sys, name), flush=True)
+                if not chunk:
+                    sel.unregister(key.fileobj)
+
+    return "".join(captured["stdout"]), "".join(captured["stderr"])
+
+
+def _execute(cmd: list[str], cwd: str | None) -> tuple[int, str, str]:
+    """
+    Args:
+        cmd: A program with its arguments.
+        cwd: Directory to run it in.
+
+    Returns:
+        The exit code as a shell reports it (127 if the program cannot be
+        started, 128 plus the signal that killed it), stdout and stderr.
+    """
+    try:
+        process = subprocess.Popen(
+            cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+    except OSError as exc:
+        return 127, "", f"{exc}. Check that it exists and can be executed.\n"
+
+    stdout, stderr = _stream(process)
+    code = process.wait()
+    return (code if code >= 0 else 128 - code), stdout, stderr
 
 
 def run_command(
-    cmd: CommandType,
+    cmd: list[str],
     cwd: str | None = None,
     preview: bool = False,
     allow_failure: bool = False,
@@ -22,85 +73,32 @@ def run_command(
     - Output is captured in memory.
     - On failure, captured stdout/stderr are printed again so errors are never lost.
     - Command is executed exactly once.
+    - No shell reads it, so a file name is never taken for a command.
     """
-    display = cmd if isinstance(cmd, str) else " ".join(cmd)
+    display = shlex.join(cmd)
     where = cwd or "."
 
     if preview:
         print(f"[Preview] In '{where}': {display}")
-        return subprocess.CompletedProcess(cmd, 0)  # type: ignore[arg-type]
+        return subprocess.CompletedProcess(cmd, 0)
 
     print(f"Running in '{where}': {display}")
 
-    process = subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        shell=isinstance(cmd, str),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        bufsize=1,
-    )
-
-    assert process.stdout is not None
-    assert process.stderr is not None
-
-    sel = selectors.DefaultSelector()
-    sel.register(process.stdout, selectors.EVENT_READ, data="stdout")
-    sel.register(process.stderr, selectors.EVENT_READ, data="stderr")
-
-    stdout_lines: list[str] = []
-    stderr_lines: list[str] = []
-
-    try:
-        while sel.get_map():
-            for key, _ in sel.select():
-                stream = key.fileobj
-                which = key.data
-
-                line = stream.readline()
-                if line == "":
-                    # EOF: stop watching this stream
-                    with contextlib.suppress(Exception):
-                        sel.unregister(stream)
-                    continue
-
-                if which == "stdout":
-                    stdout_lines.append(line)
-                    print(line, end="")
-                else:
-                    stderr_lines.append(line)
-                    print(line, end="", file=sys.stderr)
-    finally:
-        # Ensure we don't leak FDs
-        try:
-            sel.close()
-        finally:
-            with contextlib.suppress(Exception):
-                process.stdout.close()
-            with contextlib.suppress(Exception):
-                process.stderr.close()
-
-    returncode = process.wait()
+    returncode, stdout, stderr = _execute(cmd, cwd)
 
     if returncode != 0 and not allow_failure:
         print("\n[pkgmgr] Command failed, captured diagnostics:", file=sys.stderr)
         print(f"[pkgmgr] Failed command: {display}", file=sys.stderr)
 
-        if stdout_lines:
+        if stdout:
             print("----- stdout -----")
-            print("".join(stdout_lines), end="")
+            print(stdout, end="")
 
-        if stderr_lines:
+        if stderr:
             print("----- stderr -----", file=sys.stderr)
-            print("".join(stderr_lines), end="", file=sys.stderr)
+            print(stderr, end="", file=sys.stderr)
 
         print(f"Command failed with exit code {returncode}. Exiting.")
         sys.exit(returncode)
 
-    return subprocess.CompletedProcess(
-        cmd,
-        returncode,
-        stdout="".join(stdout_lines),
-        stderr="".join(stderr_lines),
-    )
+    return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr=stderr)

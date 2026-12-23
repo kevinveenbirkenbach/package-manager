@@ -51,7 +51,7 @@ def _credential_parent() -> argparse.ArgumentParser:
         "--force",
         action="store_true",
         help="start: replace a pending rotation; complete: run unverified, before the "
-        "grace deadline or with stale env lines left.",
+        "grace deadline or with stale env lines or unreadable paths left.",
     )
     return parent
 
@@ -83,7 +83,7 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
     parent = _credential_parent()
     _add_start_parser(actions, parent)
     actions.add_parser(
-        "verify", parents=[parent], help="Check that the new credential works."
+        "verify", parents=[parent], help="Check the new credential, by use if possible."
     )
     actions.add_parser(
         "complete",
