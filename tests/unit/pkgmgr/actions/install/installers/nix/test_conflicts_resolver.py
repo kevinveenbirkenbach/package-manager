@@ -4,7 +4,15 @@ import unittest
 
 from pkgmgr.actions.install.installers.nix.conflicts import NixConflictResolver
 
-from ._fakes import FakeRetry, FakeRunner, FakeRunResult
+from ._fakes import (
+    FakeNix,
+    FakeRetry,
+    FakeRunner,
+    FakeRunResult,
+    element,
+    installer_on,
+    repo_ctx,
+)
 
 
 class DummyCtx:
@@ -71,3 +79,22 @@ class TestNixConflictResolver(unittest.TestCase):
         )
         self.assertTrue(ok)
         self.assertIn("nix profile remove pkgmgr-1", [c[1] for c in runner.calls])
+
+
+class TestConflictWithAnotherOrigin(unittest.TestCase):
+    def test_the_entry_that_nix_names_is_replaced_and_no_other(self) -> None:
+        old = "/nix/store/dkzp7lxwl8zpji2wkgph9695frv64vk7-one-1"
+        new = "/nix/store/l77awz0nrlddj4w90acy9b91il9xqn85-one-2"
+        other = "/nix/store/95f53kz341q0mkajxgli41ml055km1l1-other-1"
+        nix = FakeNix(
+            {
+                "one": element("git+file:///repos/old/one", old, "default"),
+                "other": element("github:owner/other", other, "default"),
+            },
+            builds={"/repos/moved/one": new},
+        )
+
+        installer_on(nix).run(repo_ctx("/repos/moved/one"))
+
+        self.assertEqual(nix.elements["one"]["storePaths"], [new])
+        self.assertEqual(nix.elements["other"]["storePaths"], [other])
