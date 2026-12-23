@@ -5,9 +5,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from pkgmgr.actions.mirror.url_utils import parse_repo_from_git_url
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 from pkgmgr.core.credentials.types import CredentialError
+from pkgmgr.core.git.urls import parse_repo_from_git_url
 from pkgmgr.core.remote_provisioning.http.client import HttpClient
 from pkgmgr.core.remote_provisioning.http.errors import HttpError
 
@@ -24,16 +24,23 @@ class ForgeFacts:
     Pull-request and protection facts of every GitHub remote of one repository.
 
     Attributes:
-        merged_heads: head SHA of a merged PR -> PR number.
+        merged_heads: head SHA of a merged PR -> the branch it was merged
+            into -> PR number.
         open_heads: head branch name of an open PR -> PR number.
         protected: branch names protected on any of the remotes.
         unavailable: why the facts could not be fetched, or None.
     """
 
-    merged_heads: dict[str, int] = field(default_factory=dict)
+    merged_heads: dict[str, dict[str, int]] = field(default_factory=dict)
     open_heads: dict[str, int] = field(default_factory=dict)
     protected: set[str] = field(default_factory=set)
     unavailable: str | None = None
+
+    def add(self, other: ForgeFacts) -> None:
+        for sha, merged in other.merged_heads.items():
+            self.merged_heads.setdefault(sha, {}).update(merged)
+        self.open_heads.update(other.open_heads)
+        self.protected |= other.protected
 
 
 ForgeSource = Callable[[dict[str, str]], ForgeFacts]
@@ -117,7 +124,8 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
         try:
             for pr in _pages(http, headers, f"{base}/pulls?state=all", deadline):
                 if pr["merged_at"]:
-                    facts.merged_heads[pr["head"]["sha"]] = pr["number"]
+                    merged = facts.merged_heads.setdefault(pr["head"]["sha"], {})
+                    merged[pr["base"]["ref"]] = pr["number"]
                 elif pr["state"] == "open":
                     facts.open_heads[pr["head"]["ref"]] = pr["number"]
             for branch in _pages(

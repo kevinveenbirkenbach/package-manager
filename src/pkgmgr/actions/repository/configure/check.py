@@ -7,6 +7,8 @@ from urllib.parse import quote
 
 from .guided import Step, app_step, policies_step
 from .live import LiveError, Unreadable, gh_get, gh_list
+from .merge import named_branches
+from .protection import answered
 
 NAMES_ONLY_NOTE = "secret values: not compared"
 _ACTOR_KEYS = ("login", "slug", "name")
@@ -18,6 +20,8 @@ class Report:
     Attributes:
         drift: One line per declared value the live repository does not match.
         unverified: One line per declared part no API call could read.
+        unread: How many of the unverified parts leave the check incomplete;
+            an App is not among them, it is a guided step to check by hand.
         guided: One step per declared setting no API can write and that is
             not in place.
         names_only: The declaration names at least one secret, which is
@@ -26,6 +30,7 @@ class Report:
 
     drift: list[str] = field(default_factory=list)
     unverified: list[str] = field(default_factory=list)
+    unread: int = 0
     guided: list[Step] = field(default_factory=list)
     names_only: bool = False
 
@@ -50,6 +55,7 @@ def check(declaration: dict[str, Any], slug: str) -> Report:
             part = section_report(section, slug, repo, declaration[section])
             report.drift += part.drift
             report.unverified += part.unverified
+            report.unread += len(part.unverified) if section != "apps" else 0
             report.guided += part.guided
             report.names_only |= part.names_only
     return report
@@ -97,7 +103,8 @@ def _repository(report: Report, _slug: str, repo: dict, declared: dict) -> None:
         if key in repo:
             _compare(report, f"repository.{key}", value, repo[key])
         else:
-            report.unverified.append(f"repository.{key}: hidden from this token")
+            reason = "hidden from this token, or no such setting"
+            report.unverified.append(f"repository.{key}: {reason}")
 
 
 def _security(report: Report, _slug: str, repo: dict, declared: dict) -> None:
@@ -108,9 +115,9 @@ def _security(report: Report, _slug: str, repo: dict, declared: dict) -> None:
 
 
 def _branches(report: Report, slug: str, repo: dict, declared: list) -> None:
-    for item in declared:
-        name = repo["default_branch"] if item.get("default") else item["name"]
+    for item in named_branches(declared, repo["default_branch"]):
         if "protection" in item:
+            name = item["name"]
             where = f"branches[{name}].protection"
             _guarded(report, where, _branch_protection, slug, name, item["protection"])
 
@@ -122,7 +129,7 @@ def _branch_protection(
     if live is None and declared is not None:
         report.drift.append(f"{where}: declared, the branch is not protected")
         return
-    _compare(report, where, declared, live)
+    _compare(report, where, answered(declared), live)
 
 
 def _environments(report: Report, slug: str, _repo: dict, declared: list) -> None:
@@ -186,7 +193,11 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
         timer = rules["wait_timer"]["wait_timer"] if "wait_timer" in rules else 0
         _compare(report, f"{where}.wait_timer", item["wait_timer"], timer)
     if "reviewers" in item:
-        _compare_reviewers(report, f"{where}.reviewers", item["reviewers"], rules)
+        live_reviewers = [
+            {**entry["reviewer"], "type": entry["type"]}
+            for entry in _required_reviewers(rules)
+        ]
+        _compare_list(report, f"{where}.reviewers", item["reviewers"], live_reviewers)
     if "deployment_branch_policy" in item:
         _compare(
             report,
@@ -194,21 +205,6 @@ def _environment_rules(report: Report, where: str, item: dict, live: dict) -> No
             item["deployment_branch_policy"],
             live.get("deployment_branch_policy"),
         )
-
-
-def _compare_reviewers(report: Report, where: str, declared: list, rules: dict) -> None:
-    live = [
-        _fold_actor({"type": entry["type"], **entry["reviewer"]})
-        for entry in _required_reviewers(rules)
-    ]
-    present = {_identity(entry) for entry in live}
-    missing = [
-        reviewer
-        for reviewer in declared
-        if not _listed(_fold_actor(reviewer), present, live)
-    ]
-    if missing:
-        report.drift.append(f"{where}: {_show(missing)} missing")
 
 
 def environment_reviewers(environment: dict) -> list[dict]:
@@ -326,20 +322,25 @@ def _apps(report: Report, slug: str, repo: dict, declared: list) -> None:
         installations = gh_list("user/installations", "installations")
     except LiveError:
         report.unverified.append("apps: the token may not list installations")
+        report.guided += [app_step(slug, item["name"], False) for item in declared]
         return
     for item in declared:
-        candidates = [
-            entry["id"] for entry in installations if entry["app_slug"] == item["name"]
-        ]
-        try:
-            reached = any(_reaches(each, repo["id"]) for each in candidates)
-        except LiveError:
-            report.unverified.append(
-                f"apps[{item['name']}]: the token may not list its repositories"
-            )
-            continue
-        if not reached:
-            report.guided.append(app_step(slug, item["name"]))
+        name = item["name"]
+        ids = [entry["id"] for entry in installations if entry["app_slug"] == name]
+        _app(report, slug, name, ids, repo["id"])
+
+
+def _app(report: Report, slug: str, name: str, ids: list[int], repo_id: int) -> None:
+    try:
+        reached = any(_reaches(each, repo_id) for each in ids)
+    except LiveError:
+        report.unverified.append(
+            f"apps[{name}]: the token may not list its repositories"
+        )
+        report.guided.append(app_step(slug, name, False))
+        return
+    if not reached:
+        report.guided.append(app_step(slug, name, True))
 
 
 def _reaches(installation: int, repo_id: int) -> bool:
@@ -388,8 +389,11 @@ def _compare(report: Report, where: str, declared: Any, live: Any) -> None:
 
 
 def _compare_list(report: Report, where: str, declared: list, live: list) -> None:
-    present = {_identity(entry) for entry in live}
-    missing = [item for item in declared if not _listed(item, present, live)]
+    actors = any(isinstance(entry, dict) for entry in live)
+    fold = _fold_actor if actors else str
+    entries = [fold(entry) for entry in live]
+    present = {_identity(entry) for entry in entries}
+    missing = [each for each in declared if not _listed(fold(each), present, entries)]
     if missing:
         report.drift.append(f"{where}: {_show(missing)} missing")
 

@@ -199,8 +199,8 @@ details.commit > summary { padding: 10px 14px; }
 <summary>
 <span class="badge {{ file.diff.status }}" title="{{ file.diff.status }}">{{ status_letters[file.diff.status] }}</span>
 <span class="path">{% if file.diff.moved %}<span class="old">{{ file.diff.old_path }}</span><span class="arrow"> &rarr; </span>{% endif %}{{ file.diff.path }}</span>
-{% if file.diff.mode_change %}
-<span class="tag">mode {{ file.diff.mode_change }}</span>
+{% if file.diff.mode %}
+<span class="tag">{{ file.diff.mode }}</span>
 {% endif %}
 {% if file.diff.binary %}
 <span class="tag">binary</span>

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
-from pkgmgr.core.git.queries import UNSAFE_CONFIG, list_remotes, local_config
+from pkgmgr.core.git.queries import fetch_hazards, list_remotes, push_hazards
 from pkgmgr.core.git.run import END_OF_OPTIONS, SCAN_FLAGS
 
 from ..default_ref import (
@@ -21,6 +21,7 @@ from . import probes
 from .keeps import _local_upstreams, _opted_out
 from .model import (
     NOT_UTF8,
+    REMOTE_SCOPES,
     SCOPES,
     SHARED_STORES,
     WALKED_STORES,
@@ -180,16 +181,16 @@ def _fetch(repo_root: str, fetch: bool, warnings: list[str]) -> tuple[list[str],
         warnings: collects the skipped or failed fetch.
 
     Returns:
-        The unsafe config keys the repository sets, any of which skips the
-        fetch, and whether the fetch ran and failed.
+        What fetch_hazards finds, any of which skips the fetch, and whether
+        the fetch ran and failed.
     """
-    unsafe = local_config(repo_root, UNSAFE_CONFIG)
-    if unsafe:
+    hazards = fetch_hazards(repo_root)
+    if hazards:
         warnings.append(
             f"fetch and remote branch deletes skipped: the repository config sets "
-            f"{', '.join(unsafe)}"
+            f"{', '.join(hazards)}"
         )
-    if fetch and not unsafe:
+    if fetch and not hazards:
         try:
             probes.run(
                 [
@@ -197,6 +198,7 @@ def _fetch(repo_root: str, fetch: bool, warnings: list[str]) -> tuple[list[str],
                     "fetch",
                     "--all",
                     "--prune",
+                    "--no-prune-tags",
                     "--quiet",
                     "--no-auto-maintenance",
                     "--no-recurse-submodules",
@@ -205,8 +207,30 @@ def _fetch(repo_root: str, fetch: bool, warnings: list[str]) -> tuple[list[str],
             )
         except GitRunError as exc:
             warnings.append(f"fetch failed: {_describe(exc)}")
-            return unsafe, True
-    return unsafe, False
+            return hazards, True
+    return hazards, False
+
+
+def _kept_remotes(
+    target: PlanTarget, remotes: list[str], hazards: list[str], warnings: list[str]
+) -> dict[str, str]:
+    """
+    Args:
+        target: the repository being planned and its options.
+        remotes: the configured remote names, origin first.
+        hazards: what _fetch found and warned about, which keeps every remote.
+        warnings: collects why a single remote is kept.
+
+    Returns:
+        Why no branch is deleted on a remote, by remote; empty for a scope
+        that deletes none.
+    """
+    if target.options.scope not in REMOTE_SCOPES:
+        return {}
+    kept = push_hazards(target.root, remotes)
+    if not hazards:
+        warnings.extend(f"branches on {name} stay: {why}" for name, why in kept.items())
+    return kept
 
 
 def _default(
@@ -257,20 +281,18 @@ def _repo(
     if forge.unavailable:
         warnings.append(f"forge unavailable: {forge.unavailable}")
     lines, line_names = _lines(root, options.merged_into, remotes, warnings)
-    if options.scope == "local":
-        line_names |= {
-            name for ref in lines for name in _branch_names(root, ref, remotes)
-        }
+    line_names |= {name for ref in lines for name in _branch_names(root, ref, remotes)}
+    bases = _branch_names(root, default, remotes) | line_names
     return Repo(
         repo=root,
         default=default,
         remotes=remotes,
+        bases=bases,
         protected={
-            *_branch_names(root, default, remotes),
+            *bases,
             *ALWAYS_PROTECTED,
             *_head_names(heads),
             *forge.protected,
-            *line_names,
         },
         first_parent=set(
             _git(
@@ -310,7 +332,7 @@ def plan_repo(
         _own_git_dir(repo_root)
     target = PlanTarget(repo_root, containers, host_ns, options)
     warnings: list[str] = []
-    unsafe, fetch_failed = _fetch(repo_root, options.fetch, warnings)
+    hazards, fetch_failed = _fetch(repo_root, options.fetch, warnings)
     if containers is None:
         warnings.append("docker unavailable: worktree items are skipped")
     remotes = sorted(
@@ -321,7 +343,7 @@ def plan_repo(
     if reason:
         return _refused(target, reason, warnings)
     repo = _repo(target, default, remotes, heads, warnings)
-    repo.unsafe = unsafe
+    repo.kept_remotes = _kept_remotes(target, remotes, hazards, warnings)
     repo.fetch_failed = fetch_failed
     repo.items = _items(repo)
     if options.scope == "local":
@@ -349,8 +371,8 @@ def _plan(
 ) -> Repo:
     """
     Plan one repository; refuse, instead of raising, one without a default
-    branch, and under scope `local` also one that git or the filesystem fails
-    on or whose git output is not UTF-8.
+    branch, one that git or the filesystem fails on or whose git output is
+    not UTF-8.
 
     Args:
         root: main worktree root of the repository.
@@ -359,19 +381,16 @@ def _plan(
         options: the PlanOptions fields by name.
 
     Returns:
-        The planned repository, under scope `local` with its realpath git
-        common dir, or the refused one.
+        The planned repository with its realpath git common dir, or the
+        refused one.
     """
     target = PlanTarget(root, containers, host_ns, PlanOptions(**options))
-    if target.options.scope != "local":
-        try:
-            return plan_repo(root, containers, host_ns, target.options)
-        except NoTreeDefaultError as e:
-            return _refused(target, str(e), e.warnings)
     try:
         repo = plan_repo(root, containers, host_ns, target.options)
         repo.common = os.path.realpath(_common_dir(root))
         return repo
+    except NoTreeDefaultError as exc:
+        return _refused(target, str(exc), exc.warnings)
     except UnicodeDecodeError:
         reason = NOT_UTF8
     except (GitBaseError, OSError, ValueError) as exc:

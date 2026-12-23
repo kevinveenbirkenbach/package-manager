@@ -41,9 +41,15 @@ def _describe(exc: Exception) -> str:
 
 
 def list_compose_containers() -> list[Container] | None:
+    """
+    Returns:
+        Every compose container of the host with the real path of the directory
+        its stack was started in, which docker keeps as it was typed; none when
+        docker is not installed, None when it does not answer.
+    """
     fmt = (
         f'{{{{.Label "{COMPOSE_PROJECT}"}}}}\t'
-        f'{{{{.Label "{COMPOSE_WORKING_DIR}"}}}}\t{{{{.Image}}}}'
+        f'{{{{.Label "{COMPOSE_WORKING_DIR}"}}}}\t{{{{.Image}}}}\t{{{{.State}}}}'
     )
     try:
         out = _docker(
@@ -53,10 +59,10 @@ def list_compose_containers() -> list[Container] | None:
         return []
     except subprocess.CalledProcessError:
         return None
+    rows = [line.split("\t") for line in out.splitlines() if line.count("\t") == 3]
     return [
-        Container(*line.split("\t"))
-        for line in out.splitlines()
-        if line.count("\t") == 2
+        Container(project, folder and os.path.realpath(folder), image, state)
+        for project, folder, image, state in rows
     ]
 
 

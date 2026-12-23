@@ -13,7 +13,7 @@ from pkgmgr.actions.worktree.flow_actions import (
     worktree_flow_set,
     worktree_flow_show,
 )
-from pkgmgr.actions.worktree.orphans import worktree_orphans
+from pkgmgr.actions.worktree.orphans import OrphanRequest, worktree_orphans
 from pkgmgr.actions.worktree.up import worktree_up
 from pkgmgr.cli.context import CLIContext
 
@@ -47,7 +47,7 @@ def _flow_usage(action: str, args) -> str | None:
     return None
 
 
-def _flow(args) -> int:
+def _flow(args, ctx: CLIContext) -> int:
     action, path = (
         (args.target, args.path)
         if args.target in FLOW_ACTIONS
@@ -67,7 +67,7 @@ def _flow(args) -> int:
     else:
         code = worktree_flow_clear(target, as_json=args.json)
     if code == 0:
-        refresh_tree([main_repo_root(target)])
+        refresh_tree([main_repo_root(target)], ctx)
     return code
 
 
@@ -96,25 +96,24 @@ def handle_worktree(args, ctx: CLIContext) -> None:
             pull=args.pull,
             push=args.push,
         )
-        refresh_tree([main_repo_root(".")])
+        refresh_tree([main_repo_root(".")], ctx)
         sys.exit(code)
 
     if args.subcommand == "flow":
-        sys.exit(_flow(args))
+        sys.exit(_flow(args, ctx))
 
     if args.subcommand == "cleanup":
         run_cleanup(args, ctx, "worktree")
 
     if args.subcommand == "orphans":
-        sys.exit(
-            worktree_orphans(
-                scan_repo_roots(args, ctx),
-                stale_days=args.stale_days,
-                top=args.top,
-                as_json=args.json,
-                **scan_options(args),
-            )
+        request = OrphanRequest(
+            stale_days=args.stale_days,
+            top=args.top,
+            as_json=args.json,
+            hooks=pinned_hooks(ctx),
+            **scan_options(args),
         )
+        sys.exit(worktree_orphans(scan_repo_roots(args, ctx), request))
 
     print(f"Unknown worktree subcommand: {args.subcommand}")
     sys.exit(2)

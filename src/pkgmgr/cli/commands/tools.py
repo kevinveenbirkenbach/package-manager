@@ -33,7 +33,8 @@ def handle_tools_command(
     if args.command == "explore":
         for repository in selected:
             repo_path = resolve_repository_path(repository, ctx)
-            run_command(f'nautilus "{repo_path}" & disown')
+            # Exception: setsid keeps the window open when Ctrl-C ends pkgmgr.
+            run_command(["setsid", "nautilus", repo_path], preview=args.preview)
         return
 
     # ------------------------------------------------------------------
@@ -42,14 +43,17 @@ def handle_tools_command(
     if args.command == "terminal":
         for repository in selected:
             repo_path = resolve_repository_path(repository, ctx)
-            run_command(f'gnome-terminal --tab --working-directory="{repo_path}"')
+            run_command(
+                ["gnome-terminal", "--tab", f"--working-directory={repo_path}"],
+                preview=args.preview,
+            )
         return
 
     # ------------------------------------------------------------------
     # VS Code workspace command
     # ------------------------------------------------------------------
     if args.command == "code":
-        open_vscode_workspace(ctx, selected)
+        open_vscode_workspace(ctx, selected, args.preview)
         return
 
     if args.command == "workspace":
@@ -79,12 +83,13 @@ def resolve_target(
         return directory(resolve_repository_path(selected[0], ctx))
     if text.startswith(("/", "~")):
         return directory(text)
-    repos = resolve_repos([text], ctx.all_repositories)
-    if len(repos) != 1:
+    try:
+        repo = resolve_repos([text], ctx.all_repositories)[0]
+    except SystemExit as exc:
         raise WorkspaceError(
             f"{text} is no existing absolute directory nor a single managed repository"
-        )
-    return directory(resolve_repository_path(repos[0], ctx))
+        ) from exc
+    return directory(resolve_repository_path(repo, ctx))
 
 
 def _settings(args) -> Path | None:
@@ -101,7 +106,7 @@ def _workspace(text: str | None) -> Path | None:
 
 def _run(args, ctx: CLIContext, selected: list[Repository]) -> int:
     if args.subcommand == "open":
-        open_vscode_workspace(ctx, selected)
+        open_vscode_workspace(ctx, selected, args.preview)
         return 0
     if args.subcommand == "locate":
         target = resolve_target(args.folder, ctx, selected)

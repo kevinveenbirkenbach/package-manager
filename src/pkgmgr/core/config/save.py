@@ -42,9 +42,10 @@ def user_config_lock(USER_CONFIG_PATH: str) -> AbstractContextManager[None]:
 def save_user_config(user_config, USER_CONFIG_PATH: str):
     """
     Args:
-        user_config: the complete user configuration.
+        user_config: the complete user configuration, written in its own order,
+            because the first mirror of a repository is its primary one.
         USER_CONFIG_PATH: the file replaced atomically; a symlink keeps
             pointing at its replaced target.
     """
-    write_atomic(_target(USER_CONFIG_PATH), yaml.dump(user_config))
+    write_atomic(_target(USER_CONFIG_PATH), yaml.dump(user_config, sort_keys=False))
     print(f"User configuration updated in {USER_CONFIG_PATH}.")

@@ -55,7 +55,7 @@ include = ["pkgmgr*"]
 
 [tool.setuptools.package-data]
 "pkgmgr" = ["skills/*/SKILL.md"]
-"pkgmgr.config" = ["*.yml", "*.yaml"]
+"pkgmgr.config" = ["*.yml", "*.yaml", "keys/*.asc"]
 "pkgmgr.actions.review" = ["*.j2", "*.LICENSE"]
 "pkgmgr.actions.repository.configure" = ["profiles/*.yml"]
 

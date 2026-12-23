@@ -7,7 +7,7 @@ from graphlib import CycleError, TopologicalSorter
 from pkgmgr.actions.gc.graphs import drop_graphs
 from pkgmgr.actions.worktree.hooks import FINI_HOOK, hook_command, run_hook
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
-from pkgmgr.core.git.queries import UNSAFE_CONFIG, local_config
+from pkgmgr.core.git.queries import push_hazards
 from pkgmgr.core.git.run import SCAN_FLAGS
 
 from ..default_ref import _sha
@@ -16,16 +16,19 @@ from ..nofollow import remove_tree
 from . import probes
 from .classify import _snapshot
 from .keeps import _config_keeps, _local_upstreams, _opted_out
-from .model import CLEANUP_IMAGE, NOT_LINKED, Item, Repo
+from .model import CLEANUP_IMAGE, NOT_LINKED, REMOTE_BRANCH, VOLUMES, Item, Repo
 from .probes import _busy, _describe, _git
 from .scan import _build
 from .worktrees import _linked_meta, _read_worktree, _registrations
 
 
-def _remote_refusal(unsafe: list[str], item: Item) -> str | None:
-    if unsafe and any(a.startswith("remote-branch:") for a in item.actions):
-        return f"repository config sets {', '.join(unsafe)}"
-    return None
+def _remote_refusal(repo: Repo, item: Item) -> str | None:
+    remotes = [
+        action.removeprefix(REMOTE_BRANCH)
+        for action in item.actions
+        if action.startswith(REMOTE_BRANCH)
+    ]
+    return next(iter(push_hazards(repo.repo, remotes).values()), None)
 
 
 def _foreign_owned(path: str) -> bool:
@@ -67,6 +70,8 @@ def _remove_worktree(repo_root: str, path: str) -> list[str]:
 
 
 def _rebuild(repo: Repo, item: Item) -> Item:
+    if "worktree" in item.actions:
+        repo.containers = probes.list_compose_containers()
     trees, snapshot = _snapshot(repo)
     tree = next(
         (
@@ -82,8 +87,11 @@ def _rebuild(repo: Repo, item: Item) -> Item:
 def _fingerprint(item: Item) -> tuple:
     return (
         item.state,
+        item.reason,
         item.skip,
         item.local_sha,
+        item.head,
+        item.changes,
         item.remotes,
         item.worktree,
         item.compose_projects,
@@ -200,7 +208,7 @@ def _preflight(repo: Repo, item: Item) -> str | None:
         return f"failed: {_describe(exc)}"
     if _fingerprint(fresh) != _fingerprint(item):
         return f"skipped: changed since plan ({fresh.skip or fresh.reason})"
-    refusal = _remote_refusal(local_config(repo.repo, UNSAFE_CONFIG), item)
+    refusal = _remote_refusal(repo, item)
     if refusal:
         return f"skipped: {refusal}"
     removes_tree = "worktree" in item.actions
@@ -230,7 +238,8 @@ def _teardown(repo: Repo, item: Item, notes: list[str]) -> str | None:
         if changed:
             return f"skipped: changed during {FINI_HOOK} ({changed})"
     for project in item.compose_projects:
-        probes._docker(["compose", "-p", project, "down", "-v", "--remove-orphans"])
+        volumes = ["-v"] if f"{VOLUMES}{project}" in item.actions else []
+        probes._docker(["compose", "-p", project, "down", *volumes, "--remove-orphans"])
     for image in item.images:
         try:
             probes._docker(["image", "rm", image])
@@ -242,7 +251,7 @@ def _teardown(repo: Repo, item: Item, notes: list[str]) -> str | None:
 
 def _delete_remotes(repo: Repo, item: Item) -> None:
     for remote, sha in item.remotes.items():
-        if f"remote-branch:{remote}" not in item.actions:
+        if f"{REMOTE_BRANCH}{remote}" not in item.actions:
             continue
         probes.run(
             [

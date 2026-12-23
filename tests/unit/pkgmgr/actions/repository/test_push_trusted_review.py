@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 from pkgmgr.actions.repository import _trusted
 from pkgmgr.actions.repository import push as push_module
 from pkgmgr.core.git import GitRunError
+from pkgmgr.core.git.queries import get_config_values
 
 GIT = shutil.which("git")
 CREDENTIAL = "pw-value"
@@ -48,7 +49,7 @@ class TestTrustedReviewFixes(unittest.TestCase):
                 env=env,
             )
 
-            values = _trusted._config_all(repo, "remote.origin.pushurl")
+            values = get_config_values("remote.origin.pushurl", cwd=repo)
 
         self.assertEqual(values, [value])
 

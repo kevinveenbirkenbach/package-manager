@@ -3,7 +3,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import re
 import tempfile
+import unicodedata
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
@@ -11,16 +13,14 @@ from .collect import collect_review
 from .model import Review, ReviewError
 
 TEMPLATE = "review.html.j2"
-INVISIBLE = {
-    code: f"<U+{code:04X}>"
-    for code in (
-        *range(0x200B, 0x2010),
-        *range(0x202A, 0x202F),
-        *range(0x2066, 0x206A),
-        0x061C,
-        0xFEFF,
-    )
-}
+EMOJI_STYLE = "\ufe0f"
+INVISIBLE = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"
+    r"\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f"
+    r"\u2028-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8"
+    r"\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+    r"|\r(?!\n|\Z)"
+)
 
 
 def _csp_hash(text: str) -> str:
@@ -28,10 +28,28 @@ def _csp_hash(text: str) -> str:
     return "sha256-" + base64.b64encode(digest).decode("ascii")
 
 
+def _mark(match: re.Match[str]) -> str:
+    """
+    Args:
+        match: One character that ``INVISIBLE`` found.
+
+    Returns:
+        Its code point in angle brackets, or the character itself when it is
+        a single U+FE0F right after a symbol, the usual spelling of an emoji.
+    """
+    text, at, char = match.string, match.start(), match[0]
+    if (
+        char == EMOJI_STYLE
+        and text[at + 1 : at + 2] != EMOJI_STYLE
+        and at > 0
+        and unicodedata.category(text[at - 1]) == "So"
+    ):
+        return char
+    return f"<U+{ord(char):04X}>"
+
+
 def _visible(value: object) -> object:
-    # not isinstance: Markup.translate() would splice the marks in unescaped,
-    # and macro output is Markup whose text was already marked when built
-    return value.translate(INVISIBLE) if type(value) is str else value
+    return INVISIBLE.sub(_mark, value) if type(value) is str else value
 
 
 def render_review(review: Review) -> str:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..errors import GitRunError
+from ..errors import GitBaseError
 from ..run import run
 
 
@@ -13,7 +13,7 @@ def get_repo_root(*, cwd: str = ".") -> str | None:
     """
     try:
         out = run(["rev-parse", "--show-toplevel"], cwd=cwd)
-    except GitRunError:
+    except GitBaseError:
         return None
 
     out = out.strip()

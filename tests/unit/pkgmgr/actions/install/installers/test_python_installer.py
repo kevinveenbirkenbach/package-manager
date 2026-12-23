@@ -55,14 +55,23 @@ class TestPythonInstaller(unittest.TestCase):
         # Ensure run_command was actually called.
         mock_run_command.assert_called()
 
-        # Extract the command string.
         cmd = mock_run_command.call_args[0][0]
-        self.assertIn("pip install .", cmd)
+        self.assertRegex(" ".join(cmd), r"pip install \.$")
 
         # Ensure the working directory is the repo dir.
         self.assertEqual(
             mock_run_command.call_args[1].get("cwd"),
             self.ctx.repo_dir,
+        )
+
+    @patch("pkgmgr.actions.install.installers.python.run_command")
+    @patch("os.path.exists", side_effect=lambda path: path.endswith("pyproject.toml"))
+    def test_the_configured_pip_may_have_arguments(self, mock_exists, mock_run_command):
+        with patch.dict(os.environ, {"PKGMGR_PIP": "python3 -m pip"}):
+            self.installer.run(self.ctx)
+
+        self.assertEqual(
+            mock_run_command.call_args[0][0], ["python3", "-m", "pip", "install", "."]
         )
 
 

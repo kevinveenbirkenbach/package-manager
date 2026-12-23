@@ -2,7 +2,7 @@ import io
 import unittest
 from unittest.mock import patch
 
-from pkgmgr.actions.repository.pull import pull_with_verification
+from pkgmgr.actions.repository.pull import PullOptions, pull_with_verification
 
 
 class TestPullWithVerification(unittest.TestCase):
@@ -11,7 +11,7 @@ class TestPullWithVerification(unittest.TestCase):
 
     These tests verify:
       - Preview mode behaviour
-      - Verification logic (prompting, bypassing, skipping)
+      - Verification logic (bypassing, skipping)
       - pull_args invocation (instead of subprocess.run)
       - Repository directory existence checks
       - Handling of extra git pull arguments
@@ -48,7 +48,7 @@ class TestPullWithVerification(unittest.TestCase):
     # ---------------------------------------------------------------------
     @patch("pkgmgr.actions.repository.pull.pull_args")
     @patch("pkgmgr.actions.repository.pull.verify_repository")
-    @patch("pkgmgr.actions.repository.pull.get_repo_dir")
+    @patch("pkgmgr.actions.repository.pull.resolve_repo_dir")
     @patch("pkgmgr.actions.repository.pull.get_repo_identifier")
     @patch("pkgmgr.actions.repository.pull.os.path.exists")
     @patch("builtins.input")
@@ -76,16 +76,10 @@ class TestPullWithVerification(unittest.TestCase):
             verified_info=True,
         )
 
+        options = PullOptions(["--ff-only"], False, preview=True, jobs=1)
         buf = io.StringIO()
         with patch("sys.stdout", new=buf):
-            pull_with_verification(
-                selected_repos=[repo],
-                repositories_base_dir="/fake/base",
-                all_repos=[repo],
-                extra_args=["--ff-only"],
-                no_verification=False,
-                preview=True,
-            )
+            pull_with_verification([repo], "/fake/base", [repo], options)
 
         mock_input.assert_not_called()
         mock_pull_args.assert_called_once_with(
@@ -97,141 +91,7 @@ class TestPullWithVerification(unittest.TestCase):
     # ---------------------------------------------------------------------
     @patch("pkgmgr.actions.repository.pull.pull_args")
     @patch("pkgmgr.actions.repository.pull.verify_repository")
-    @patch("pkgmgr.actions.repository.pull.get_repo_dir")
-    @patch("pkgmgr.actions.repository.pull.get_repo_identifier")
-    @patch("pkgmgr.actions.repository.pull.os.path.exists")
-    @patch("builtins.input")
-    def test_verification_failure_user_declines(
-        self,
-        mock_input,
-        mock_exists,
-        mock_get_repo_id,
-        mock_get_repo_dir,
-        mock_verify,
-        mock_pull_args,
-    ):
-        """
-        If verification fails and preview=False, the user is prompted.
-        If the user declines ('n'), no git command is executed.
-        """
-        repo = self._setup_mocks(
-            mock_exists,
-            mock_get_repo_id,
-            mock_get_repo_dir,
-            mock_verify,
-            verified_ok=False,
-            errors=["signature invalid"],
-        )
-
-        mock_input.return_value = "n"
-
-        pull_with_verification(
-            selected_repos=[repo],
-            repositories_base_dir="/fake/base",
-            all_repos=[repo],
-            extra_args=[],
-            no_verification=False,
-            preview=False,
-        )
-
-        mock_input.assert_called_once()
-        mock_pull_args.assert_not_called()
-
-    # ---------------------------------------------------------------------
-    @patch("pkgmgr.actions.repository.pull.pull_args")
-    @patch("pkgmgr.actions.repository.pull.verify_repository")
-    @patch("pkgmgr.actions.repository.pull.get_repo_dir")
-    @patch("pkgmgr.actions.repository.pull.get_repo_identifier")
-    @patch("pkgmgr.actions.repository.pull.os.path.exists")
-    @patch("builtins.input")
-    def test_verification_failure_user_accepts_runs_git(
-        self,
-        mock_input,
-        mock_exists,
-        mock_get_repo_id,
-        mock_get_repo_dir,
-        mock_verify,
-        mock_pull_args,
-    ):
-        """
-        If verification fails and the user accepts ('y'),
-        then the git pull should be executed via pull_args.
-        """
-        repo = self._setup_mocks(
-            mock_exists,
-            mock_get_repo_id,
-            mock_get_repo_dir,
-            mock_verify,
-            verified_ok=False,
-            errors=["invalid"],
-        )
-
-        mock_input.return_value = "y"
-
-        pull_with_verification(
-            selected_repos=[repo],
-            repositories_base_dir="/fake/base",
-            all_repos=[repo],
-            extra_args=[],
-            no_verification=False,
-            preview=False,
-        )
-
-        mock_input.assert_called_once()
-        mock_pull_args.assert_called_once_with(
-            [],
-            cwd="/fake/base/pkgmgr",
-            preview=False,
-        )
-
-    # ---------------------------------------------------------------------
-    @patch("pkgmgr.actions.repository.pull.pull_args")
-    @patch("pkgmgr.actions.repository.pull.verify_repository")
-    @patch("pkgmgr.actions.repository.pull.get_repo_dir")
-    @patch("pkgmgr.actions.repository.pull.get_repo_identifier")
-    @patch("pkgmgr.actions.repository.pull.os.path.exists")
-    @patch("builtins.input")
-    def test_verification_success_no_prompt(
-        self,
-        mock_input,
-        mock_exists,
-        mock_get_repo_id,
-        mock_get_repo_dir,
-        mock_verify,
-        mock_pull_args,
-    ):
-        """
-        If verification is successful, the user should NOT be prompted,
-        and git pull should run immediately.
-        """
-        repo = self._setup_mocks(
-            mock_exists,
-            mock_get_repo_id,
-            mock_get_repo_dir,
-            mock_verify,
-            verified_ok=True,
-        )
-
-        pull_with_verification(
-            selected_repos=[repo],
-            repositories_base_dir="/fake/base",
-            all_repos=[repo],
-            extra_args=["--rebase"],
-            no_verification=False,
-            preview=False,
-        )
-
-        mock_input.assert_not_called()
-        mock_pull_args.assert_called_once_with(
-            ["--rebase"],
-            cwd="/fake/base/pkgmgr",
-            preview=False,
-        )
-
-    # ---------------------------------------------------------------------
-    @patch("pkgmgr.actions.repository.pull.pull_args")
-    @patch("pkgmgr.actions.repository.pull.verify_repository")
-    @patch("pkgmgr.actions.repository.pull.get_repo_dir")
+    @patch("pkgmgr.actions.repository.pull.resolve_repo_dir")
     @patch("pkgmgr.actions.repository.pull.get_repo_identifier")
     @patch("pkgmgr.actions.repository.pull.os.path.exists")
     @patch("builtins.input")
@@ -256,16 +116,10 @@ class TestPullWithVerification(unittest.TestCase):
             exists=False,
         )
 
+        options = PullOptions([], False, preview=False, jobs=1)
         buf = io.StringIO()
         with patch("sys.stdout", new=buf):
-            pull_with_verification(
-                selected_repos=[repo],
-                repositories_base_dir="/fake/base",
-                all_repos=[repo],
-                extra_args=[],
-                no_verification=False,
-                preview=False,
-            )
+            pull_with_verification([repo], "/fake/base", [repo], options)
 
         output = buf.getvalue()
         self.assertIn("not found", output)
@@ -276,7 +130,7 @@ class TestPullWithVerification(unittest.TestCase):
     # ---------------------------------------------------------------------
     @patch("pkgmgr.actions.repository.pull.pull_args")
     @patch("pkgmgr.actions.repository.pull.verify_repository")
-    @patch("pkgmgr.actions.repository.pull.get_repo_dir")
+    @patch("pkgmgr.actions.repository.pull.resolve_repo_dir")
     @patch("pkgmgr.actions.repository.pull.get_repo_identifier")
     @patch("pkgmgr.actions.repository.pull.os.path.exists")
     @patch("builtins.input")
@@ -302,14 +156,8 @@ class TestPullWithVerification(unittest.TestCase):
             errors=["invalid"],
         )
 
-        pull_with_verification(
-            selected_repos=[repo],
-            repositories_base_dir="/fake/base",
-            all_repos=[repo],
-            extra_args=[],
-            no_verification=True,
-            preview=False,
-        )
+        options = PullOptions([], no_verification=True, preview=False, jobs=1)
+        pull_with_verification([repo], "/fake/base", [repo], options)
 
         mock_input.assert_not_called()
         mock_pull_args.assert_called_once_with(

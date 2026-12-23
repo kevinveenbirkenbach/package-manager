@@ -61,7 +61,10 @@ class PromptTokenProvider:
             print(f"[INFO] Create/get your token here: {help_url}")
 
         prompt = f"Enter API token for {request.provider_kind} on {request.host}{owner_info}: "
-        token = (getpass(prompt) or "").strip()
+        try:
+            token = (getpass(prompt) or "").strip()
+        except EOFError:
+            return None
         if not token:
             return None
         return TokenResult(token=token, source=self.source_name)

@@ -1,13 +1,30 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
+from .errors import RotationError
 from .io import RotationIO
 from .state import digest as keyed_digest
 
 DEFAULT_GRACE_HOURS = 24.0
+
+
+def _recorded_roots(refs: dict[str, Any]) -> list[str]:
+    """
+    Args:
+        refs: the refs of a state entry; up to version 2.18 one held a single
+            directory as "root".
+    """
+    single = refs.get("root")
+    return [*refs.get("roots", ()), *([single] if single else ())]
+
+
+def _is_root(root: str) -> bool:
+    return os.path.isabs(root) and os.path.isdir(root)
 
 
 @dataclass(frozen=True)
@@ -94,8 +111,36 @@ class RotationContext:
 
     @property
     def repos(self) -> tuple[str, ...]:
-        return self.options.repos or tuple(self.refs.get("repos", ()))
+        """
+        Returns:
+            The repositories that hold the credential: the given ones, else
+            the recorded ones, and at a start over a pending rotation also
+            those that rotation gave its value to.
+        """
+        own = self.options.repos or self.refs.get("repos", ())
+        return tuple(dict.fromkeys((*own, *self.superseded_refs.get("repos", ()))))
 
     @property
-    def root(self) -> str | None:
-        return self.options.root or self.refs.get("root")
+    def roots(self) -> tuple[str, ...]:
+        """
+        Returns:
+            The absolute paths of the directories swept for env files: --root
+            and every recorded one, also those of the replaced rotation. A
+            recorded one that is gone is left out when --root names another.
+
+        Raises:
+            RotationError: there is no such directory, or the recorded path is
+                relative, which another working directory reads differently.
+        """
+        roots = _recorded_roots(self.refs) + _recorded_roots(self.superseded_refs)
+        if self.options.root:
+            given = str(Path(self.options.root).expanduser().resolve())
+            roots = [given, *filter(_is_root, roots)]
+        roots = tuple(dict.fromkeys(roots))
+        lost = next((root for root in roots if not _is_root(root)), None)
+        if lost:
+            raise RotationError(
+                f"Cannot find the directory '{lost}'; pass --root with the one "
+                "that holds the env files."
+            )
+        return roots

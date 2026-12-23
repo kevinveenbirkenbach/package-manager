@@ -46,7 +46,8 @@ class TestBranchGcPlan(GcFixture, unittest.TestCase):
         self.assertEqual(before["feat"].state, "unmerged")
         self.assertIsNone(before["feat"].merged_into)
 
-        for ref in ("line", "origin/line"):
+        refs = ("line", "origin/line", "refs/heads/line", "refs/remotes/origin/line")
+        for ref in refs:
             with self.subTest(ref=ref):
                 items = self._items(
                     self._plan(host_ns=True, cwds={}, merged_into=[ref])
@@ -130,7 +131,7 @@ class TestBranchGcPlan(GcFixture, unittest.TestCase):
         with (
             patch.dict(os.environ, {"GIT_ALLOW_PROTOCOL": "file"}),
             patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(probes, "list_compose_containers", return_value=[]),
             patch.object(probes, "_process_cwds", return_value={}),
             patch.object(probes, "_docker", return_value=""),
             patch.object(gc_plan, "_fetch", return_value=([], False)),
@@ -376,7 +377,7 @@ class TestTreeDefault(unittest.TestCase):
         err = io.StringIO()
         with (
             patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(probes, "list_compose_containers", return_value=[]),
             redirect_stdout(io.StringIO()),
             redirect_stderr(err),
         ):
@@ -416,13 +417,9 @@ class TestTreeDefault(unittest.TestCase):
         upstream = self._repo("main")
         git(upstream, "branch", "trunk")
         clone = self._clone_without_main(upstream)
-        git(clone, "update-ref", "-d", "refs/remotes/origin/main")
-        git(
-            clone,
-            "symbolic-ref",
-            "refs/remotes/origin/main",
-            "refs/remotes/origin/trunk",
-        )
+        main, trunk = "refs/remotes/origin/main", "refs/remotes/origin/trunk"
+        git(clone, "update-ref", "-d", main)
+        git(clone, "symbolic-ref", main, trunk)
 
         plan = self._plan_repo(clone, "purge")
         trunk = next(item for item in plan.items if item.branch == "trunk")
@@ -449,7 +446,7 @@ class TestTreeDefault(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         with (
             patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(probes, "list_compose_containers", return_value=[]),
             patch("builtins.input", return_value="n") as prompt,
             redirect_stdout(out),
             redirect_stderr(err),
@@ -475,7 +472,7 @@ class TestTreeDefault(unittest.TestCase):
         err = io.StringIO()
         with (
             patch.object(gc, "host_pid_namespace", return_value=True),
-            patch.object(gc, "list_compose_containers", return_value=[]),
+            patch.object(probes, "list_compose_containers", return_value=[]),
             patch("builtins.input", return_value="n") as prompt,
             redirect_stdout(io.StringIO()),
             redirect_stderr(err),

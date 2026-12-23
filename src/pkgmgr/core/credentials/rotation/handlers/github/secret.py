@@ -50,6 +50,9 @@ class GithubSecretHandler(Handler):
     def _is_app(self, ctx: RotationContext) -> bool:
         return ctx.target in github_app.APP_SECRETS
 
+    def tries(self, target: str | None) -> bool:
+        return False
+
     def start(self, ctx: RotationContext) -> StartResult:
         self._require_repos(ctx)
         if self._is_app(ctx):

@@ -13,7 +13,8 @@ def generate_alias(repo, bin_dir, existing_aliases):
       3. Truncate to at most 12 characters.
       4. If that alias conflicts (already in existing_aliases or a file exists in bin_dir),
          then prefix with the first letter of provider and account.
-      5. If still conflicting, append a three-character hash until the alias is unique.
+      5. If still conflicting, end it with a three-character hash of provider, account
+         and repository, then with a number counted up until the alias is unique.
     """
     repo_name = repo.get("repository")
     # Keep only consonants.
@@ -30,14 +31,17 @@ def generate_alias(repo, bin_dir, existing_aliases):
     if not conflict(candidate):
         return candidate
 
-    prefix = (repo.get("provider", "")[0] + repo.get("account", "")[0]).lower()
-    candidate2 = (prefix + candidate)[:12]
+    provider, account = repo.get("provider", ""), repo.get("account", "")
+    candidate2 = ((provider[:1] + account[:1]).lower() + candidate)[:12]
     if not conflict(candidate2):
         return candidate2
 
-    h = hashlib.md5(repo_name.encode("utf-8")).hexdigest()[:3]
-    candidate3 = (candidate2 + h)[:12]
+    identity = f"{provider}/{account}/{repo_name}"
+    h = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:3]
+    hashed = candidate2[:9] + h
+    candidate3 = hashed
+    number = 2
     while conflict(candidate3):
-        candidate3 += "x"
-        candidate3 = candidate3[:12]
+        candidate3 = f"{hashed[: 12 - len(str(number))]}{number}"
+        number += 1
     return candidate3

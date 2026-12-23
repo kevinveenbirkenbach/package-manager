@@ -6,6 +6,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
+def released(_options, publish) -> None:
+    if publish:
+        publish()
+
+
 class TestCLIReleasePublishHook(unittest.TestCase):
     def _ctx(self) -> SimpleNamespace:
         # Minimal CLIContext shape used by handle_release
@@ -31,7 +36,9 @@ class TestCLIReleasePublishHook(unittest.TestCase):
             )
 
             with (
-                patch("pkgmgr.cli.commands.release.run_release") as m_release,
+                patch(
+                    "pkgmgr.cli.commands.release.run_release", side_effect=released
+                ) as m_release,
                 patch("pkgmgr.cli.commands.release.run_publish") as m_publish,
                 patch(
                     "pkgmgr.cli.commands.release.sys.stdin.isatty", return_value=False
@@ -65,7 +72,9 @@ class TestCLIReleasePublishHook(unittest.TestCase):
             )
 
             with (
-                patch("pkgmgr.cli.commands.release.run_release") as m_release,
+                patch(
+                    "pkgmgr.cli.commands.release.run_release", side_effect=released
+                ) as m_release,
                 patch("pkgmgr.cli.commands.release.run_publish") as m_publish,
             ):
                 handle_release(args=args, ctx=self._ctx(), selected=[repo])

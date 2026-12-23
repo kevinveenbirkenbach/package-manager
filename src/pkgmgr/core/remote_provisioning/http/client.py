@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import http.client
 import json
-import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+
+from pkgmgr.core.credentials.opener import open_with_credential
 
 from .errors import HttpError
 
@@ -54,22 +55,38 @@ class HttpClient:
 
     def _send(self, req: urllib.request.Request) -> HttpResponse:
         try:
-            with urllib.request.urlopen(
-                req,
-                timeout=self._timeout_s,
-                context=ssl.create_default_context(),
-            ) as resp:
+            with open_with_credential(req, self._timeout_s) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
                 return HttpResponse(
                     status=int(resp.status), text=raw, json=_json_object(raw)
                 )
         except urllib.error.HTTPError as exc:
-            raise HttpError(
-                status=int(exc.code), message=str(exc), body=_error_body(exc)
-            ) from exc
+            raise _http_error(exc) from exc
         except (OSError, http.client.HTTPException) as exc:
             message = str(exc) or type(exc).__name__
             raise HttpError(status=0, message=message, body="") from exc
+        except ValueError:
+            raise HttpError(
+                status=0,
+                message="the URL or a header, such as the token, holds characters "
+                "HTTP does not allow; check the token for line breaks",
+            ) from None
+
+
+def _http_error(exc: urllib.error.HTTPError) -> HttpError:
+    """
+    Returns:
+        The error with the body of the answer. A redirect names the new
+        address instead, without its query, which can hold a credential.
+    """
+    target = exc.headers.get("Location") if 300 <= exc.code < 400 else None
+    if not target:
+        return HttpError(int(exc.code), str(exc), _error_body(exc))
+    address = urllib.parse.urljoin(exc.url, target).partition("?")[0]
+    return HttpError(
+        int(exc.code),
+        f"{exc}; nothing was sent on to {address}, so update the repository URL",
+    )
 
 
 def _json_object(raw: str) -> dict[str, Any] | None:

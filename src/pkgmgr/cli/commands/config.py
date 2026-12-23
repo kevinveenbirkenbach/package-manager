@@ -3,70 +3,100 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from pkgmgr.actions.config.add import config_add
+from pkgmgr.actions.config.add import _load_user_config, config_add
 from pkgmgr.actions.config.init import config_init
 from pkgmgr.actions.config.show import show_config
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.core.config.load import load_user_config
+from pkgmgr.core.config.load import reject_unusable_config_dir
 from pkgmgr.core.config.save import save_user_config, user_config_lock
+from pkgmgr.core.lock import write_atomic
 from pkgmgr.core.repository.resolve import resolve_repos
 
 
-def _load_user_config(user_config_path: str) -> dict[str, Any]:
-    """
-    Args:
-      user_config_path: Path of the user config file, ~ is expanded.
-
-    Returns:
-      The parsed user config, or {"repositories": []} when the file is absent.
-
-    Raises:
-      OSError, UnicodeDecodeError, yaml.YAMLError, TypeError: As
-        load_user_config raises them for an unusable or invalid config.
-    """
-    return load_user_config(user_config_path) or {"repositories": []}
+def _key(entry: dict[str, Any]) -> tuple[Any, Any, Any]:
+    return entry.get("provider"), entry.get("account"), entry.get("repository")
 
 
-def _delete_entries(identifiers: list[str], user_config_path: str) -> None:
+def _delete_entries(
+    identifiers: list[str], user_config_path: str, preview: bool
+) -> None:
     """
     Args:
         identifiers: the repositories to drop from the user config.
         user_config_path: the user config, loaded and saved here while the
             caller holds its lock.
+        preview: only name the entries.
     """
     user_config = _load_user_config(user_config_path)
-    repos = user_config.get("repositories", [])
+    repos = user_config["repositories"]
     to_delete = resolve_repos(identifiers, repos)
+    if preview:
+        for entry in to_delete:
+            name = "/".join(map(str, _key(entry)))
+            print(f"[PREVIEW] Would delete {name} from the user config.")
+        return
     user_config["repositories"] = [entry for entry in repos if entry not in to_delete]
     save_user_config(user_config, user_config_path)
     print(f"Deleted {len(to_delete)} entries from user config.")
 
 
-def _set_ignore(identifiers: list[str], ignore: bool, user_config_path: str) -> None:
+def _set_ignore(
+    identifiers: list[str], ignore: bool, user_config_path: str, preview: bool
+) -> None:
     """
     Args:
         identifiers: the repositories whose ignore flag is set.
         ignore: the new value of the flag.
-        user_config_path: the user config, loaded and saved here while the
-            caller holds its lock.
+        user_config_path: the user config, loaded here and saved if a flag
+            changed, while the caller holds its lock.
+        preview: only name the entries.
     """
     user_config = _load_user_config(user_config_path)
-    keys = {
-        (mod.get("provider"), mod.get("account"), mod.get("repository"))
-        for mod in resolve_repos(identifiers, user_config.get("repositories", []))
-    }
+    keys = {_key(e) for e in resolve_repos(identifiers, user_config["repositories"])}
+    label = "[PREVIEW] Would set" if preview else "Set"
+    changed = False
     for entry in user_config["repositories"]:
-        key = (entry.get("provider"), entry.get("account"), entry.get("repository"))
+        key = _key(entry)
         if key in keys:
+            changed |= entry.get("ignore") != ignore
             entry["ignore"] = ignore
-            print(f"Set ignore for {key} to {entry['ignore']}")
-    save_user_config(user_config, user_config_path)
+            print(f"{label} ignore for {key} to {ignore}")
+    if changed and not preview:
+        save_user_config(user_config, user_config_path)
+
+
+def _change_entries(args, user_config_path: str) -> None:
+    """
+    Args:
+        args: the parsed arguments of 'config delete' or 'config ignore'.
+        user_config_path: the user config, which --preview and --list leave as
+            it is.
+
+    Raises:
+        SystemExit: code 2 when no repository is named, or as resolve_repos
+            raises it.
+    """
+    if args.all or not args.identifiers:
+        print(
+            f"[ERROR] 'config {args.subcommand}' needs the names of the "
+            "repositories, so nothing was changed. Run 'pkgmgr config show' to see "
+            "the entries.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    preview = args.preview or args.list
+    with nullcontext() if preview else user_config_lock(user_config_path):
+        if args.subcommand == "delete":
+            _delete_entries(args.identifiers, user_config_path, preview)
+        else:
+            ignore = args.set == "true"
+            _set_ignore(args.identifiers, ignore, user_config_path, preview)
 
 
 def _find_defaults_source_dir() -> str | None:
@@ -115,12 +145,13 @@ def _update_default_configs(user_config_path: str) -> None:
         src = os.path.join(source_dir, name)
         dst = os.path.join(dest_dir, name)
 
-        shutil.copy2(src, dst)
+        write_atomic(os.path.realpath(dst), Path(src).read_text(encoding="utf-8"))
         print(f"[INFO] Updated default config file: {dst}")
 
 
 def _edit_user_config(user_config_path: str) -> None:
     edit_path = os.path.expanduser(user_config_path)
+    reject_unusable_config_dir(Path(edit_path).parent)
     edit_dir = os.path.dirname(edit_path)
     if edit_dir:
         os.makedirs(edit_dir, exist_ok=True)
@@ -136,15 +167,9 @@ def handle_config(args, ctx: CLIContext) -> None:
     user_config_path = ctx.user_config_path
 
     if args.subcommand == "show":
-        if args.all or (not args.identifiers):
-            show_config([], user_config_path, full_config=True)
-        else:
-            user_config = _load_user_config(user_config_path)
-            selected = resolve_repos(
-                args.identifiers, user_config.get("repositories", [])
-            )
-            if selected:
-                show_config(selected, user_config_path, full_config=False)
+        full = args.all or not args.identifiers
+        selected = [] if full else resolve_repos(args.identifiers, ctx.all_repositories)
+        show_config(selected, user_config_path, full_config=full)
         return
 
     if args.subcommand == "add":
@@ -165,26 +190,8 @@ def handle_config(args, ctx: CLIContext) -> None:
             )
         return
 
-    if args.subcommand == "delete":
-        if args.all or not args.identifiers:
-            print(
-                "[ERROR] 'config delete' requires explicit identifiers. "
-                "Use 'config show' to inspect entries."
-            )
-            return
-        with user_config_lock(user_config_path):
-            _delete_entries(args.identifiers, user_config_path)
-        return
-
-    if args.subcommand == "ignore":
-        if args.all or not args.identifiers:
-            print(
-                "[ERROR] 'config ignore' requires explicit identifiers. "
-                "Use 'config show' to inspect entries."
-            )
-            return
-        with user_config_lock(user_config_path):
-            _set_ignore(args.identifiers, args.set == "true", user_config_path)
+    if args.subcommand in ("delete", "ignore"):
+        _change_entries(args, user_config_path)
         return
 
     if args.subcommand == "update":

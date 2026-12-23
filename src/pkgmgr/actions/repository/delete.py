@@ -1,36 +1,101 @@
+from __future__ import annotations
+
 import os
 import shutil
+import sys
 
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.actions.repository.guards.unsaved import unsaved_work
+from pkgmgr.core.prompt import confirmed
+from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
 
-def delete_repos(selected_repos, repositories_base_dir, all_repos, preview=False):
-    for repo in selected_repos:
-        repo_identifier = get_repo_identifier(repo, all_repos)
-        repo_dir = get_repo_dir(repositories_base_dir, repo)
-        if os.path.exists(repo_dir):
-            confirm = (
-                input(
-                    f"Are you sure you want to delete directory '{repo_dir}' for {repo_identifier}? [y/N]: "
-                )
-                .strip()
-                .lower()
-            )
-            if confirm == "y":
-                if preview:
-                    print(
-                        f"[Preview] Would delete directory '{repo_dir}' for {repo_identifier}."
-                    )
-                else:
-                    try:
-                        shutil.rmtree(repo_dir)
-                        print(
-                            f"Deleted repository directory '{repo_dir}' for {repo_identifier}."
-                        )
-                    except OSError as e:
-                        print(f"Error deleting '{repo_dir}' for {repo_identifier}: {e}")
-            else:
-                print(f"Skipped deletion of '{repo_dir}' for {repo_identifier}.")
-        else:
-            print(f"Repository directory '{repo_dir}' not found for {repo_identifier}.")
+def _may_go(identifier: str, repo_dir: str) -> bool:
+    losses = unsaved_work(repo_dir)
+    if losses:
+        listed = "".join(f"\n  - {loss}" for loss in losses)
+        print(
+            f"Refusing to delete '{repo_dir}' of {identifier}. It may hold work that "
+            f"exists nowhere else:{listed}\n"
+            "Save what you need elsewhere, or remove the directory by hand.",
+            file=sys.stderr,
+        )
+    return not losses
+
+
+def _remove(identifier: str, repo_dir: str) -> bool:
+    try:
+        shutil.rmtree(repo_dir)
+    except OSError as exc:
+        print(
+            f"Error: '{repo_dir}' of {identifier} was not deleted completely: {exc}\n"
+            "Check what is left of it and remove that by hand.",
+            file=sys.stderr,
+        )
+        return False
+    print(f"Deleted repository directory '{repo_dir}' for {identifier}.")
+    return True
+
+
+def _delete(identifier: str, repo_dir: str, preview: bool) -> bool:
+    if not os.path.lexists(repo_dir):
+        print(f"Repository directory '{repo_dir}' not found for {identifier}.")
+        return True
+    if not _may_go(identifier, repo_dir):
+        return False
+    question = (
+        f"Delete the whole working copy '{repo_dir}' of {identifier}, with its git "
+        "history and all files that git ignores?"
+    )
+    if not confirmed(question):
+        print(f"Skipped deletion of '{repo_dir}' for {identifier}.")
+        return False
+    if preview:
+        print(f"[Preview] Would delete directory '{repo_dir}' for {identifier}.")
+        return True
+    return _may_go(identifier, repo_dir) and _remove(identifier, repo_dir)
+
+
+def _list(targets: list[tuple[str, str]]) -> None:
+    found = [target for target in targets if os.path.lexists(target[1])]
+    going = [f"  - {name}: {path}" for name, path in found if _may_go(name, path)]
+    print("[pkgmgr] Working copies that would be deleted:")
+    print("\n".join(going) if going else "  none")
+
+
+def delete_repos(
+    selected_repos,
+    repositories_base_dir,
+    all_repos,
+    preview: bool = False,
+    list_only: bool = False,
+) -> None:
+    """
+    Args:
+        selected_repos: the repositories whose working copies are deleted, each
+            after one question; one that may hold unsaved work is refused.
+        repositories_base_dir: base directory of repositories without a
+            `directory` setting.
+        all_repos: every configured repository.
+        preview: ask as usual, but only print what would be deleted.
+        list_only: print what would be deleted and what would be refused,
+            without asking or deleting.
+
+    Raises:
+        SystemExit: code 1 after every repository was attempted, when one was
+            refused, declined or could not be deleted. A mere list never fails
+            so.
+    """
+    targets = [
+        (
+            get_repo_identifier(repo, all_repos),
+            os.path.abspath(resolve_repo_dir(repositories_base_dir, repo)),
+        )
+        for repo in selected_repos
+    ]
+    if list_only:
+        _list(targets)
+        return
+    done = [_delete(name, path, preview) for name, path in targets]
+    if not all(done):
+        sys.exit(1)

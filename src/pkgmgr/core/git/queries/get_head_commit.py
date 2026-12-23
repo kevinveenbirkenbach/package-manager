@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..errors import GitRunError
+from ..errors import GitBaseError
 from ..run import run
 
 
@@ -10,6 +10,6 @@ def get_head_commit(cwd: str = ".") -> str | None:
     """
     try:
         output = run(["rev-parse", "HEAD"], cwd=cwd)
-    except GitRunError:
+    except GitBaseError:
         return None
     return output or None

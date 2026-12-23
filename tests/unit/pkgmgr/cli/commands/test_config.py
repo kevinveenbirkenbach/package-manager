@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import io
 import os
 import tempfile
 import types
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
+from pkgmgr import cli
 from pkgmgr.cli.commands import config as config_cmd
+from pkgmgr.cli.parser import create_parser
+from tests.support.git_sandbox import git, isolated_root, origin_and_repo
 
 
 class ConfigEditTests(unittest.TestCase):
@@ -64,7 +72,7 @@ class ConfigDeleteTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         link = os.path.join(tmp.name, "pkgmgr")
         os.symlink(os.path.join(tmp.name, "unmounted"), link)
-        args = types.SimpleNamespace(subcommand="delete", all=False, identifiers=["x"])
+        args = create_parser("pkgmgr").parse_args(["config", "delete", "x"])
         ctx = types.SimpleNamespace(user_config_path=os.path.join(link, "config.yaml"))
 
         with (
@@ -74,6 +82,134 @@ class ConfigDeleteTests(unittest.TestCase):
             config_cmd.handle_config(args, ctx)
 
         save.assert_not_called()
+
+
+USER_CONFIG = """\
+# my own notes
+repositories:
+  # the one I use every day
+  - provider: github.com
+    account: acme
+    repository: tool
+    ignore: true
+"""
+
+
+class ConfigCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.root = isolated_root(self, {})
+        self.path = Path(self.root, "config.yaml")
+        self.path.write_text(USER_CONFIG, encoding="utf-8")
+
+    def _run(self, *argv: str) -> tuple[int, str]:
+        args = create_parser("pkgmgr").parse_args(["config", *argv])
+        ctx = types.SimpleNamespace(
+            user_config_path=str(self.path),
+            config_merged={"directories": {"repositories": f"{self.root}/base"}},
+            binaries_dir=f"{self.root}/bin",
+        )
+        out = io.StringIO()
+        code = 0
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            try:
+                config_cmd.handle_config(args, ctx)
+            except SystemExit as exc:
+                code = exc.code
+        return code, out.getvalue()
+
+    def _saved(self) -> dict:
+        return yaml.safe_load(self.path.read_text(encoding="utf-8"))
+
+    def test_a_command_that_changes_nothing_keeps_the_comments(self):
+        for argv, expected in (
+            (("delete", "typo"), 2),
+            (("ignore", "typo", "--set", "true"), 2),
+            (("ignore", "tool", "--set", "true"), 0),
+        ):
+            with self.subTest(argv=argv):
+                self.assertEqual(self._run(*argv)[0], expected)
+                self.assertEqual(self.path.read_text(encoding="utf-8"), USER_CONFIG)
+
+    def test_preview_and_list_name_the_entry_and_write_nothing(self):
+        before = sorted(os.listdir(self.root))
+        for command in (("delete", "tool"), ("ignore", "tool", "--set", "false")):
+            for option in ("--preview", "--list"):
+                with self.subTest(command=command, option=option):
+                    code, out = self._run(*command, option)
+
+                    self.assertEqual(code, 0)
+                    self.assertIn("tool", out)
+                    self.assertEqual(self.path.read_text("utf-8"), USER_CONFIG)
+        self.assertEqual(sorted(os.listdir(self.root)), before)
+
+    def test_without_names_nothing_is_changed_and_the_command_fails(self):
+        for command in (("delete",), ("ignore", "--set", "false")):
+            for option in ((), ("--all",)):
+                with self.subTest(command=command, option=option):
+                    self.assertEqual(self._run(*command, *option)[0], 2)
+                    self.assertEqual(self.path.read_text("utf-8"), USER_CONFIG)
+
+    def test_ignore_saves_a_changed_flag(self):
+        self.assertEqual(self._run("ignore", "tool", "--set", "false")[0], 0)
+
+        self.assertIs(self._saved()["repositories"][0]["ignore"], False)
+
+    def test_delete_drops_the_entry(self):
+        self.assertEqual(self._run("delete", "tool")[0], 0)
+
+        self.assertEqual(self._saved()["repositories"], [])
+
+    def test_ignore_reports_an_unknown_repository_without_a_repository_list(self):
+        for content in ("directories:\n", "repositories:\n", ""):
+            with self.subTest(content=content):
+                self.path.write_text(content, encoding="utf-8")
+
+                self.assertEqual(self._run("ignore", "tool", "--set", "true")[0], 2)
+                self.assertEqual(self.path.read_text(encoding="utf-8"), content)
+
+    def test_init_adds_a_folder_that_is_no_git_repository(self):
+        owner = Path(self.root, "base", "github.com", "acme")
+        (owner / "plain").mkdir(parents=True)
+        origin_and_repo(str(owner))
+
+        code, out = self._run("init")
+
+        self.assertEqual(code, 0)
+        self.assertIn("not a git repo", out)
+        commits = {
+            entry["repository"]: entry["verified"]["commit"]
+            for entry in self._saved()["repositories"]
+            if "verified" in entry
+        }
+        self.assertEqual(commits["plain"], "")
+        self.assertEqual(commits["repo"], git(str(owner / "repo"), "rev-parse", "HEAD"))
+
+
+class ConfigEditOfABrokenFileTests(unittest.TestCase):
+    def setUp(self):
+        self.root = isolated_root(self, {})
+        self.path = Path(self.root, "pkgmgr", "config.yaml")
+
+    def _edit(self):
+        with (
+            patch.object(cli, "USER_CONFIG_PATH", str(self.path)),
+            patch("sys.argv", ["pkgmgr", "config", "edit"]),
+            patch("subprocess.call", return_value=0) as editor,
+        ):
+            cli.main()
+        return editor
+
+    def test_the_editor_opens_a_file_pkgmgr_cannot_read(self):
+        self.path.parent.mkdir()
+        self.path.write_text("repositories: [\n", encoding="utf-8")
+
+        self._edit().assert_called_once_with(["nano", str(self.path)])
+
+    def test_a_config_directory_on_a_missing_disk_is_reported(self):
+        self.path.parent.symlink_to(Path(self.root, "unmounted"))
+
+        with self.assertRaisesRegex(FileNotFoundError, "missing target"):
+            self._edit()
 
 
 if __name__ == "__main__":

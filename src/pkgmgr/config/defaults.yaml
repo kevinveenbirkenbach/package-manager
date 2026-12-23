@@ -9,7 +9,8 @@ directories:
 # repositories -> worktree-init / worktree-fini -> argv, with {path} and {slot}
 # replaced; it runs only for that entry's directory, never selected by origin's
 # URL, and without an entry no hook runs, whatever the repository's Makefile
-# defines
+# defines; worktree-disposable -> ignored paths, relative to a worktree, that a
+# cleanup may remove although their name is that of a secret
 worktree_hooks: {}
 repositories:
 - account: kevinveenbirkenbach

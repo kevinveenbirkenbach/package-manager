@@ -14,6 +14,7 @@ from .test_check import DECLARATION, ROUTES, SLUG
 
 ENV = "repos/o/r/environments/updater"
 NEW_SECRET = {"name": "NEW", "source": "prompt"}
+BOTH_REVIEWERS = [{"type": "User", "id": 7}, {"type": "User", "id": 9}]
 
 
 class TestPlan(unittest.TestCase):
@@ -41,7 +42,7 @@ class TestPlan(unittest.TestCase):
 
     def test_matching_repository_plans_no_write(self) -> None:
         result = self._plan(DECLARATION)
-        self.assertEqual((result.calls, result.secrets), ([], []))
+        self.assertEqual((result.calls, result.deliveries), ([], []))
 
     def test_declared_policies_become_a_guided_step(self) -> None:
         result = self._plan(DECLARATION)
@@ -115,14 +116,14 @@ class TestPlan(unittest.TestCase):
             ],
         )
         self.assertEqual(result.calls[0].body, {"has_wiki": False})
-        self.assertEqual(result.ordered()[-2:], [*result.secrets, result.archive])
+        self.assertEqual(result.ordered()[-2:], [*result.deliveries, result.archive])
         self.assertEqual(result.archive.body, {"archived": True})
 
     def test_secrets_wait_while_the_repository_stays_archived(self) -> None:
         declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
         live = {"id": 42, "archived": True}
         result = self._plan(declaration, **{"repos/o/r": live})
-        self.assertEqual((result.calls, result.secrets), ([], []))
+        self.assertEqual((result.calls, result.deliveries), ([], []))
         self.assertEqual(result.holding, ["secrets"])
         self.assertEqual(
             [line.split(":")[0] for line in result.skipped], ["secrets.NEW"]
@@ -132,7 +133,7 @@ class TestPlan(unittest.TestCase):
         readers = [{"name": n, "source": "stdin"} for n in ("A", "B")]
         declaration = {"repository": {"archived": True}, "secrets": readers}
         result = self._plan(declaration, **{"repos/o/r": {"id": 42, "archived": True}})
-        self.assertEqual((result.secrets, result.holding), ([], ["secrets"]))
+        self.assertEqual((result.deliveries, result.holding), ([], ["secrets"]))
 
     def test_rotating_on_an_archived_repository_is_a_live_error(self) -> None:
         declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
@@ -147,7 +148,7 @@ class TestPlan(unittest.TestCase):
     def test_secrets_follow_an_unarchiving_write(self) -> None:
         result = self._archive_plan(False, {}, secrets=[NEW_SECRET])
         self.assertEqual(result.calls[0].body, {"archived": False})
-        self.assertEqual(len(result.secrets), 1)
+        self.assertEqual(len(result.deliveries), 1)
 
     def test_unarchiving_is_the_first_write(self) -> None:
         calls = self._archive_plan(False, {}).calls
@@ -207,7 +208,7 @@ class TestPlan(unittest.TestCase):
             secrets=[{"name": "token", "source": "prompt"}],
         )
         self.assertEqual(result.archive.body, {"archived": True})
-        self.assertEqual(result.secrets, [])
+        self.assertEqual(result.deliveries, [])
         self.assertEqual(result.holding, [])
         self.assertEqual(
             sorted(str(step) for step in result.guided),
@@ -271,19 +272,31 @@ class TestPlan(unittest.TestCase):
                     self._writes(declaration, **{"repos/o/r/labels": live}), writes
                 )
 
-    def test_permissions_put_carries_the_live_enabled_flag(self) -> None:
-        declaration = {"actions": {"permissions": {"allowed_actions": "selected"}}}
-        writes = self._writes(declaration)
-        self.assertEqual(
-            writes,
-            [
-                (
-                    "PUT",
-                    "repos/o/r/actions/permissions",
-                    {"enabled": True, "allowed_actions": "selected"},
-                )
-            ],
+    def test_permissions_put_keeps_undeclared_live_settings(self) -> None:
+        path = "repos/o/r/actions/permissions"
+        live = {
+            "enabled": True,
+            "allowed_actions": "all",
+            "sha_pinning_required": True,
+            "selected_actions_url": "u",
+        }
+        cases = (
+            (
+                {"allowed_actions": "selected"},
+                {
+                    "enabled": True,
+                    "allowed_actions": "selected",
+                    "sha_pinning_required": True,
+                },
+            ),
+            ({"enabled": False}, {"enabled": False}),
         )
+        for declared, body in cases:
+            with self.subTest(declared):
+                declaration = {"actions": {"permissions": declared}}
+                self.assertEqual(
+                    self._writes(declaration, **{path: live}), [("PUT", path, body)]
+                )
 
     def test_unreadable_enabled_flag_is_a_live_error(self) -> None:
         declaration = {"actions": {"permissions": {"allowed_actions": "selected"}}}
@@ -295,11 +308,14 @@ class TestPlan(unittest.TestCase):
             "actions": {"permissions": {"default_workflow_permissions": "read"}}
         }
         workflow = "repos/o/r/actions/permissions/workflow"
+        approve = {"can_approve_pull_request_reviews": True}
         writes = self._writes(
-            declaration, **{workflow: {"default_workflow_permissions": "write"}}
+            declaration,
+            **{workflow: {"default_workflow_permissions": "write", **approve}},
         )
         self.assertEqual(
-            writes, [("PUT", workflow, {"default_workflow_permissions": "read"})]
+            writes,
+            [("PUT", workflow, {"default_workflow_permissions": "read", **approve})],
         )
 
     def test_reviewer_login_is_resolved_to_its_id(self) -> None:
@@ -312,25 +328,20 @@ class TestPlan(unittest.TestCase):
     def test_added_reviewer_keeps_the_live_ones(self) -> None:
         declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
         writes = self._writes(declaration, **{"users/kim": {"id": 9}})
-        self.assertEqual(
-            writes,
-            [
-                (
-                    "PUT",
-                    ENV,
-                    {
-                        "reviewers": [
-                            {"type": "User", "id": 7},
-                            {"type": "User", "id": 9},
-                        ]
-                    },
-                )
-            ],
-        )
+        self.assertEqual(writes, [("PUT", ENV, {"reviewers": BOTH_REVIEWERS})])
 
     def test_environment_write_keeps_undeclared_live_rules(self) -> None:
         live = {
-            "protection_rules": [{"type": "wait_timer", "wait_timer": 30}],
+            "protection_rules": [
+                {"type": "wait_timer", "wait_timer": 30},
+                {
+                    "type": "required_reviewers",
+                    "prevent_self_review": True,
+                    "reviewers": [
+                        {"type": "User", "reviewer": {"id": 7, "login": "k"}}
+                    ],
+                },
+            ],
             "deployment_branch_policy": {"protected_branches": True},
         }
         declaration = {"environments": [{"name": "updater", "reviewers": ["kim"]}]}
@@ -342,13 +353,36 @@ class TestPlan(unittest.TestCase):
                     "PUT",
                     ENV,
                     {
-                        "reviewers": [{"type": "User", "id": 9}],
+                        "reviewers": BOTH_REVIEWERS,
                         "wait_timer": 30,
+                        "prevent_self_review": True,
                         "deployment_branch_policy": {"protected_branches": True},
                     },
                 )
             ],
         )
+
+    def test_protection_write_keeps_undeclared_live_settings(self) -> None:
+        path = "repos/o/r/branches/main/protection"
+        checks = [{"context": "merge-approved", "app_id": 77}]
+        live = {
+            "required_status_checks": {
+                "strict": True,
+                "contexts": ["merge-approved"],
+                "checks": checks,
+            },
+            "enforce_admins": {"enabled": False},
+            "required_conversation_resolution": {"enabled": True},
+        }
+        [(method, target, body)] = self._writes(
+            {"branches": DECLARATION["branches"]}, **{path: live}
+        )
+        self.assertEqual((method, target), ("PUT", path))
+        self.assertEqual(
+            body["required_status_checks"], {"strict": True, "checks": checks}
+        )
+        self.assertIs(body["required_conversation_resolution"], True)
+        self.assertIs(body["enforce_admins"], True)
 
     def test_partial_protection_stops_before_any_write(self) -> None:
         declaration = {

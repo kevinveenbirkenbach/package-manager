@@ -14,21 +14,29 @@ from pkgmgr.core.credentials.types import KeyringOperationError, TokenRequest
 
 REQUEST = TokenRequest(provider_kind="pypi", host="pypi.org")
 PROBE_URL = "https://probe.invalid/server"
+ELSEWHERE = "https://elsewhere.invalid/"
 LOGIN = ("probe", "probe-value")
 
 
 class _RedirectingHTTPS(urllib.request.BaseHandler):
+    """
+    Args:
+        location: where PROBE_URL redirects to; every other URL answers 200.
+    """
+
     handler_order = 0
 
-    def __init__(self) -> None:
+    def __init__(self, location: str) -> None:
+        self.location = location
         self.requests: list[urllib.request.Request] = []
 
     def https_open(self, req: urllib.request.Request) -> urllib.response.addinfourl:
         self.requests.append(req)
         headers = email.message.Message()
-        headers["Location"] = "https://elsewhere.invalid/"
+        headers["Location"] = self.location
+        status = 302 if req.full_url == PROBE_URL else 200
         response = urllib.response.addinfourl(
-            io.BytesIO(b""), headers, req.full_url, 302
+            io.BytesIO(b""), headers, req.full_url, status
         )
         response.msg = "Found"
         return response
@@ -60,28 +68,48 @@ class TestSystemIO(TestCase):
         self.assertNotIn("probe.invalid", str(caught.exception))
 
     @staticmethod
-    def _probe(server: _RedirectingHTTPS, *login: str) -> int:
+    def _probe(server: _RedirectingHTTPS, *login: str, **options: object) -> int:
         build = urllib.request.build_opener
         with mock.patch.object(
             urllib.request,
             "build_opener",
             side_effect=lambda *handlers: build(*handlers, server),
         ):
-            return SystemIO().http_status(PROBE_URL, tuple(login) or None)
+            return SystemIO().http_status(PROBE_URL, tuple(login) or None, **options)
 
     def test_http_probe_sends_login_first_and_does_not_follow_a_redirect(self) -> None:
-        server = _RedirectingHTTPS()
+        server = _RedirectingHTTPS(ELSEWHERE)
         self.assertEqual(self._probe(server, *LOGIN), 302)
         self.assertEqual([req.full_url for req in server.requests], [PROBE_URL])
-        scheme, encoded = server.requests[0].unredirected_hdrs["Authorization"].split()
+        scheme, encoded = server.requests[0].get_header("Authorization").split()
         self.assertEqual(
             (scheme, base64.b64decode(encoded).decode()), ("Basic", ":".join(LOGIN))
         )
 
+    def test_http_probe_takes_the_login_along_on_the_same_server(self) -> None:
+        server = _RedirectingHTTPS("/moved")
+        self.assertEqual(self._probe(server, *LOGIN), 200)
+        first, second = (req.get_header("Authorization") for req in server.requests)
+        self.assertTrue(first)
+        self.assertEqual(second, first)
+
     def test_http_probe_without_login_sends_no_credentials(self) -> None:
-        server = _RedirectingHTTPS()
+        server = _RedirectingHTTPS(ELSEWHERE)
         self._probe(server)
         self.assertFalse(server.requests[0].has_header("Authorization"))
+
+    def test_http_probe_sends_a_header_to_the_probed_url_only(self) -> None:
+        server = _RedirectingHTTPS(ELSEWHERE)
+        status = self._probe(server, headers={"X-Api-Key": LOGIN[1]})
+        self.assertEqual(status, 302)
+        self.assertEqual([req.full_url for req in server.requests], [PROBE_URL])
+        self.assertIn(LOGIN[1], dict(server.requests[0].header_items()).values())
+
+    def test_http_probe_reports_an_unsendable_header_as_no_answer(self) -> None:
+        for value in ("abbreviated\u2026key", "two\nlines"):
+            with self.subTest(value=value):
+                headers = {"Authorization": f"Bearer {value}"}
+                self.assertEqual(SystemIO().http_status(PROBE_URL, headers=headers), 0)
 
 
 class TestKeyringDelete(TestCase):

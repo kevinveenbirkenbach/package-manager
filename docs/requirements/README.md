@@ -3,3 +3,6 @@
 One feature per document, numbered in order of creation.
 
 - [001 - Declarative GitHub repository configuration](001-repo-configure.md)
+- [002 - Cleanups never delete work that exists nowhere else](002-cleanups-keep-unsaved-work.md)
+- [003 - Every command explains itself](003-every-command-explains-itself.md)
+- [004 - Base images are pinned by digest](004-pinned-base-images.md)

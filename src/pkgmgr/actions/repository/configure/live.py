@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from pkgmgr.actions.mirror.url_utils import parse_repo_from_git_url
+from pkgmgr.core.git.urls import parse_repo_from_git_url
 
 GITHUB_HOST = "github.com"
 GH_API = ("gh", "api", "--hostname", GITHUB_HOST)
@@ -79,8 +79,8 @@ def gh_get(path: str) -> Any:
         The decoded JSON body, or None when GitHub answers 404.
 
     Raises:
-        Unreadable: GitHub answers 403.
-        LiveError: Any other failure of gh.
+        Unreadable: GitHub answers 403 because the token may not read it.
+        LiveError: Any other failure of gh, a used-up rate limit included.
     """
     return _gh(path, [])
 
@@ -96,7 +96,7 @@ def gh_list(path: str, key: str | None) -> list[Any]:
         Every item of every page.
 
     Raises:
-        Unreadable: GitHub answers 403.
+        Unreadable: GitHub answers 403 because the token may not read it.
         LiveError: GitHub answers 404 or gh fails otherwise.
     """
     pages = _gh(path, ["--paginate", "--slurp"])
@@ -203,6 +203,8 @@ def _gh(path: str, extra: list[str]) -> Any:
         raise LiveError(f"gh api {path} failed without an HTTP status")
     if match.group(1) == "404":
         return None
+    if "rate limit" in proc.stderr.lower():
+        raise LiveError(f"gh api {path}: GitHub's rate limit is used up, try later")
     if match.group(1) == "403":
         raise Unreadable(path)
     raise LiveError(f"gh api {path} failed with HTTP {match.group(1)}")

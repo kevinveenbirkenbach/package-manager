@@ -1,118 +1,192 @@
 from __future__ import annotations
 
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from dataclasses import dataclass
+from itertools import repeat
+from typing import Any, NamedTuple
 
-from pkgmgr.actions.repository._parallel import RepoRef, run_on_repos
-from pkgmgr.core.git.commands import GitPullArgsError, pull_args
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.actions.repository._parallel import run_on_repos
+from pkgmgr.actions.repository.guards.incoming import (
+    fetch_incoming,
+    refuse_dropped,
+    split_pull_args,
+)
+from pkgmgr.core.git.commands import pull_args
+from pkgmgr.core.git.errors import GitBaseError
+from pkgmgr.core.prompt import confirmed
+from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.repository.verify import verify_repository
 
 Repository = dict[str, Any]
 
 
+@dataclass(frozen=True)
+class PullOptions:
+    """
+    Attributes:
+        extra_args: arguments for `git pull`.
+        no_verification: merge without a look at the `verified` pins.
+        preview: print the git commands instead of running them.
+        jobs: how many repositories are fetched and pulled at once.
+        silent: ask nothing and skip a repository that is not what it pins.
+    """
+
+    extra_args: list[str]
+    no_verification: bool
+    preview: bool
+    jobs: int
+    silent: bool = False
+
+
+class _Incoming(NamedTuple):
+    """
+    Attributes:
+        commits: Full hashes of the fetched commits.
+        objections: Why they are not what the repository pins.
+        failure: Why there is nothing to merge.
+    """
+
+    commits: list[str]
+    objections: list[str]
+    failure: str = ""
+
+
 def _pull_one(repo_dir: str, extra_args: list[str], preview: bool) -> tuple[bool, str]:
     try:
         pull_args(extra_args, cwd=repo_dir, preview=preview)
         return (True, "")
-    except GitPullArgsError as exc:
+    except GitBaseError as exc:
         return (False, str(exc))
 
 
-def _verify_one(
+def _fetch_and_verify(
     repo: Repository,
     repo_dir: str,
-    no_verification: bool,
-) -> tuple[bool, bool, list[str]]:
-    """Returns (has_verified_info, verified_ok, errors)."""
-    verified_ok, errors, _commit, _key = verify_repository(
-        repo,
-        repo_dir,
-        mode="pull",
-        no_verification=no_verification,
-    )
-    return (bool(repo.get("verified")), verified_ok, errors)
+    fetch_args: list[str],
+) -> _Incoming:
+    try:
+        commits = fetch_incoming(repo_dir, fetch_args)
+        checks = [verify_repository(repo, repo_dir, commit=c) for c in commits]
+    except GitBaseError as exc:
+        return _Incoming([], [], str(exc))
+    return _Incoming(commits, [err for _, errs, _, _ in checks for err in errs])
 
 
-def _verify_all(
+def _fetch_and_verify_all(
     candidates: list[tuple[Repository, str, str]],
-    no_verification: bool,
+    fetch_args: list[str],
     jobs: int,
-) -> list[tuple[str, str, bool, bool, list[str]]]:
+) -> dict[str, _Incoming]:
     """
-    Verify all candidates (parallel if ``jobs > 1``), preserving input order.
+    Fetch and verify every candidate with a "verified" entry (parallel if
+    ``jobs > 1``).
 
-    Returns one tuple per candidate: ``(ident, repo_dir, has_verified_info,
-    verified_ok, errors)``.
+    Returns the result for each repository directory.
     """
-    verify_jobs = max(1, min(jobs, len(candidates)))
-    if verify_jobs == 1:
-        return [
-            (ident, rd, *_verify_one(repo, rd, no_verification))
-            for repo, ident, rd in candidates
-        ]
-    with ThreadPoolExecutor(max_workers=verify_jobs) as executor:
-        futures = [
-            executor.submit(_verify_one, repo, rd, no_verification)
-            for repo, _ident, rd in candidates
-        ]
-        results = [f.result() for f in futures]
-    return [(ident, rd, *res) for (_repo, ident, rd), res in zip(candidates, results)]
+    pinned = {rd: repo for repo, _ident, rd in candidates if repo.get("verified")}
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as executor:
+        results = executor.map(
+            _fetch_and_verify, pinned.values(), pinned, repeat(fetch_args)
+        )
+        return dict(zip(pinned, results))
+
+
+def _pull_verified(
+    repo_dir: str, merge_args: list[str], incoming: _Incoming
+) -> tuple[bool, str]:
+    if incoming.failure:
+        return (False, incoming.failure)
+    try:
+        refuse_dropped(repo_dir, merge_args, incoming.commits[0])
+    except GitBaseError as exc:
+        return (False, str(exc))
+    return _pull_one(repo_dir, [*merge_args, ".", *incoming.commits], False)
+
+
+def _is_dry_run(extra_args: list[str]) -> bool:
+    """
+    Args:
+        extra_args: arguments for `git pull`.
+
+    Returns:
+        Whether it shall only show what it would do. git takes the option
+        shortened as well, down to the letters no other option starts with.
+    """
+    asked = [word for word in extra_args if word.startswith(("--dr", "--no-dr"))]
+    return "".join(asked[-1:]).startswith("--dr")
+
+
+def _is_approved(ident: str, incoming: _Incoming | None, silent: bool) -> bool:
+    if incoming is None or not incoming.objections:
+        return True
+    print(f"Warning: Verification failed for {ident}:")
+    for err in incoming.objections:
+        print(f"  - {err}")
+    if not silent and confirmed("Proceed with 'git pull'?"):
+        return True
+    print(f"Skipping the pull of {ident}.")
+    return False
+
+
+def _present(
+    selected_repos: list[Repository],
+    repositories_base_dir: str,
+    all_repos: list[Repository],
+) -> list[tuple[Repository, str, str]]:
+    """
+    Returns:
+        Each repository that is cloned, with its identifier and directory; the
+        others are reported.
+    """
+    present = []
+    for repo in selected_repos:
+        ident = get_repo_identifier(repo, all_repos)
+        rd = resolve_repo_dir(repositories_base_dir, repo)
+        if os.path.exists(rd):
+            present.append((repo, ident, rd))
+        else:
+            print(f"Repository directory '{rd}' not found for {ident}.")
+    return present
 
 
 def pull_with_verification(
     selected_repos: list[Repository],
     repositories_base_dir: str,
     all_repos: list[Repository],
-    extra_args: list[str],
-    no_verification: bool,
-    preview: bool,
-    jobs: int = 1,
+    options: PullOptions,
 ) -> None:
     """
     Execute `git pull` for each repository with verification.
 
-    - Verification (I/O-bound) runs in parallel when ``jobs > 1``.
+    - A repository with a "verified" entry is fetched first (in parallel when
+      ``jobs > 1``), the fetched commit is verified, and exactly that commit is
+      merged. A preview and a `--dry-run` bring in nothing, so they skip that.
     - Interactive prompts for failed verifications are handled serially on the
       main thread after parallel verification completes.
     - Approved repos are then pulled in parallel when ``jobs > 1``.
-    - On any pull failure, prints a summary and exits with status 1.
+    - On any pull failure, prints a summary and exits with status 1, which a
+      declined or skipped pull does as well.
     """
-    candidates: list[tuple[Repository, str, str]] = []
-    for repo in selected_repos:
-        ident = get_repo_identifier(repo, all_repos)
-        rd = get_repo_dir(repositories_base_dir, repo)
-        if not os.path.exists(rd):
-            print(f"Repository directory '{rd}' not found for {ident}.")
-            continue
-        candidates.append((repo, ident, rd))
+    candidates = _present(selected_repos, repositories_base_dir, all_repos)
+    extra_args, preview, jobs = options.extra_args, options.preview, options.jobs
+    fetch_args, merge_args = split_pull_args(extra_args)
+    verified: dict[str, _Incoming] = {}
+    if not (preview or options.no_verification or _is_dry_run(extra_args)):
+        verified = _fetch_and_verify_all(candidates, fetch_args, jobs)
 
-    if not candidates:
-        return
+    def pull(repo_dir: str) -> tuple[bool, str]:
+        if repo_dir in verified:
+            return _pull_verified(repo_dir, merge_args, verified[repo_dir])
+        return _pull_one(repo_dir, extra_args, preview)
 
-    verify_results = _verify_all(candidates, no_verification, jobs)
-
-    approved: list[RepoRef] = []
-    for ident, rd, has_verified_info, verified_ok, errors in verify_results:
-        if (
-            not preview
-            and not no_verification
-            and has_verified_info
-            and not verified_ok
-        ):
-            print(f"Warning: Verification failed for {ident}:")
-            for err in errors:
-                print(f"  - {err}")
-            choice = input("Proceed with 'git pull'? (y/N): ").strip().lower()
-            if choice != "y":
-                continue
-        approved.append((ident, rd))
-
-    run_on_repos(
-        approved,
-        lambda rd: _pull_one(rd, extra_args, preview),
-        jobs=jobs,
-        op_name="pull",
-    )
+    approved = [
+        (ident, rd)
+        for _repo, ident, rd in candidates
+        if _is_approved(ident, verified.get(rd), options.silent)
+    ]
+    run_on_repos(approved, pull, jobs=jobs, op_name="pull")
+    if len(approved) < len(candidates):
+        sys.exit(1)

@@ -130,9 +130,32 @@ def github_secret_updated(ctx: RotationContext, name: str) -> bool:
     return fresh_all
 
 
+def _report_counts(ctx: RotationContext, counts: list[envfiles.FileCount]) -> int:
+    """
+    Returns:
+        The number of stale lines.
+    """
+    for count in counts:
+        if count.unreadable:
+            ctx.say(f"{count.path}: cannot be read, so it may hold the old value")
+        else:
+            ctx.say(
+                f"{count.path}: {count.stale} stale, {count.current} current, "
+                f"{count.unrelated} unrelated line(s)"
+            )
+    unrelated = sum(count.unrelated for count in counts)
+    if unrelated:
+        ctx.say(f"{unrelated} line(s) carry another value: unrelated, left alone.")
+    stale = sum(count.stale for count in counts)
+    files = sum(count.stale > 0 for count in counts)
+    where = ", ".join(ctx.roots)
+    ctx.say(f"Env files under {where}: {stale} stale line(s) in {files} file(s).")
+    return stale
+
+
 def sweep_env_files(
     ctx: RotationContext, matcher: envfiles.LineMatcher, new: str
-) -> int:
+) -> tuple[int, int]:
     """
     Args:
         ctx: The running rotation; gives the --root and the old digests.
@@ -140,42 +163,51 @@ def sweep_env_files(
         new: the new value, compared and written in memory only.
 
     Returns:
-        The number of stale lines left after the operator's choice. A line is
-        stale only when its value matches a digest of ctx.old_digests; any
-        other value is reported as unrelated and left alone.
+        The number of stale lines left after the operator's choice, and of
+        files and directories that cannot be read. A line is stale only when
+        its value matches a digest of ctx.old_digests; any other value is
+        reported as unrelated and left alone.
     """
-    root = ctx.root
-    if not root:
+    roots = ctx.roots
+    if not roots:
         ctx.say("No --root given; no env file was swept.")
-        return 0
+        return 0, 0
     old = ctx.old_digests()
 
     def is_old(value: str) -> bool:
         return ctx.fingerprint(value) in old
 
-    counts = envfiles.sweep(Path(root).expanduser(), matcher, new, is_old)
-    for count in counts:
-        ctx.say(
-            f"{count.path}: {count.stale} stale, {count.current} current, "
-            f"{count.unrelated} unrelated line(s)"
-        )
-    unrelated = sum(count.unrelated for count in counts)
-    if unrelated:
-        ctx.say(f"{unrelated} line(s) carry another value: unrelated, left alone.")
-    stale = sum(count.stale for count in counts)
-    files = sum(1 for count in counts if count.stale)
-    ctx.say(f"Env files under {root}: {stale} stale line(s) in {files} file(s).")
+    swept = (envfiles.sweep(Path(root), matcher, new, is_old) for root in roots)
+    counts = list({count.path: count for found in swept for count in found}.values())
+    stale = _report_counts(ctx, counts)
     if stale and ctx.io.confirm(
         f"  Rewrite the {stale} stale line(s) with the new value?"
     ):
         written = envfiles.replace_values(counts, matcher, new, is_old)
         ctx.say(f"Rewrote {written} line(s).")
         stale -= written
-    return stale
+    return stale, sum(count.unreadable for count in counts)
 
 
-def require_no_stale(ctx: RotationContext, stale: int) -> None:
-    if stale and not ctx.options.force:
+def require_no_stale(ctx: RotationContext, stale: int, unreadable: int) -> None:
+    """
+    Args:
+        ctx: The running rotation; --force lets both numbers pass.
+        stale: env lines that carry the old value.
+        unreadable: files and directories the sweep could not read.
+
+    Raises:
+        RotationError: one of the numbers is not 0.
+    """
+    if ctx.options.force:
+        return
+    if stale:
         raise RotationError(
-            f"{stale} env line(s) still carry the old value; rewrite them or pass --force."
+            f"{stale} env line(s) still carry the old value; "
+            "rewrite them or pass --force."
+        )
+    if unreadable:
+        raise RotationError(
+            f"{unreadable} path(s) under --root cannot be read; make them "
+            "readable, or check them for the old value and pass --force."
         )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 import sys
 from typing import Any
 
@@ -8,36 +9,23 @@ from pkgmgr.actions.repository.create import create_repo
 from pkgmgr.actions.repository.deinstall import deinstall_repos
 from pkgmgr.actions.repository.delete import delete_repos
 from pkgmgr.actions.repository.list import list_repositories
-from pkgmgr.actions.repository.status import status_repos
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.tools.paths import resolve_repository_path
 from pkgmgr.core.command.run import run_command
-from pkgmgr.core.repository.dir import get_repo_dir
 
 Repository = dict[str, Any]
 
 
-def _resolve_repository_directory(repository: Repository, ctx: CLIContext) -> str:
+def _shell_line(words: list[str]) -> str:
     """
-    Resolve the local filesystem directory for a repository.
+    Args:
+        words: what was typed behind `shell -c`.
 
-    Priority:
-      1. Use repository["directory"] if present.
-      2. Fallback to get_repo_dir(...) using the repositories base directory
-         from the CLI context.
+    Returns:
+        One word as it is, a line for the shell; several as one program with its
+        arguments, quoted so that the shell takes each as typed.
     """
-    repo_dir = repository.get("directory")
-    if repo_dir:
-        return repo_dir
-
-    base_dir = getattr(ctx, "repositories_base_dir", None) or getattr(
-        ctx, "repositories_dir", None
-    )
-    if not base_dir:
-        raise RuntimeError(
-            "Cannot resolve repositories base directory from context; "
-            "expected ctx.repositories_base_dir or ctx.repositories_dir."
-        )
-    return get_repo_dir(base_dir, repository)
+    return words[0] if len(words) == 1 else shlex.join(words)
 
 
 def handle_repos_command(
@@ -46,7 +34,7 @@ def handle_repos_command(
     selected: list[Repository],
 ) -> None:
     """
-    Handle core repository commands (install/update/deinstall/delete/status/list/path/shell/create).
+    Handle core repository commands (install/deinstall/delete/list/path/shell/create).
     """
 
     # ------------------------------------------------------------
@@ -90,21 +78,7 @@ def handle_repos_command(
             ctx.repositories_base_dir,
             ctx.all_repositories,
             preview=args.preview,
-        )
-        return
-
-    # ------------------------------------------------------------
-    # status
-    # ------------------------------------------------------------
-    if args.command == "status":
-        status_repos(
-            selected,
-            ctx.repositories_base_dir,
-            ctx.all_repositories,
-            args.extra_args,
             list_only=args.list,
-            system_status=args.system,
-            preview=args.preview,
         )
         return
 
@@ -118,7 +92,7 @@ def handle_repos_command(
 
         for repository in selected:
             try:
-                repo_dir = _resolve_repository_directory(repository, ctx)
+                repo_dir = resolve_repository_path(repository, ctx)
             except (AttributeError, KeyError, TypeError, ValueError) as exc:
                 ident = (
                     f"{repository.get('provider', '?')}/"
@@ -139,12 +113,12 @@ def handle_repos_command(
             print("[ERROR] 'shell' requires a command via -c/--command.")
             sys.exit(2)
 
-        command_to_run = " ".join(args.shell_command)
+        command_to_run = _shell_line(args.shell_command)
         for repository in selected:
-            repo_dir = _resolve_repository_directory(repository, ctx)
+            repo_dir = resolve_repository_path(repository, ctx)
             print(f"Executing in '{repo_dir}': {command_to_run}")
             run_command(
-                command_to_run,
+                ["/bin/sh", "-c", command_to_run],
                 cwd=repo_dir,
                 preview=args.preview,
             )

@@ -5,14 +5,15 @@ import subprocess
 import sys
 import tempfile
 
-from pkgmgr.actions.mirror.io import read_mirrors_file
+from pkgmgr.actions.mirror.io import MIRRORS, MirrorsFileError, read_mirrors_file
 from pkgmgr.actions.mirror.types import Repository
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
+from pkgmgr.core.credentials.types import CredentialError
 from pkgmgr.core.version.semver import SemVer
 
 from .git_tags import head_semver_tags
-from .pypi_url import parse_pypi_project_url
-from .types import PyPITarget
+from .pypi_url import belongs_to, parse_pypi_project_url
+from .types import PublishError, PyPITarget
 
 UPLOAD_URLS = {
     "pypi.org": "https://upload.pypi.org/legacy/",
@@ -53,6 +54,9 @@ def _require_tool(module: str, cwd: str, env: dict[str, str]) -> None:
         cwd: an empty private directory, so no file of the repository
             shadows the module on sys.path.
         env: the child environment from _child_env.
+
+    Raises:
+        PublishError: The module is missing.
     """
     try:
         subprocess.run(
@@ -63,12 +67,55 @@ def _require_tool(module: str, cwd: str, env: dict[str, str]) -> None:
             stderr=subprocess.DEVNULL,
             check=True,
         )
-    except Exception as exc:
-        raise RuntimeError(
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise PublishError(
             f"Required Python module '{module}' is not available to "
             f"{sys.executable}. Install it via: "
             f"{sys.executable} -m pip install {module}"
         ) from exc
+
+
+def _run_tool(module: str, *arguments: str, cwd: str, env: dict[str, str]) -> None:
+    """
+    Args:
+        module: the Python module run with -m.
+        arguments: its arguments.
+        cwd: as in _require_tool.
+        env: the environment of the child.
+
+    Raises:
+        PublishError: The module failed.
+    """
+    try:
+        subprocess.run(
+            [sys.executable, "-m", module, *arguments], cwd=cwd, env=env, check=True
+        )
+    except subprocess.CalledProcessError as exc:
+        raise PublishError(
+            f"'python -m {module}' failed with exit code {exc.returncode}; its "
+            "output above says why."
+        ) from exc
+
+
+def pypi_target(repo_dir: str) -> PyPITarget | None:
+    """
+    Args:
+        repo_dir: directory of the repository.
+
+    Returns:
+        The PyPI project its MIRRORS file names, None when it names none.
+
+    Raises:
+        MirrorsFileError: The file cannot be used, or names several of them.
+    """
+    urls = read_mirrors_file(repo_dir).values()
+    targets = [target for url in urls if (target := parse_pypi_project_url(url))]
+    if len(targets) > 1:
+        raise MirrorsFileError(
+            f"{os.path.join(repo_dir, MIRRORS)} names several PyPI projects, so "
+            "pkgmgr cannot tell where to publish. Keep one of them."
+        )
+    return targets[0] if targets else None
 
 
 def publish(
@@ -79,20 +126,22 @@ def publish(
     interactive: bool = True,
     allow_prompt: bool = True,
 ) -> None:
-    mirrors = read_mirrors_file(repo_dir)
+    """
+    Args:
+        repo: the repository entry.
+        repo_dir: its checkout.
+        preview: only say what would be uploaded.
+        interactive: allow interactive token resolution.
+        allow_prompt: allow prompting for the token.
 
-    targets = []
-    for url in mirrors.values():
-        t = parse_pypi_project_url(url)
-        if t:
-            targets.append(t)
-
-    if not targets:
+    Raises:
+        MirrorsFileError: As pypi_target raises it.
+        PublishError: The package could not be built or uploaded.
+    """
+    target = pypi_target(repo_dir)
+    if target is None:
         print("[INFO] No PyPI mirror found. Skipping publish.")
         return
-
-    if len(targets) > 1:
-        raise RuntimeError("Multiple PyPI mirrors found; refusing to publish.")
 
     tags = head_semver_tags(cwd=repo_dir)
     if not tags:
@@ -100,8 +149,6 @@ def publish(
         return
 
     tag = max(tags, key=SemVer.parse)
-    target = targets[0]
-
     print(f"[INFO] Publishing {target.project} for tag {tag}")
 
     if preview:
@@ -112,6 +159,33 @@ def publish(
         _upload(target, os.path.abspath(repo_dir), out, interactive, allow_prompt)
 
     print("[INFO] Publish completed.")
+
+
+def _pypi_token(host: str, interactive: bool, allow_prompt: bool) -> str:
+    """
+    Args:
+        host: the host of the project.
+        interactive: allow interactive token resolution.
+        allow_prompt: allow prompting for the token.
+
+    Returns:
+        The token of the OS user, one for all of the user's projects.
+
+    Raises:
+        PublishError: There is none.
+    """
+    options = ResolutionOptions(
+        interactive=interactive,
+        allow_prompt=allow_prompt,
+        save_prompt_token_to_keyring=True,
+    )
+    try:
+        found = TokenResolver().get_token(
+            provider_kind="pypi", host=host, owner=None, options=options
+        )
+    except CredentialError as exc:
+        raise PublishError(str(exc)) from exc
+    return found.token
 
 
 def _upload(
@@ -125,49 +199,35 @@ def _upload(
             the working directory of every child process.
         interactive: allow interactive token resolution.
         allow_prompt: allow prompting for the token.
+
+    Raises:
+        PublishError: A tool or the token is missing, the build or the upload
+            failed, or the build made a package of another project.
     """
     env = _child_env(repo_dir)
     _require_tool("build", out, env)
     _require_tool("twine", out, env)
 
-    subprocess.run(
-        [sys.executable, "-m", "build", "--outdir", out, repo_dir],
-        cwd=out,
-        env=env,
-        check=True,
-    )
+    _run_tool("build", "--outdir", out, repo_dir, cwd=out, env=env)
 
-    artifacts = sorted(os.path.join(out, name) for name in os.listdir(out))
+    artifacts = sorted(os.listdir(out))
     if not artifacts:
-        raise RuntimeError("No build artifacts found.")
+        raise PublishError("The build left no artifacts.")
+    foreign = [name for name in artifacts if not belongs_to(name, target.project)]
+    if foreign:
+        raise PublishError(
+            f"The build made {', '.join(foreign)}, but {MIRRORS} names the PyPI "
+            f"project {target.project}. Nothing was uploaded."
+        )
 
-    resolver = TokenResolver()
-
-    # Store PyPI token per OS user (keyring is already user-scoped).
-    # Do NOT scope by project name.
-    token = resolver.get_token(
-        provider_kind="pypi",
-        host=target.host,
-        owner=None,
-        options=ResolutionOptions(
-            interactive=interactive,
-            allow_prompt=allow_prompt,
-            save_prompt_token_to_keyring=True,
-        ),
-    ).token
-
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "twine",
-            "upload",
-            "--non-interactive",
-            "--repository-url",
-            UPLOAD_URLS[target.host],
-            *artifacts,
-        ],
+    token = _pypi_token(target.host, interactive, allow_prompt)
+    _run_tool(
+        "twine",
+        "upload",
+        "--non-interactive",
+        "--repository-url",
+        UPLOAD_URLS[target.host],
+        *(os.path.join(out, name) for name in artifacts),
         cwd=out,
         env={**env, "TWINE_USERNAME": "__token__", "TWINE_PASSWORD": token},
-        check=True,
     )

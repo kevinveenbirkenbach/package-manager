@@ -197,7 +197,7 @@ class TestWorktreeCli(unittest.TestCase):
                 self.assertEqual(run_cleanup.call_args.kwargs["scope"], scope)
                 self.assertTrue(run_cleanup.call_args.kwargs["apply"])
                 self.assertEqual(run_cleanup.call_args.kwargs["hooks"], {})
-                refresh.assert_called_once_with(["/r"])
+                refresh.assert_called_once_with(["/r"], ctx)
 
     def test_orphans_requires_explicit_limits(self) -> None:
         with self.assertRaises(SystemExit):

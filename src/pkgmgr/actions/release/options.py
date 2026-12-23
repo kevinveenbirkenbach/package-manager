@@ -13,8 +13,9 @@ class ReleaseOptions:
       release_type: semver part to bump (major, minor, patch).
       message: release message for the changelogs and the tag.
       preview: only print what would change.
-      force: skip the interactive preview and the branch deletion prompt.
-      close: delete the current branch after the release.
+      force: skip the interactive preview and the question before closing.
+      close: merge the current branch into the main branch and delete it after
+        the release; without effect on a retry.
       retry: re-deploy the existing HEAD release instead of bumping.
     """
 

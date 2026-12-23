@@ -119,6 +119,50 @@ class UpdateDefaultConfigsTests(unittest.TestCase):
                 "original: true\n",
             )
 
+    def _update_from(self, source_dir: Path, dest_dir: Path) -> None:
+        with (
+            patch.object(
+                config_cmd, "_find_defaults_source_dir", return_value=str(source_dir)
+            ),
+            patch("sys.stdout", io.StringIO()),
+        ):
+            config_cmd._update_default_configs(str(dest_dir / "config.yaml"))
+
+    def test_read_only_sources_can_be_copied_again_and_again(self):
+        with tempfile.TemporaryDirectory() as td:
+            source_dir, dest_dir = Path(td, "store"), Path(td, "pkgmgr")
+            source_dir.mkdir()
+            for version in ("one", "two"):
+                source = source_dir / "defaults.yaml"
+                source.unlink(missing_ok=True)
+                source.write_text(f"version: {version}\n", encoding="utf-8")
+                source.chmod(0o444)
+
+                self._update_from(source_dir, dest_dir)
+
+                copied = dest_dir / "defaults.yaml"
+                self.assertEqual(
+                    copied.read_text(encoding="utf-8"), f"version: {version}\n"
+                )
+                self.assertTrue(copied.stat().st_mode & 0o200)
+
+    def test_a_linked_defaults_file_stays_a_link(self):
+        with tempfile.TemporaryDirectory() as td:
+            source_dir, dest_dir = Path(td, "store"), Path(td, "pkgmgr")
+            dotfile = Path(td, "dotfiles.yaml")
+            source_dir.mkdir()
+            dest_dir.mkdir()
+            dotfile.write_text("version: old\n", encoding="utf-8")
+            (dest_dir / "defaults.yaml").symlink_to(dotfile)
+            (source_dir / "defaults.yaml").write_text(
+                "version: new\n", encoding="utf-8"
+            )
+
+            self._update_from(source_dir, dest_dir)
+
+            self.assertTrue((dest_dir / "defaults.yaml").is_symlink())
+            self.assertEqual(dotfile.read_text(encoding="utf-8"), "version: new\n")
+
     def test_prints_warning_and_returns_when_no_source_dir(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -172,7 +216,11 @@ class UserConfigWriteTests(unittest.TestCase):
                     target=config_cmd.handle_config,
                     args=(
                         types.SimpleNamespace(
-                            subcommand="delete", all=False, identifiers=["old"]
+                            subcommand="delete",
+                            all=False,
+                            identifiers=["old"],
+                            preview=False,
+                            list=False,
                         ),
                         types.SimpleNamespace(user_config_path=str(self.path)),
                     ),

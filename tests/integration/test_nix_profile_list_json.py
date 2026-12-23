@@ -24,7 +24,7 @@ class FakeRunner:
     def __init__(self, result):
         self._result = result
 
-    def run(self, ctx, cmd: str, allow_failure: bool = False):
+    def run(self, ctx, cmd: list[str], allow_failure: bool = False):
         return self._result
 
 

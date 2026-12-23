@@ -6,9 +6,10 @@ from typing import Any
 
 from pkgmgr.actions.changelog import generate_changelog
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.selection import lacks_named_checkout
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries import get_tags
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.version.semver import extract_semver_from_tags
 
@@ -89,13 +90,10 @@ def handle_changelog(
     print("=================")
 
     for repo in selected:
-        # Resolve repository directory
-        repo_dir = repo.get("directory")
-        if not repo_dir:
-            try:
-                repo_dir = get_repo_dir(ctx.repositories_base_dir, repo)
-            except (AttributeError, KeyError, TypeError):
-                repo_dir = None
+        try:
+            repo_dir = resolve_repo_dir(ctx.repositories_base_dir, repo)
+        except (AttributeError, KeyError, TypeError):
+            repo_dir = None
 
         identifier = get_repo_identifier(repo, ctx.all_repositories)
 
@@ -164,3 +162,5 @@ def handle_changelog(
         print()
         print(changelog_text)
         print()
+    if lacks_named_checkout(args, ctx, selected):
+        sys.exit(1)

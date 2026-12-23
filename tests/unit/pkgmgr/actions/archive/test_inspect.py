@@ -46,6 +46,20 @@ class TestCountUncheckedItems(unittest.TestCase):
             )
             self.assertEqual(count_unchecked_items(path), 3)
 
+    def test_counts_open_items_in_ordered_lists_and_quotes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "001-x.md"
+            for item in (
+                "1. [ ] ordered",
+                "12) [ ] ordered",
+                "> - [ ] quoted",
+                "> > 1. [ ] quoted twice",
+                "1. - [ ] bullet in an ordered item",
+            ):
+                with self.subTest(item):
+                    path.write_text(f"# 001 - Open\n\n{item}\n1. [x] done\n")
+                    self.assertEqual(count_unchecked_items(path), 1)
+
     def test_ignores_non_task_dashes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "001-x.md"

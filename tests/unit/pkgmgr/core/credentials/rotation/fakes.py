@@ -33,6 +33,8 @@ class FakeIO:
             order whose last one repeats; unmatched commands exit 0.
         interactive_codes: argv prefix -> exit code of an interactive command.
         http_code: the status every HTTP probe returns.
+        http: the URL and basic auth of every HTTP probe.
+        http_headers: the headers of every HTTP probe.
     """
 
     secrets: list[str] = field(default_factory=list)
@@ -50,6 +52,7 @@ class FakeIO:
     keyring: dict[tuple[str, str], str] = field(default_factory=dict)
     http_code: int = 200
     http: list[tuple[str, tuple[str, str] | None]] = field(default_factory=list)
+    http_headers: list[dict[str, str]] = field(default_factory=list)
 
     def say(self, text: str) -> None:
         self.said.append(text)
@@ -99,8 +102,14 @@ class FakeIO:
     def open_url(self, url: str) -> None:
         self.opened.append(url)
 
-    def http_status(self, url: str, basic_auth: tuple[str, str] | None = None) -> int:
+    def http_status(
+        self,
+        url: str,
+        basic_auth: tuple[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> int:
         self.http.append((url, basic_auth))
+        self.http_headers.append(dict(headers or {}))
         return self.http_code
 
     @staticmethod

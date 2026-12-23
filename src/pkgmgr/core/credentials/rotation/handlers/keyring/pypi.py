@@ -16,6 +16,9 @@ class PypiHandler(KeyringTokenHandler):
     def request(self, ctx: RotationContext) -> TokenRequest:
         return TokenRequest(provider_kind="pypi", host="pypi.org", owner=None)
 
+    def tries(self, target: str | None) -> bool:
+        return False
+
     def verify(self, ctx: RotationContext) -> bool:
         if not super().verify(ctx):
             return False

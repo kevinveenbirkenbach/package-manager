@@ -7,6 +7,8 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import TypeVar
 
+from pkgmgr.core.text import visible
+
 ACTION_REQUIRED = "action_required"
 
 T = TypeVar("T")
@@ -55,12 +57,13 @@ class WorkflowRun:
 def shown(value: object) -> str:
     """
     Args:
-        value: a run field that GitHub may leave null or empty.
+        value: a run field that GitHub may leave null or empty, and that the
+            author of a fork may have chosen, such as a branch name.
 
     Returns:
-        The value as text, ``-`` for null or empty.
+        The value as visible text, ``-`` for null or empty.
     """
-    return "-" if value in (None, "") else str(value)
+    return "-" if value in (None, "") else visible(str(value))
 
 
 def validate_owner(owner: str) -> str:
@@ -128,7 +131,7 @@ def _gh(args: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def _error_message(proc: subprocess.CompletedProcess[str]) -> str:
-    detail = proc.stderr.strip()
+    detail = "; ".join(filter(None, map(str.strip, proc.stderr.splitlines())))
     if detail:
         return detail
     try:
@@ -168,8 +171,8 @@ def _listed(endpoint: str) -> list[str]:
 
 
 def _is_login(owner: str) -> bool:
-    proc = _gh(["api", "user", "--jq", ".login"])
-    return proc.returncode == 0 and proc.stdout.strip().lower() == owner.lower()
+    login = _api(["user", "--jq", ".login"], "user")
+    return login.strip().lower() == owner.lower()
 
 
 def _org_repositories(owner: str) -> list[str]:
@@ -189,11 +192,13 @@ def owner_repositories(owner: str) -> list[str]:
         owner: GitHub login of a user or an organization.
 
     Returns:
-        Sorted OWNER/REPO names of its non-archived repositories, the
-        private ones included when ``owner`` is the authenticated login.
+        Sorted OWNER/REPO names of its non-archived repositories that the gh
+        login can see; of another user these are the public ones.
 
     Raises:
-        WorkflowRunError: when neither the org nor the user listing works.
+        WorkflowRunError: when neither the org nor the user listing works, or
+            when the org listing fails otherwise than with a 404, since the user
+            listing of an organization leaves its private repositories out.
     """
     validate_owner(owner)
     failures = []
@@ -202,8 +207,11 @@ def owner_repositories(owner: str) -> list[str]:
             return sorted(listing(owner))
         except WorkflowRunError as exc:
             failures.append(str(exc))
+            if "HTTP 404" not in str(exc):
+                break
     raise WorkflowRunError(
-        f"cannot list the repositories of {owner}: {'; '.join(failures)}"
+        f"cannot list the repositories of {owner}, name them with --repos: "
+        f"{'; '.join(failures)}"
     )
 
 
@@ -234,7 +242,7 @@ def _open_pull_numbers(repo: str, head_sha: str) -> tuple[int, ...]:
 
 
 def _to_run(repo: str, raw: dict) -> WorkflowRun:
-    numbers = tuple(pr["number"] for pr in raw["pull_requests"])
+    numbers = tuple(pr["number"] for pr in raw["pull_requests"] or [])
     if not numbers and raw["event"].startswith("pull_request"):
         numbers = _open_pull_numbers(repo, raw["head_sha"])
     return WorkflowRun(

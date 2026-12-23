@@ -20,7 +20,8 @@ class NixProfileListReader:
         return m.group(1) if m else raw
 
     def entries(self, ctx: RepoContext) -> list[tuple[int, str]]:
-        res = self._runner.run(ctx, "nix profile list", allow_failure=True)
+        cmd = ["nix", "profile", "list"]
+        res = self._runner.run(ctx, cmd, allow_failure=True)
         if res.returncode != 0:
             return []
 

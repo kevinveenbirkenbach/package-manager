@@ -1,10 +1,19 @@
+import io
+import os
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from pkgmgr.actions.install.context import RepoContext
 from pkgmgr.actions.install.installers.os_packages.rpm_spec import (
     RpmSpecInstaller,
 )
+from tests.support.git_sandbox import isolated_root
+from tests.support.programs import fake_programs
+
+BUILT = "demo-1.0-1.noarch.rpm"
 
 
 class TestRpmSpecInstaller(unittest.TestCase):
@@ -56,68 +65,51 @@ class TestRpmSpecInstaller(unittest.TestCase):
         mock_which.return_value = "/usr/bin/rpmbuild"
         self.assertFalse(self.installer.supports(self.ctx))
 
-    @patch.object(RpmSpecInstaller, "_prepare_source_tarball")
-    @patch("pkgmgr.actions.install.installers.os_packages.rpm_spec.run_command")
-    @patch("glob.glob")
-    @patch("shutil.which")
-    def test_run_builds_and_installs_rpms(
-        self,
-        mock_which,
-        mock_glob,
-        mock_run_command,
-        mock_prepare_source_tarball,
-    ):
+
+class RpmBuildTests(unittest.TestCase):
+    def setUp(self) -> None:
+        root = Path(isolated_root(self, {}))
+        self.repo = root / "demo"
+        self.repo.mkdir()
+        self.packages = root / "home" / "rpmbuild" / "RPMS" / "noarch"
+        self.packages.mkdir(parents=True)
+        for name in (BUILT, "demo-0.9-1.noarch.rpm", "sibling-1.0-1.noarch.rpm"):
+            earlier = self.packages / name
+            earlier.touch()
+            os.utime(earlier, (0, 0))
+
+    def _install(self, spec: str) -> list[list[str]]:
         """
-        run() should:
+        Args:
+            spec: the name of the repository's .spec file.
 
-        1. Determine the .spec file in the repo.
-        2. Call _prepare_source_tarball() once with ctx and spec path.
-        3. Install build dependencies via dnf/yum-builddep/yum.
-        4. Call rpmbuild -ba <spec>.
-        5. Find built RPMs via glob.
-        6. Install built RPMs via dnf/yum/rpm (here: dnf).
+        Returns:
+            The programs that were called; the build writes BUILT.
         """
+        (self.repo / spec).write_text("Name: demo\nVersion: 1.0\n", encoding="utf-8")
+        build = f"echo built > '{self.packages / BUILT}'"
+        calls = fake_programs(self, {"sudo": "", "dnf": "", "rpmbuild": build})
+        with redirect_stdout(io.StringIO()):
+            RpmSpecInstaller().run(
+                SimpleNamespace(repo_dir=str(self.repo), preview=False)
+            )
+        return calls()
 
-        # glob.glob is used twice: once for *.spec, once for built RPMs.
-        def glob_side_effect(pattern, recursive=False):
-            if pattern.endswith("*.spec"):
-                return ["/tmp/repo/package-manager.spec"]
-            if "rpmbuild/RPMS" in pattern:
-                return ["/home/user/rpmbuild/RPMS/x86_64/package-manager-0.1.1.rpm"]
-            return []
-
-        mock_glob.side_effect = glob_side_effect
-
-        def which_side_effect(name):
-            if name == "rpmbuild":
-                return "/usr/bin/rpmbuild"
-            if name == "dnf":
-                return "/usr/bin/dnf"
-            if name == "rpm":
-                return "/usr/bin/rpm"
-            return None
-
-        mock_which.side_effect = which_side_effect
-
-        self.installer.run(self.ctx)
-
-        # _prepare_source_tarball must have been called with the resolved spec path.
-        mock_prepare_source_tarball.assert_called_once_with(
-            self.ctx,
-            "/tmp/repo/package-manager.spec",
+    def test_only_the_packages_of_this_build_are_installed(self) -> None:
+        self.assertEqual(
+            self._install("demo.spec"),
+            [
+                ["sudo", "dnf", "builddep", "-y", "./demo.spec"],
+                ["rpmbuild", "-ba", "./demo.spec"],
+                ["sudo", "dnf", "install", "-y", str(self.packages / BUILT)],
+            ],
         )
 
-        # Collect all command strings passed to run_command.
-        cmds = [c[0][0] for c in mock_run_command.call_args_list]
+    def test_a_file_name_is_never_taken_for_a_command(self) -> None:
+        spec = "a;:>injected;$(:>injected).spec"
 
-        # 1) build dependencies (dnf builddep)
-        self.assertTrue(any("builddep -y" in cmd for cmd in cmds))
-
-        # 2) rpmbuild -ba <spec>
-        self.assertTrue(any(cmd.startswith("rpmbuild -ba ") for cmd in cmds))
-
-        # 3) installation via dnf: "sudo dnf install -y <rpms>"
-        self.assertTrue(any(cmd.startswith("sudo dnf install -y ") for cmd in cmds))
+        self.assertIn(["rpmbuild", "-ba", f"./{spec}"], self._install(spec))
+        self.assertFalse((self.repo / "injected").exists())
 
 
 if __name__ == "__main__":

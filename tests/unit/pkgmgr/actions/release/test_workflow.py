@@ -9,7 +9,11 @@ from unittest.mock import patch
 
 from pkgmgr.actions.release.git_ops import ensure_head_tree
 from pkgmgr.actions.release.options import ReleaseOptions
-from pkgmgr.actions.release.workflow import _release_impl, release
+from pkgmgr.actions.release.workflow import (
+    ReleaseCancelledError,
+    _release_impl,
+    release,
+)
 
 TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 OTHER = "0" * 40
@@ -52,7 +56,8 @@ class TestWorkflowReleaseEntryPoint(unittest.TestCase):
     def test_release_interactive_decline_runs_only_preview(
         self, _mock_isatty, _mock_confirm, mock_impl
     ) -> None:
-        release(ReleaseOptions(expect_tree=None))
+        with self.assertRaises(ReleaseCancelledError):
+            release(ReleaseOptions(expect_tree=None))
 
         self.assertEqual(mock_impl.call_count, 1)
         self.assertTrue(mock_impl.call_args_list[0].args[0].preview)

@@ -4,6 +4,8 @@ import json
 import sys
 
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.core.prompt import confirmed
+from pkgmgr.core.text import visible
 from pkgmgr.github.workflow_runs import (
     Failures,
     WorkflowRun,
@@ -48,15 +50,15 @@ def _pulls(run: WorkflowRun) -> str:
 
 def _print_run(run: WorkflowRun) -> None:
     print(f"{run.repo} run {run.run_id}: {shown(run.workflow)}")
-    print(f"  event {run.event}, branch {shown(run.branch)}, PR {_pulls(run)}")
-    print(f"  actor {run.actor}, created {run.created_at}")
-    print(f"  {run.url}")
+    print(f"  event {shown(run.event)}, branch {shown(run.branch)}, PR {_pulls(run)}")
+    print(f"  actor {shown(run.actor)}, created {shown(run.created_at)}")
+    print(f"  {shown(run.url)}")
     print(f"  approve: {run.approve_command}")
 
 
 def _report(errors: Failures) -> None:
     for name, error in errors:
-        print(f"[ERROR] {name}: {error}", file=sys.stderr)
+        print(f"[ERROR] {name}: {visible(error)}", file=sys.stderr)
 
 
 def _show(runs: list[WorkflowRun], scanned: int, as_json: bool) -> None:
@@ -65,7 +67,10 @@ def _show(runs: list[WorkflowRun], scanned: int, as_json: bool) -> None:
         return
     for run in runs:
         _print_run(run)
-    print(f"[actions] {len(runs)} run(s) await approval in {scanned} repositories.")
+    print(
+        f"[actions] {len(runs)} run(s) await approval in {scanned} repositories "
+        "that your gh login can see."
+    )
 
 
 def _pending(args, ctx: CLIContext) -> int:
@@ -85,11 +90,7 @@ def _confirm(yes: bool) -> bool:
         return True
     if not sys.stdin.isatty():
         raise WorkflowRunError("no TTY to confirm on; rerun with --yes")
-    try:
-        answer = input("Approve this run? [y/N] ")
-    except EOFError:
-        return False
-    return answer.strip().lower() in ("y", "yes")
+    return confirmed("Approve this run?")
 
 
 def _approve(args) -> int:
@@ -99,16 +100,16 @@ def _approve(args) -> int:
     print(f"Repository: {run.repo}")
     print(f"Run:        {run.run_id}")
     print(f"Workflow:   {shown(run.workflow)}")
-    print(f"Event:      {run.event}")
+    print(f"Event:      {shown(run.event)}")
     print(f"Branch:     {shown(run.branch)}")
     print(f"PR:         {_pulls(run)}")
-    print(f"Actor:      {run.actor}")
-    print(f"Head:       {run.head_sha[:7]}")
+    print(f"Actor:      {shown(run.actor)}")
+    print(f"Head:       {shown(run.head_sha[:7])}")
     if not _confirm(args.yes):
         print("[actions] Aborted; nothing approved.")
         return 1
     approve_run(run)
-    print(f"[actions] Approved run {run.run_id}: {run.url}")
+    print(f"[actions] Approved run {run.run_id}: {shown(run.url)}")
     return 0
 
 
@@ -128,7 +129,7 @@ def handle_actions(args, ctx: CLIContext) -> None:
         else:
             code = _approve(args)
     except WorkflowRunError as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {visible(str(exc))}", file=sys.stderr)
         sys.exit(1)
     if code:
         sys.exit(code)

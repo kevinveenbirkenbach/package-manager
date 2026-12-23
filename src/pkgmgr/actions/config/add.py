@@ -6,6 +6,7 @@ from typing import Any, NoReturn
 
 from pkgmgr.core.config.load import _repo_key, load_user_config
 from pkgmgr.core.config.save import save_user_config, user_config_lock
+from pkgmgr.core.prompt import ask, confirmed
 
 REQUIRED_FIELDS = ("provider", "account", "repository")
 OPTIONAL_FIELDS = ("command", "description", "replacement", "alias")
@@ -125,7 +126,7 @@ def config_add(args: Namespace, config, user_config_path: str) -> None:
 
     Raises:
         SystemExit: Status 2 without flags outside a terminal, or as raised
-            by the flag path.
+            by the flag path or the interactive flow.
     """
     if args.entry_no_command and args.entry_command:
         _fail(2, "config add: --command and --no-command exclude each other")
@@ -147,38 +148,38 @@ def _ask_command() -> dict[str, str | None]:
         {"command": <name>} for a typed command, {"command": None} when the
         user declares the repository has none, {} to auto-detect it.
     """
-    command = input("Command (optional, leave blank to auto-detect): ").strip()
+    command = ask("Command (optional, leave blank to auto-detect): ")
     if command:
         return {"command": command}
-    none = input("Does this repository have no command at all? (y/N): ")
-    return {"command": None} if none.strip().lower() == "y" else {}
+    absent = confirmed("Does this repository have no command at all?")
+    return {"command": None} if absent else {}
 
 
 def interactive_add(config, USER_CONFIG_PATH: str):
-    """Interactively prompt the user to add a new repository entry to the user config."""
+    """
+    Interactively prompt the user to add a new repository entry to the user config.
+
+    Raises:
+        SystemExit: Status 1 when the user does not confirm the entry.
+        EOFError: The input is closed before every question is answered.
+    """
     print("Adding a new repository configuration entry.")
     new_entry = {}
-    new_entry["provider"] = input("Provider (e.g., github.com): ").strip()
-    new_entry["account"] = input("Account (e.g., yourusername): ").strip()
-    new_entry["repository"] = input("Repository name (e.g., mytool): ").strip()
+    new_entry["provider"] = ask("Provider (e.g., github.com): ")
+    new_entry["account"] = ask("Account (e.g., yourusername): ")
+    new_entry["repository"] = ask("Repository name (e.g., mytool): ")
     new_entry.update(_ask_command())
-    new_entry["description"] = input("Description (optional): ").strip()
-    new_entry["replacement"] = input("Replacement (optional): ").strip()
-    new_entry["alias"] = input("Alias (optional): ").strip()
-    # Allow the user to mark this entry as ignored.
-    ignore_val = input("Ignore this entry? (y/N): ").strip().lower()
-    if ignore_val == "y":
+    new_entry["description"] = ask("Description (optional): ")
+    new_entry["replacement"] = ask("Replacement (optional): ")
+    new_entry["alias"] = ask("Alias (optional): ")
+    if confirmed("Ignore this entry?"):
         new_entry["ignore"] = True
 
     print("\nNew entry:")
     for key, value in new_entry.items():
         if value != "":
             print(f"{key}: {value}")
-    confirm = input("Add this entry to user config? (y/N): ").strip().lower()
-    if confirm == "y":
-        with user_config_lock(USER_CONFIG_PATH):
-            _append_entry(
-                _load_user_config(USER_CONFIG_PATH), new_entry, USER_CONFIG_PATH
-            )
-    else:
-        print("Entry not added.")
+    if not confirmed("Add this entry to user config?"):
+        _fail(1, "config add: the entry was not added, nothing was changed")
+    with user_config_lock(USER_CONFIG_PATH):
+        _append_entry(_load_user_config(USER_CONFIG_PATH), new_entry, USER_CONFIG_PATH)

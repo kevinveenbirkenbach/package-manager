@@ -12,7 +12,8 @@ def add_gc_subparser(subparsers: argparse._SubParsersAction) -> None:
         "gc",
         help=(
             "Garbage-collect the current repository, or every one with --all: "
-            "worktree cleanup and branch cleanup in one pass (dry-run unless --apply)"
+            "worktree cleanup and branch cleanup in one pass (dry-run unless "
+            "--apply or, with --risk, --pick)"
         ),
     )
     add_apply_options(gc)
@@ -77,8 +78,9 @@ def _add_risk_options(gc: argparse.ArgumentParser) -> None:
         default=[],
         metavar="KIND:NAME",
         help=(
-            "With --risk: remove exactly this low or medium plan item after "
-            "its own re-check; repeatable; worktree, image, build-cache, "
+            "With --risk: remove exactly this low or medium plan item at once, "
+            "also without --apply, after its own re-check; repeatable; "
+            "worktree, image, build-cache, "
             "container and tmp items delete only as low and branch, stale and "
             "volume items never, so a medium pick of those ends skipped; only "
             "compose, nix, ignored, registration and remote-ref items act on a "

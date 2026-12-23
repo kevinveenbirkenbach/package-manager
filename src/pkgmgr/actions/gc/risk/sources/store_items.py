@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 
+from pkgmgr.actions.branch.sweep.holds.losses import submodule_history
 from pkgmgr.actions.branch.sweep.probes import _describe, _git
 from pkgmgr.actions.branch.sweep.worktrees import _has_submodules
 from pkgmgr.actions.gc.report.walk import walk
@@ -181,7 +182,7 @@ def _clone_reason(path: str, lenders: dict[str, list[str]]) -> str:
     unpushed = _git(list(UNPUSHED), path)
     if unpushed != "0":
         return f"{unpushed} commits on no remote-tracking ref"
-    return KEPT_CLONE
+    return submodule_history(os.path.join(path, ".git")) or KEPT_CLONE
 
 
 def _objects_item(root: str, lenders: dict[str, list[str]]) -> dict:

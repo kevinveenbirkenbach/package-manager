@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
-from .envfiles import atomic_write
+from pkgmgr.core.lock import write_atomic
+
 from .errors import RotationError
 
 SAFE_PLAIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/+=@-]*$")
@@ -37,7 +39,7 @@ def _encode(value: str, old_raw: str) -> str:
 
 def _find(path: Path, key: str) -> tuple[list[str], int, re.Match[str]]:
     try:
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
     except (OSError, UnicodeDecodeError) as exc:
         raise RotationError(f"Cannot read {path}.") from exc
     pattern = _line_pattern(key)
@@ -69,12 +71,30 @@ def read_value(path: Path, key: str) -> str:
     return _decode(match.group("value") or "")
 
 
+def require_writable(path: Path) -> None:
+    """
+    Args:
+        path: the YAML inventory file, or a symlink to it.
+
+    Raises:
+        RotationError: its directory takes no new file, so write_value would
+            fail.
+    """
+    folder = os.path.dirname(os.path.realpath(path))
+    if not os.access(folder, os.W_OK | os.X_OK):
+        raise RotationError(f"Cannot write into {folder}, so {path} would stay old.")
+
+
 def write_value(path: Path, key: str, value: str) -> None:
     """
     Args:
-        path: the YAML inventory file; every other byte stays as it is.
+        path: the YAML inventory file, or a symlink to it, which is kept;
+            every other byte stays as it is.
         key: the top-level key whose value is replaced in place.
         value: the new value, quoted like the old one where possible.
+
+    Raises:
+        RotationError: the file cannot be written.
     """
     lines, index, match = _find(path, key)
     encoded = _encode(value, match.group("value") or "")
@@ -82,4 +102,7 @@ def write_value(path: Path, key: str, value: str) -> None:
     if tail.startswith("#"):
         tail = " " + tail
     lines[index] = f"{match.group('head')}{encoded}{tail}{match.group('eol')}"
-    atomic_write(path, "".join(lines))
+    try:
+        write_atomic(os.path.realpath(path), "".join(lines))
+    except OSError as exc:
+        raise RotationError(f"Cannot write {path}: {exc.strerror}.") from exc

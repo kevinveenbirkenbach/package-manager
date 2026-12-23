@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 from typing import TYPE_CHECKING
 
@@ -78,10 +79,10 @@ class NixFlakeInstaller(BaseInstaller):
     def _install_only(
         self, ctx: RepoContext, output: str, allow_failure: bool
     ) -> None:
-        install_cmd = f"nix profile install {self._installable(ctx, output)}"
+        install_cmd = ["nix", "profile", "install", self._installable(ctx, output)]
 
         if not ctx.quiet:
-            print(f"[nix] install: {install_cmd}")
+            print(f"[nix] install: {shlex.join(install_cmd)}")
 
         res = self._retry.run_with_retry(ctx, self._runner, install_cmd)
         if res.returncode == 0:
@@ -216,7 +217,7 @@ class NixFlakeInstaller(BaseInstaller):
         return "no longer supports indices" in s or "does not support indices" in s
 
     def _upgrade_index(self, ctx: RepoContext, idx: int) -> bool:
-        cmd = f"nix profile upgrade --refresh {idx}"
+        cmd = ["nix", "profile", "upgrade", "--refresh", str(idx)]
         res = self._runner.run(ctx, cmd, allow_failure=True)
 
         if self._stderr_says_indices_unsupported(getattr(res, "stderr", "")):
@@ -229,7 +230,8 @@ class NixFlakeInstaller(BaseInstaller):
         return res.returncode == 0
 
     def _remove_index(self, ctx: RepoContext, idx: int) -> None:
-        res = self._runner.run(ctx, f"nix profile remove {idx}", allow_failure=True)
+        cmd = ["nix", "profile", "remove", str(idx)]
+        res = self._runner.run(ctx, cmd, allow_failure=True)
 
         if self._stderr_says_indices_unsupported(getattr(res, "stderr", "")):
             self._indices_supported = False
@@ -248,4 +250,5 @@ class NixFlakeInstaller(BaseInstaller):
             )
 
         for t in tokens:
-            self._runner.run(ctx, f"nix profile remove {t}", allow_failure=True)
+            cmd = ["nix", "profile", "remove", "--", t]
+            self._runner.run(ctx, cmd, allow_failure=True)

@@ -64,12 +64,12 @@ class DebianControlInstaller(BaseInstaller):
         pattern = os.path.join(parent, "*.deb")
         return sorted(glob.glob(pattern))
 
-    def _privileged_prefix(self) -> str | None:
+    def _privileged_prefix(self) -> list[str] | None:
         """
         Determine how to run privileged commands:
 
-          - If 'sudo' is available, return 'sudo '.
-          - If we are running as root (e.g. inside CI/container), return ''.
+          - If 'sudo' is available, return ['sudo'].
+          - If we are running as root (e.g. inside CI/container), return [].
           - Otherwise, return None, meaning we cannot safely elevate.
 
         Callers are responsible for handling the None case (usually by
@@ -85,9 +85,9 @@ class DebianControlInstaller(BaseInstaller):
             is_root = False
 
         if sudo_path is not None:
-            return "sudo "
+            return ["sudo"]
         if is_root:
-            return ""
+            return []
         return None
 
     def _install_build_dependencies(self, ctx: RepoContext) -> None:
@@ -119,14 +119,14 @@ class DebianControlInstaller(BaseInstaller):
 
         # Update package lists first for reliable build-dep resolution.
         run_command(
-            f"{prefix}apt-get update",
+            [*prefix, "apt-get", "update"],
             cwd=ctx.repo_dir,
             preview=ctx.preview,
         )
 
         # Install build dependencies based on debian/control in the current tree.
         # `apt-get build-dep ./` uses the source in the current directory.
-        builddep_cmd = f"{prefix}apt-get build-dep -y ./"
+        builddep_cmd = [*prefix, "apt-get", "build-dep", "-y", "./"]
         run_command(builddep_cmd, cwd=ctx.repo_dir, preview=ctx.preview)
 
     def run(self, ctx: RepoContext) -> None:
@@ -146,7 +146,7 @@ class DebianControlInstaller(BaseInstaller):
         self._install_build_dependencies(ctx)
 
         # 2) Build the package
-        build_cmd = "dpkg-buildpackage -b -us -uc"
+        build_cmd = ["dpkg-buildpackage", "-b", "-us", "-uc"]
         run_command(build_cmd, cwd=ctx.repo_dir, preview=ctx.preview)
 
         # 3) Locate built .deb files
@@ -169,6 +169,6 @@ class DebianControlInstaller(BaseInstaller):
             return
 
         # 4) Install .deb files
-        install_cmd = prefix + "dpkg -i " + " ".join(os.path.basename(d) for d in debs)
+        packages = [f"./{os.path.basename(deb)}" for deb in debs]
         parent = os.path.dirname(ctx.repo_dir)
-        run_command(install_cmd, cwd=parent, preview=ctx.preview)
+        run_command([*prefix, "dpkg", "-i", *packages], cwd=parent, preview=ctx.preview)

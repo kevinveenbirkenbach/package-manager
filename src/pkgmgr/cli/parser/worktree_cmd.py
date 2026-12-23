@@ -57,26 +57,13 @@ def _add_flow_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
     flow.add_argument("--json", action="store_true", help="Print the flow as JSON")
 
 
-def add_worktree_subparsers(subparsers: argparse._SubParsersAction) -> None:
-    worktree_parser = subparsers.add_parser(
-        "worktree",
-        help=(
-            "Worktree utilities: create, keep a merge flow, clean up and find "
-            "abandoned worktrees"
-        ),
-    )
-    worktree_subparsers = worktree_parser.add_subparsers(
-        dest="subcommand",
-        help="Worktree subcommands",
-        required=True,
-    )
-
+def _add_up_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
     up = worktree_subparsers.add_parser(
         "up",
         help=(
             "Check a branch out under <directories.worktrees>/<host>/<owner>/"
-            "<repo>/<branch>, assign a slot and run `make worktree-init SLOT=<n>` "
-            "when the project defines it"
+            "<repo>/<branch>, assign a slot and run the worktree-init hook that "
+            "the pkgmgr config pins for the repository"
         ),
     )
     up.add_argument("name", help="Branch to check out; created when it exists nowhere")
@@ -96,20 +83,8 @@ def add_worktree_subparsers(subparsers: argparse._SubParsersAction) -> None:
     _add_flow_options(up, "default: the base, for push its local branch")
     up.add_argument("--json", action="store_true", help="Print the result as JSON")
 
-    _add_flow_parser(worktree_subparsers)
 
-    cleanup = worktree_subparsers.add_parser(
-        "cleanup",
-        help=(
-            "Remove clean worktrees whose commits are merged or pushed: "
-            "`make worktree-fini`, compose stack, checkout; the branch stays "
-            "(dry-run unless --apply)"
-        ),
-    )
-    add_apply_options(cleanup)
-    add_scan_options(cleanup)
-    add_min_age_option(cleanup)
-
+def _add_orphans_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
     orphans = worktree_subparsers.add_parser(
         "orphans",
         help="List merged and abandoned branches and worktrees with a proposal each",
@@ -130,3 +105,36 @@ def add_worktree_subparsers(subparsers: argparse._SubParsersAction) -> None:
         help="Rows per class in the text table; 0 prints the counts only",
     )
     orphans.add_argument("--json", action="store_true", help="Print every row as JSON")
+
+
+def add_worktree_subparsers(subparsers: argparse._SubParsersAction) -> None:
+    worktree_parser = subparsers.add_parser(
+        "worktree",
+        help=(
+            "Worktree utilities: create, keep a merge flow, clean up and find "
+            "abandoned worktrees"
+        ),
+    )
+    worktree_subparsers = worktree_parser.add_subparsers(
+        dest="subcommand",
+        help="Worktree subcommands",
+        required=True,
+    )
+    _add_up_parser(worktree_subparsers)
+    _add_flow_parser(worktree_subparsers)
+
+    cleanup = worktree_subparsers.add_parser(
+        "cleanup",
+        help=(
+            "Remove clean worktrees whose commits are merged or pushed: the "
+            "pinned worktree-fini hook, the stopped compose stack, its volumes "
+            "only when the branch is merged, and the checkout; the branch stays. "
+            "A worktree with a running stack, an ignored secret or another "
+            "checkout inside is kept (dry-run unless --apply)"
+        ),
+    )
+    add_apply_options(cleanup)
+    add_scan_options(cleanup)
+    add_min_age_option(cleanup)
+
+    _add_orphans_parser(worktree_subparsers)

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -9,16 +8,16 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from pkgmgr.core.git import GitRunError, run
-from pkgmgr.core.git.run import DEFAULT_CONFIG, SCAN_FLAGS, _scan_env
-
-PUSH_SCHEMES = ("https", "ssh")
-_SCP_URL = re.compile(
-    r"[A-Za-z0-9_][A-Za-z0-9._-]*@(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\]):\S+"
+from pkgmgr.core.git.queries import (
+    UNSAFE_CONFIG,
+    get_config_values,
+    local_config,
 )
-_URL_USERINFO = re.compile(r"(?<=://)[^/?#\s]*@")
+from pkgmgr.core.git.run import DEFAULT_CONFIG, SCAN_FLAGS, _scan_env
+from pkgmgr.core.git.urls import PUSH_SCHEMES, redact_urls, url_allowed
+
 TRUSTED_FLAGS = (
     *SCAN_FLAGS,
     "-c",
@@ -35,6 +34,8 @@ TRUSTED_FLAGS = (
     "-c",
     "fetch.recurseSubmodules=false",
 )
+HEADS = "refs/heads/"
+TAGS = "refs/tags/"
 _FILE_PROTOCOL = ("-c", "protocol.file.allow=always")
 CHECKOUT_FETCH_FLAGS = (
     "-c",
@@ -72,6 +73,28 @@ class Target:
         return f"refs/heads/{self.branch}"
 
 
+def refuse_unsafe_config(repo_dir: str) -> None:
+    """
+    Args:
+      repo_dir: checkout about to be signed or pushed.
+
+    Raises:
+      PushRefusedError: the repository's own config, which an agent may have
+        written, sets a key that makes git run a program or reroute the push.
+        Signing and pushing never read that config, so this is only an early
+        refusal; filter drivers stay allowed because git-lfs and git-crypt
+        need them locally.
+
+    """
+    unsafe = local_config(repo_dir, UNSAFE_CONFIG)
+    if unsafe:
+        raise PushRefusedError(
+            f"{repo_dir}: the repository config sets {', '.join(unsafe)}, which can "
+            "run a program or reroute the push; unset it or move it to the global "
+            "config"
+        )
+
+
 def try_git(repo_dir: str, *args: str) -> str | None:
     try:
         return run(list(args), cwd=repo_dir, scan=True)
@@ -79,26 +102,8 @@ def try_git(repo_dir: str, *args: str) -> str | None:
         return None
 
 
-def _config_all(repo_dir: str, key: str) -> list[str]:
-    values = try_git(repo_dir, "config", "-z", "--get-all", key)
-    return values.split("\0")[:-1] if values else []
-
-
 def file_url(path: str) -> str:
     return Path(os.path.abspath(path)).as_uri()
-
-
-def redact_urls(text: str) -> str:
-    """
-    Args:
-      text: a diagnostic that may name remote URLs.
-
-    Returns:
-      The text with the userinfo of every scheme URL, which may carry a
-      password or token, replaced by `***`.
-
-    """
-    return _URL_USERINFO.sub("***@", text)
 
 
 def trusted_env(extra: dict[str, str]) -> dict[str, str]:
@@ -118,12 +123,15 @@ def trusted_env(extra: dict[str, str]) -> dict[str, str]:
     return {**env, **extra}
 
 
-def _tgit_run(tdir: str, args: tuple[str, ...], local: bool) -> bytes:
+def _tgit_run(
+    tdir: str, args: tuple[str, ...], local: bool, stdin: bytes = b""
+) -> bytes:
     """
     Args:
       tdir: the temporary bare repository.
       args: the git arguments.
       local: also allow the file protocol, for transfers with the checkout.
+      stdin: what git reads from its standard input.
 
     Returns:
       The raw stdout.
@@ -143,7 +151,7 @@ def _tgit_run(tdir: str, args: tuple[str, ...], local: bool) -> bytes:
         cmd,
         cwd=tdir,
         env=trusted_env({}),
-        input=b"",
+        input=stdin,
         capture_output=True,
         check=False,
     )
@@ -158,8 +166,8 @@ def _tgit_run(tdir: str, args: tuple[str, ...], local: bool) -> bytes:
     return result.stdout
 
 
-def tgit_bytes(tdir: str, *args: str) -> bytes:
-    return _tgit_run(tdir, args, False)
+def tgit_bytes(tdir: str, *args: str, stdin: bytes = b"") -> bytes:
+    return _tgit_run(tdir, args, False, stdin)
 
 
 def tgit(tdir: str, *args: str) -> str:
@@ -168,13 +176,6 @@ def tgit(tdir: str, *args: str) -> str:
 
 def tgit_local(tdir: str, *args: str) -> str:
     return os.fsdecode(_tgit_run(tdir, args, True)).strip()
-
-
-def _ttry(tdir: str, *args: str) -> str | None:
-    try:
-        return tgit(tdir, *args) or None
-    except GitRunError:
-        return None
 
 
 @contextmanager
@@ -193,26 +194,6 @@ def trusted_repo(repo_dir: str) -> Iterator[str]:
         yield tdir
     finally:
         shutil.rmtree(tdir, ignore_errors=True)
-
-
-def _scheme_url_allowed(url: str) -> bool:
-    if url.split("://", 1)[0] not in PUSH_SCHEMES:
-        return False
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname or ""
-        user = parts.username or ""
-    except ValueError:
-        return False
-    return bool(host) and not host.startswith("-") and not user.startswith("-")
-
-
-def url_allowed(url: str) -> bool:
-    if any(ch.isspace() or not ch.isprintable() for ch in url):
-        return False
-    if "://" not in url:
-        return _SCP_URL.fullmatch(url) is not None
-    return _scheme_url_allowed(url)
 
 
 def _listed_head(repo_dir: str, tdir: str) -> tuple[str, str]:
@@ -256,10 +237,12 @@ def open_target(repo_dir: str, tdir: str) -> Target:
     """
     branch, head = _listed_head(repo_dir, tdir)
     remote = _push_remote(repo_dir, branch)
-    urls = _config_all(repo_dir, f"remote.{remote}.url")
+    urls = get_config_values(f"remote.{remote}.url", cwd=repo_dir)
     if not urls:
         raise PushRefusedError(f"{repo_dir}: remote {remote} has no URL")
-    push_urls = tuple(_config_all(repo_dir, f"remote.{remote}.pushurl") or urls)
+    push_urls = tuple(
+        get_config_values(f"remote.{remote}.pushurl", cwd=repo_dir) or urls
+    )
     for url in (urls[0], *push_urls):
         if not url_allowed(url):
             raise PushRefusedError(
@@ -285,12 +268,39 @@ def copy_head(target: Target, *, tags: bool) -> None:
     )
 
 
-def fetch_heads(
-    target: Target, url: str, names: list[str], prefix: str
+def list_refs(target: Target, url: str, *kinds: str) -> dict[str, str]:
+    """
+    Args:
+      target: the checkout and its temporary repository.
+      url: the remote that is asked.
+      kinds: `--heads` for its branches, `--tags` for its tags.
+
+    Returns:
+      The full name of every such ref with the commit it points to; an
+      annotated tag counts as the commit it names.
+
+    """
+    lines = tgit(target.tdir, "ls-remote", *kinds, "--", url).splitlines()
+    named = (line.partition("\t") for line in lines)
+    return {ref.removesuffix("^{}"): sha for sha, tab, ref in named if tab}
+
+
+def fetch_refs(
+    target: Target, url: str, refs: list[str], prefix: str, listed: dict[str, str]
 ) -> dict[str, str]:
-    wanted = [f"refs/heads/{name}" for name in dict.fromkeys(names)]
-    listed = tgit(target.tdir, "ls-remote", "--", url, *wanted).splitlines()
-    present = {ln.partition("\t")[2] for ln in listed} & set(wanted)
+    """
+    Args:
+      target: the checkout and its temporary repository.
+      url: the remote that is fetched from.
+      refs: the full names wanted; one the remote lacks is left out.
+      prefix: the ref namespace of the temporary repository they are put into.
+      listed: what `list_refs` returned for that remote.
+
+    Returns:
+      The fetched refs with their commits.
+
+    """
+    present = sorted({ref for ref in refs if ref in listed})
     if not present:
         return {}
     tgit(
@@ -302,91 +312,35 @@ def fetch_heads(
         "--no-recurse-submodules",
         "--",
         url,
-        *(f"+{ref}:{prefix}/{ref}" for ref in sorted(present)),
+        *(f"+{ref}:{prefix}/{ref}" for ref in present),
     )
     return {
-        ref[len("refs/heads/") :]: tgit(
-            target.tdir, "rev-parse", "--verify", "--quiet", f"{prefix}/{ref}"
+        ref: tgit(
+            target.tdir,
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            f"{prefix}/{ref}^{{commit}}",
         )
         for ref in present
     }
 
 
-def _upstream_branch(target: Target) -> tuple[str, str] | None:
-    remote = try_git(
-        target.repo_dir, "config", "--get", f"branch.{target.branch}.remote"
-    )
-    merge = try_git(target.repo_dir, "config", "--get", f"branch.{target.branch}.merge")
-    if not remote or remote == "." or not (merge or "").startswith("refs/heads/"):
-        return None
-    return remote, merge[len("refs/heads/") :]
-
-
-def _upstream_tip(target: Target) -> tuple[str | None, str | None]:
-    upstream = _upstream_branch(target)
-    if upstream is None:
-        return None, None
-    remote, name = upstream
-    if remote == target.remote:
-        return name, None
-    urls = _config_all(target.repo_dir, f"remote.{remote}.url")
-    if not urls or not url_allowed(urls[0]):
-        return None, None
-    try:
-        return None, fetch_heads(target, urls[0], [name], "refs/pkgmgr/upstream").get(
-            name
-        )
-    except GitRunError:
-        return None, None
-
-
-def bases(target: Target) -> tuple[str | None, list[str | None]]:
-    """
-    Returns:
-      The push remote's tip of the branch, and the candidate bases in order:
-      that tip, the upstream's tip, then the remote's main and master.
-
-    """
-    upstream_name, upstream_sha = _upstream_tip(target)
-    names = [
-        target.branch,
-        *([upstream_name] if upstream_name else []),
-        "main",
-        "master",
-    ]
-    tips = fetch_heads(target, target.fetch_url, names, "refs/pkgmgr/base")
-    upstream = tips.get(upstream_name) if upstream_name else upstream_sha
-    return tips.get(target.branch), [
-        tips.get(target.branch),
-        upstream,
-        tips.get("main"),
-        tips.get("master"),
-    ]
-
-
-def unpushed_signatures(
-    target: Target, candidates: list[str | None]
-) -> tuple[str, dict[str, str]]:
+def fetch_heads(
+    target: Target, url: str, names: list[str], prefix: str
+) -> dict[str, str]:
     """
     Args:
-      target: the copied checkout.
-      candidates: bases as `bases` returns them; the first with a merge base wins.
+      target: the checkout and its temporary repository.
+      url: the remote that is fetched from.
+      names: the branches wanted; one the remote lacks is left out.
+      prefix: the ref namespace of the temporary repository they are put into.
 
     Returns:
-      The merge base, and the `%G?` signature status of every commit after it.
-
-    Raises:
-      PushRefusedError: no candidate shares history with HEAD.
+      The fetched branches with their commits.
 
     """
-    for tip in candidates:
-        base = tip and _ttry(target.tdir, "merge-base", target.head, tip)
-        if base:
-            lines = tgit(
-                target.tdir, "log", "--format=%H %G?", f"{base}..{target.head}"
-            ).splitlines()
-            return base, dict(line.split() for line in lines)
-    raise PushRefusedError(
-        f"{target.repo_dir}: no {target.remote}/{target.branch}, no upstream and no "
-        f"{target.remote}/main or {target.remote}/master to sign against"
-    )
+    refs = [f"{HEADS}{name}" for name in names]
+    listed = list_refs(target, url, "--heads")
+    fetched = fetch_refs(target, url, refs, prefix, listed)
+    return {ref[len(HEADS) :]: sha for ref, sha in fetched.items()}

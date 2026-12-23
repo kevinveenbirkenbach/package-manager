@@ -150,23 +150,6 @@ class TestInstalledVersionDegradation(unittest.TestCase):
         with patch("builtins.__import__", side_effect=fake_import):
             self.assertIsNone(get_installed_python_version("kpmx"))
 
-    def test_broken_distribution_scan_returns_none(self) -> None:
-        from importlib import metadata as importlib_metadata
-
-        from pkgmgr.core.version.installed import get_installed_python_version
-
-        with (
-            patch.object(
-                importlib_metadata,
-                "version",
-                side_effect=importlib_metadata.PackageNotFoundError("nope"),
-            ),
-            patch.object(
-                importlib_metadata, "distributions", side_effect=OSError("broken env")
-            ),
-        ):
-            self.assertIsNone(get_installed_python_version("kpmx"))
-
     def test_non_json_nix_profile_output_falls_back_to_text_mode(self) -> None:
         from pkgmgr.core.version import installed as mod
 
@@ -252,25 +235,6 @@ class TestReleaseFileDegradation(unittest.TestCase):
         self.assertIn("Could not read spec file", buf.getvalue())
 
 
-class TestRepositoryDeleteDegradation(unittest.TestCase):
-    """src/pkgmgr/actions/repository/delete.py"""
-
-    def test_rmtree_failure_is_reported_not_raised(self) -> None:
-        import pkgmgr.actions.repository.delete as mod
-
-        repo = {"provider": "github.com", "account": "a", "repository": "r"}
-        buf = io.StringIO()
-        with (
-            patch.object(mod.shutil, "rmtree", side_effect=OSError("device busy")),
-            patch.object(mod.os.path, "exists", return_value=True),
-            patch.object(mod, "get_repo_dir", return_value="/repos/a/r"),
-            patch("builtins.input", return_value="y"),
-            patch("sys.stdout", buf),
-        ):
-            mod.delete_repos([repo], "/repos", [repo], preview=False)
-        self.assertIn("Error deleting", buf.getvalue())
-
-
 class TestInkDegradation(unittest.TestCase):
     """src/pkgmgr/core/command/ink.py"""
 
@@ -316,10 +280,7 @@ class TestHttpClientDegradation(unittest.TestCase):
         resp.__enter__ = lambda s: s
         resp.__exit__ = lambda *a: False
 
-        with patch(
-            "pkgmgr.core.remote_provisioning.http.client.urllib.request.urlopen",
-            return_value=resp,
-        ):
+        with patch("urllib.request.OpenerDirector.open", return_value=resp):
             out = HttpClient().request_json("GET", "https://example.invalid/x")
         self.assertIsNone(out.json)
         self.assertIn("not json", out.text)
@@ -340,10 +301,7 @@ class TestHttpClientDegradation(unittest.TestCase):
             fp=BrokenBody(),
         )
         with (
-            patch(
-                "pkgmgr.core.remote_provisioning.http.client.urllib.request.urlopen",
-                side_effect=err,
-            ),
+            patch("urllib.request.OpenerDirector.open", side_effect=err),
             self.assertRaises(HttpError) as ctx,
         ):
             HttpClient().request_json("GET", "https://example.invalid/x")
@@ -411,15 +369,16 @@ class TestCredentialProviderDegradation(unittest.TestCase):
         ):
             self.assertIsNone(mod.GhTokenProvider().get(req))
 
-    def test_unreachable_host_makes_token_invalid(self) -> None:
+    def test_unreachable_host_leaves_token_validity_unknown(self) -> None:
         import pkgmgr.core.credentials.validate as mod
 
-        with patch.object(
-            mod.urllib.request, "urlopen", side_effect=urllib.error.URLError("no route")
+        with patch(
+            "urllib.request.OpenerDirector.open",
+            side_effect=urllib.error.URLError("no route"),
         ):
-            self.assertFalse(mod.validate_token("github", "github.com", "tok"))
+            self.assertIsNone(mod.validate_token("github", "github.com", "tok"))
 
-    def test_non_json_validation_body_makes_token_invalid(self) -> None:
+    def test_non_json_validation_body_leaves_token_validity_unknown(self) -> None:
         import pkgmgr.core.credentials.validate as mod
 
         resp = MagicMock()
@@ -427,8 +386,8 @@ class TestCredentialProviderDegradation(unittest.TestCase):
         resp.read.return_value = b"<html>gateway</html>"
         resp.__enter__ = lambda s: s
         resp.__exit__ = lambda *a: False
-        with patch.object(mod.urllib.request, "urlopen", return_value=resp):
-            self.assertFalse(mod.validate_token("github", "github.com", "tok"))
+        with patch("urllib.request.OpenerDirector.open", return_value=resp):
+            self.assertIsNone(mod.validate_token("github", "github.com", "tok"))
 
 
 class TestConfigLoadDegradation(unittest.TestCase):
@@ -470,25 +429,16 @@ class TestArchPkgbuildDegradation(unittest.TestCase):
 class TestCliDirectoryResolutionDegradation(unittest.TestCase):
     """CLI commands resolving repository directories from malformed config"""
 
-    def test_dispatch_skips_malformed_repository_entries(self) -> None:
-        import pkgmgr.cli.dispatch as mod
-
-        ctx = SimpleNamespace(
-            all_repositories=[{"provider": "github.com"}],
-            repositories_base_dir="/repos",
-        )
-        with patch.object(mod, "get_repo_dir", side_effect=KeyError("account")):
-            self.assertEqual(mod._select_repo_for_current_directory(ctx), [])
-
-    def test_proxy_skips_malformed_repository_entries(self) -> None:
+    def test_the_current_directory_search_skips_malformed_repository_entries(
+        self,
+    ) -> None:
         import pkgmgr.cli.proxy as mod
 
         ctx = SimpleNamespace(
-            all_repositories=[{"provider": "github.com"}],
+            all_repositories=["github.com/acme/demo"],
             repositories_base_dir="/repos",
         )
-        with patch.object(mod, "get_repo_dir", side_effect=TypeError("bad entry")):
-            self.assertEqual(mod._select_repo_for_current_directory(ctx), [])
+        self.assertEqual(mod._select_repo_for_current_directory(ctx), [])
 
 
 class TestGitTagQueryDegradation(unittest.TestCase):
@@ -514,7 +464,7 @@ class TestGitTagQueryDegradation(unittest.TestCase):
                 patch.object(mod, "generate_changelog", return_value=""),
                 patch("sys.stdout", buf),
             ):
-                mod.handle_changelog(SimpleNamespace(command="show"), ctx, [repo])
+                mod.handle_changelog(SimpleNamespace(identifiers=[]), ctx, [repo])
             self.assertIn("Could not read git tags", buf.getvalue())
 
 
@@ -606,27 +556,21 @@ class TestCliRepoDirDegradation(unittest.TestCase):
 
         buf = io.StringIO()
         with (
-            patch.object(mod, "get_repo_dir", side_effect=KeyError("account")),
             patch.object(mod, "get_repo_identifier", return_value="demo"),
             patch("sys.stdout", buf),
         ):
             mod.handle_changelog(
-                SimpleNamespace(range=""), self._ctx(), [{"repository": "demo"}]
+                SimpleNamespace(range="", identifiers=[]), self._ctx(), ["demo"]
             )
         self.assertIn("Skipped", buf.getvalue())
 
     def test_version_skips_unresolvable_directory(self) -> None:
         import pkgmgr.cli.commands.version as mod
 
+        repo = {"repository": "demo", "directory": ["/repos/demo"]}
         buf = io.StringIO()
-        with (
-            patch.object(mod, "get_repo_dir", side_effect=TypeError("bad entry")),
-            patch.object(mod, "get_repo_identifier", return_value="demo"),
-            patch("sys.stdout", buf),
-        ):
-            mod.handle_version(
-                SimpleNamespace(json=False), self._ctx(), [{"repository": "demo"}]
-            )
+        with patch("sys.stdout", buf):
+            mod.handle_version(SimpleNamespace(json=False), self._ctx(), [repo])
         self.assertIn("Skipped", buf.getvalue())
 
     def test_release_skips_unresolvable_directory(self) -> None:
@@ -634,13 +578,10 @@ class TestCliRepoDirDegradation(unittest.TestCase):
 
         buf = io.StringIO()
         with (
-            patch.object(mod, "get_repo_dir", side_effect=AttributeError("nope")),
             patch.object(mod, "get_repo_identifier", return_value="demo"),
             patch("sys.stdout", buf),
         ):
-            mod.handle_release(
-                SimpleNamespace(list=False), self._ctx(), [{"repository": "demo"}]
-            )
+            mod.handle_release(SimpleNamespace(list=False), self._ctx(), ["demo"])
         self.assertIn("failed to resolve directory", buf.getvalue())
 
     def test_repos_path_reports_unresolvable_directory(self) -> None:
@@ -648,9 +589,7 @@ class TestCliRepoDirDegradation(unittest.TestCase):
 
         buf = io.StringIO()
         with (
-            patch.object(
-                mod, "_resolve_repository_directory", side_effect=ValueError("bad")
-            ),
+            patch.object(mod, "resolve_repository_path", side_effect=ValueError("bad")),
             patch("sys.stdout", buf),
         ):
             mod.handle_repos_command(

@@ -18,6 +18,7 @@ API_OWNER_FREE = re.compile(
 )
 OWNER_PLACEHOLDERS = ("{owner}", ":owner")
 CROSS_OWNER_COMMANDS = ("search", "status")
+LONE_FLAGS = (["--help"], ["--version"])
 REPO_SUBGROUPS = ("autolink", "deploy-key", "gitignore", "license")
 REPO_LIST = "list"
 
@@ -110,8 +111,16 @@ def _repo_owners(args: list[str]) -> tuple[list[tuple[str, str]], str]:
     return named[:1] + later, ""
 
 
-def _command_owners(parsed: Parsed, command: str) -> tuple[list[tuple[str, str]], str]:
+def _command_owners(
+    parsed: Parsed, gh_args: list[str]
+) -> tuple[list[tuple[str, str]], str]:
+    command = gh_args[0] if gh_args else ""
     words = parsed.positionals[1:]
+    if command.startswith("-") and gh_args not in LONE_FLAGS:
+        return [], (
+            f"{command} stands in front of the gh command, so the owner it reads "
+            "cannot be checked: put the gh command first"
+        )
     if command in CROSS_OWNER_COMMANDS:
         return [], f"gh {command} reads across owners, so no owner token fits it"
     if command == "api":
@@ -133,8 +142,9 @@ def named_owners(gh_args: list[str]) -> tuple[list[tuple[str, str]], str]:
         positional arguments of `gh repo SUBCOMMAND` (past the first one
         only those whose OWNER part is a valid login), under every reading
         of flags of unknown arity; and why the arguments must not run at
-        all (empty when they may): `gh search`, `gh status`, `gh api
-        graphql`, a `gh api` path naming no owner, or a `gh repo`
+        all (empty when they may): a flag in front of the gh command (a
+        lone --help or --version may run), `gh search`, `gh status`, `gh
+        api graphql`, a `gh api` path naming no owner, or a `gh repo`
         repository argument without an owner.
     """
     parsed = parse(gh_args)
@@ -151,6 +161,5 @@ def named_owners(gh_args: list[str]) -> tuple[list[tuple[str, str]], str]:
         for arg in gh_args
         for owner in url_owners(arg)
     ]
-    command = gh_args[0] if gh_args and not gh_args[0].startswith("-") else ""
-    found, refusal = _command_owners(parsed, command)
+    found, refusal = _command_owners(parsed, gh_args)
     return named + found, refusal

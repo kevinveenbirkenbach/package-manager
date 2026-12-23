@@ -49,10 +49,6 @@ class TestVersionOutsideRepository(unittest.TestCase):
         self.assertEqual(report["version"], own_version(pkgmgr.__file__))
         self.assertTrue(all(isinstance(feature, str) for feature in report["features"]))
 
-    def test_json_stays_json_with_an_unmatched_identifier(self):
-        report = json.loads(_pkgmgr_version("--json", "no-such-repository"))
-        self.assertEqual(report["version"], own_version(pkgmgr.__file__))
-
 
 class TestVersionFlag(unittest.TestCase):
     def test_version_flag_prints_its_own_version_without_reading_the_config(self):

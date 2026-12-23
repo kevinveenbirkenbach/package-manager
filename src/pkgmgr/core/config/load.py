@@ -146,6 +146,21 @@ def _is_directory(path: Path) -> bool:
     return mode is not None and stat.S_ISDIR(mode)
 
 
+def _without_empty_sections(config: dict[str, Any]) -> dict[str, Any]:
+    """
+    Args:
+      config: A parsed user config.
+
+    Returns:
+      It without the sections "directories" and "repositories" that hold nothing.
+    """
+    return {
+        key: value
+        for key, value in config.items()
+        if value is not None or key not in ("directories", "repositories")
+    }
+
+
 def _load_yaml_file(path: Path) -> dict[str, Any]:
     """
     Load a single YAML file as dict. Non-dicts yield {}.
@@ -239,7 +254,7 @@ def load_user_config(user_config_path: str) -> dict[str, Any]:
         return {}
     if not isinstance(data, dict):
         raise TypeError(f"User config {path} does not hold a YAML mapping.")
-    return data
+    return _without_empty_sections(data)
 
 
 def _load_layer_dir(
@@ -369,7 +384,7 @@ def load_config(user_config_path: str) -> dict[str, Any]:
     defaults = _deep_merge(package, defaults)
 
     # 4) User config
-    user_cfg = _load_yaml_file(user_cfg_path)
+    user_cfg = _without_empty_sections(_load_yaml_file(user_cfg_path))
     user_cfg.setdefault("directories", {})
     user_cfg.setdefault("repositories", [])
 

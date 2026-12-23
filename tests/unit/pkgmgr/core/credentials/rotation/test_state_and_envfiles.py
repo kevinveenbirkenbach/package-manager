@@ -91,6 +91,20 @@ class TestEnvFiles(TempRootCase):
         ]
         self.assertEqual(found, ["a/.env", "b/custom.env"])
 
+    def test_a_linked_env_file_is_rewritten_where_it_leads(self) -> None:
+        keys = self._write("elsewhere/keys", f"A={OLD_GHO}\n")
+        link = self._write("w4/README", "").with_name(".env")
+        link.symlink_to(keys)
+        link.with_name("custom.env").symlink_to(self.root / "gone")
+        matcher = envfiles.GhoTokenMatcher()
+
+        counts = envfiles.sweep(self.root, matcher, NEW_GHO, is_old(OLD_GHO))
+        envfiles.replace_values(counts, matcher, NEW_GHO, is_old(OLD_GHO))
+
+        self.assertEqual([(c.path, c.stale) for c in counts], [(keys, 1)])
+        self.assertEqual(keys.read_text(encoding="utf-8"), f"A={NEW_GHO}\n")
+        self.assertTrue(link.is_symlink())
+
     def test_gho_sweep_counts_and_rewrites_only_stale_lines(self) -> None:
         stale = self._write(
             "w1/.env", f'NIX_CONFIG="access-tokens = github.com={OLD_GHO}"\nA=1\n'
@@ -164,6 +178,23 @@ class TestEnvFiles(TempRootCase):
             "API_OPENAI_KEY=project-key\n"
             "API_OPENAI_KEY=a#b\n",
         )
+
+    def test_rewrite_keeps_crlf_line_ends(self) -> None:
+        path = self.root / ".env"
+        path.write_bytes(b"A=1\r\nAPI_OPENAI_KEY=old # ci\r\n")
+        matcher = envfiles.KeyMatcher(("API_OPENAI_KEY",))
+        counts = envfiles.sweep(self.root, matcher, "fresh", is_old("old"))
+        envfiles.replace_values(counts, matcher, "fresh", is_old("old"))
+        self.assertEqual(path.read_bytes(), b"A=1\r\nAPI_OPENAI_KEY=fresh # ci\r\n")
+
+    def test_a_file_that_turned_unreadable_before_the_rewrite_is_kept(self) -> None:
+        path = self._write(".env", "API_OPENAI_KEY=old\n")
+        matcher = envfiles.KeyMatcher(("API_OPENAI_KEY",))
+        counts = envfiles.sweep(self.root, matcher, "fresh", is_old("old"))
+        path.write_bytes(b"API_OPENAI_KEY=old\xff\n")
+        rewritten = envfiles.replace_values(counts, matcher, "fresh", is_old("old"))
+        self.assertEqual(rewritten, 0)
+        self.assertEqual(path.read_bytes(), b"API_OPENAI_KEY=old\xff\n")
 
 
 if __name__ == "__main__":

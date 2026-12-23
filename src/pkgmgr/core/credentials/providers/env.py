@@ -12,13 +12,11 @@ from ..types import TokenRequest, TokenResult
 class EnvTokenProvider:
     """Resolve tokens from environment variables."""
 
-    source_name: str = "env"
-
     def get(self, request: TokenRequest) -> TokenResult | None:
         for key in env_var_candidates(
             request.provider_kind, request.host, request.owner
         ):
-            val = os.environ.get(key)
-            if val:
-                return TokenResult(token=val.strip(), source=self.source_name)
+            token = os.environ.get(key, "").strip()
+            if token:
+                return TokenResult(token=token, source=key)
         return None

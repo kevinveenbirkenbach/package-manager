@@ -1,8 +1,15 @@
 from __future__ import annotations
 
-from .context import build_context
+from .context import for_each
 from .printing import print_header, print_named_mirrors
-from .types import Repository
+from .types import RepoMirrorContext, Repository
+
+SOURCES = {
+    "config": ("config",),
+    "file": ("file",),
+    "resolved": ("resolved",),
+    "all": ("config", "file", "resolved"),
+}
 
 
 def list_mirrors(
@@ -10,35 +17,28 @@ def list_mirrors(
     repositories_base_dir: str,
     all_repos: list[Repository],
     source: str = "all",
-) -> None:
+) -> bool:
     """
     List mirrors for the selected repositories.
 
     source:
       - "config"   → only mirrors from configuration
       - "file"     → only mirrors from MIRRORS file
-      - "resolved" → merged view (config + file, file wins)
+      - "resolved" → merged view (config + file, as every command uses it)
       - "all"      → show config + file + resolved
+
+    Returns whether every MIRRORS file could be read.
     """
-    for repo in selected_repos:
-        ctx = build_context(repo, repositories_base_dir, all_repos)
-        resolved_m = ctx.resolved_mirrors
 
+    def show(_repo: Repository, ctx: RepoMirrorContext) -> bool:
+        blocks = {
+            "config": ("config mirrors", ctx.config_mirrors),
+            "file": ("MIRRORS file", ctx.file_mirrors),
+            "resolved": ("resolved mirrors", ctx.resolved_mirrors),
+        }
         print_header("[MIRROR]", ctx)
+        for block in SOURCES[source]:
+            print_named_mirrors(*blocks[block])
+        return True
 
-        if source in ("config", "all"):
-            print_named_mirrors("config mirrors", ctx.config_mirrors)
-            if source == "config":
-                print()
-                continue  # next repo
-
-        if source in ("file", "all"):
-            print_named_mirrors("MIRRORS file", ctx.file_mirrors)
-            if source == "file":
-                print()
-                continue  # next repo
-
-        if source in ("resolved", "all"):
-            print_named_mirrors("resolved mirrors", resolved_m)
-
-        print()
+    return for_each(selected_repos, repositories_base_dir, all_repos, show)

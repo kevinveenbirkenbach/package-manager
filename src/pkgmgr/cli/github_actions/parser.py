@@ -10,8 +10,9 @@ def _add_pending(actions_subparsers: argparse._SubParsersAction) -> None:
         description=(
             "List every workflow run in status action_required across the "
             "given repositories, or across all non-archived repositories of "
-            "the given owners. Without --owner and --repos, the owners of the "
-            "github.com repositories in the pkgmgr config are used."
+            "the given owners that your gh login can see. Without --owner and "
+            "--repos, the owners of the github.com repositories in the pkgmgr "
+            "config are used."
         ),
     )
     pending.add_argument(

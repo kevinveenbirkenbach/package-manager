@@ -15,7 +15,7 @@ from .sources import SOURCES_KEY, SourcePolicy, read_allowed, refusal
 
 
 @dataclass(frozen=True)
-class SecretWrite:
+class Delivery:
     """
     Attributes:
         environment: Environment the secret belongs to, or None for the
@@ -77,7 +77,7 @@ def check_rotation(declaration: dict[str, Any], rotation: Rotation) -> None:
             raise DeclarationError(f"--rotate {selector}: no such declared secret")
 
 
-def declared_secrets(declaration: dict[str, Any]) -> list[SecretWrite]:
+def declared_secrets(declaration: dict[str, Any]) -> list[Delivery]:
     """
     Args:
         declaration: The merged declaration that load() returned.
@@ -85,16 +85,16 @@ def declared_secrets(declaration: dict[str, Any]) -> list[SecretWrite]:
     Returns:
         Every declared secret of every scope, whether GitHub has it or not.
     """
-    found = [SecretWrite(None, item) for item in _list(declaration, "secrets")]
+    found = [Delivery(None, item) for item in _list(declaration, "secrets")]
     for environment in _list(declaration, "environments"):
         found += [
-            SecretWrite(environment["name"], item)
+            Delivery(environment["name"], item)
             for item in _list(environment, "secrets")
         ]
     return found
 
 
-def check_sources(secrets: list[SecretWrite], policy: SourcePolicy) -> None:
+def check_sources(secrets: list[Delivery], policy: SourcePolicy) -> None:
     """
     Args:
         secrets: Every declared secret, before any value is read.
@@ -121,12 +121,12 @@ def _list(mapping: dict[str, Any], key: str) -> list[dict]:
     return mapping[key]
 
 
-def secret_writes(
+def deliveries(
     declaration: dict[str, Any],
     slug: str,
     rotation: Rotation,
     waiting: frozenset[str],
-) -> tuple[list[SecretWrite], list[tuple[str, str]]]:
+) -> tuple[list[Delivery], list[tuple[str, str]]]:
     """
     Args:
         declaration: The merged declaration that load() returned.
@@ -144,7 +144,7 @@ def secret_writes(
         LiveError: A secret picked by rotation lies in a scope that cannot
             be planned.
     """
-    writes: list[SecretWrite] = []
+    writes: list[Delivery] = []
     held: list[tuple[str, str]] = []
     for name, part, path, declared in _scopes(declaration, slug):
         if name in waiting:
@@ -173,7 +173,7 @@ def _scopes(
     return [scope for scope in found if scope[3]]
 
 
-def one_stdin_reader(writes: list[SecretWrite]) -> None:
+def one_stdin_reader(writes: list[Delivery]) -> None:
     """
     Args:
         writes: The secret writes this run sends.
@@ -195,7 +195,7 @@ def _reads_stdin(item: dict) -> bool:
 
 def _scope(
     environment: str | None, path: str, declared: list[dict], rotation: Rotation
-) -> list[SecretWrite]:
+) -> list[Delivery]:
     if not declared:
         return []
     live = (
@@ -204,13 +204,13 @@ def _scope(
         else set()
     )
     return [
-        SecretWrite(environment, item)
+        Delivery(environment, item)
         for item in declared
         if item["name"].upper() not in live or rotation.picks(environment, item["name"])
     ]
 
 
-def read_value(write: SecretWrite, policy: SourcePolicy) -> str:
+def read_value(write: Delivery, policy: SourcePolicy) -> str:
     """
     Args:
         write: The secret whose value to read from its declared source.
@@ -236,7 +236,7 @@ def read_value(write: SecretWrite, policy: SourcePolicy) -> str:
     return value
 
 
-def _read(write: SecretWrite, policy: SourcePolicy) -> str:
+def _read(write: Delivery, policy: SourcePolicy) -> str:
     item = write.item
     source = item["source"]
     if source == "prompt":
@@ -251,7 +251,7 @@ def _read(write: SecretWrite, policy: SourcePolicy) -> str:
     return entry if item.get("multiline") else entry.split("\n", 1)[0]
 
 
-def _prompt(write: SecretWrite) -> str:
+def _prompt(write: Delivery) -> str:
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         try:
@@ -260,7 +260,7 @@ def _prompt(write: SecretWrite) -> str:
             raise LiveError(f"{write}: a prompt needs a terminal") from exc
 
 
-def _file(write: SecretWrite, policy: SourcePolicy) -> str:
+def _file(write: Delivery, policy: SourcePolicy) -> str:
     declared = "path" in write.item
     path = write.item["path"] if declared else input(f"{write} file: ")
     try:

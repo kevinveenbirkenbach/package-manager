@@ -6,6 +6,35 @@ from pkgmgr.cli.parser.common import (
 )
 
 
+def _add_delete_parser(subparsers: argparse._SubParsersAction) -> None:
+    delete_parser = subparsers.add_parser(
+        "delete",
+        help="Delete the whole working copy (directory) of repository/repositories",
+        description=(
+            "Ask once per repository, then delete its whole working copy from disk: "
+            "every file in the directory, the git history and what git ignores. The "
+            "remote is not touched. A repository is refused when it may hold work "
+            "that exists nowhere else: changed or untracked files, a stash, commits "
+            "or git notes that are on no remote, linked worktrees, other clones, "
+            "submodules, ignored files that look like secrets, a mounted directory, "
+            "or a rebase, merge or bisect that is not finished. Save what you need "
+            "first, or remove the directory by hand. Any answer but y skips the "
+            "repository and ends with exit code 1."
+        ),
+    )
+    delete_parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Delete every repository in the config, each after its own question.",
+    )
+    delete_parser.add_argument(
+        "--list",
+        action="store_true",
+        help="Print which directories would be deleted, then stop. Asks nothing.",
+    )
+    add_identifier_arguments(delete_parser)
+
+
 def add_install_update_subparsers(
     subparsers: argparse._SubParsersAction,
 ) -> None:
@@ -39,12 +68,14 @@ def add_install_update_subparsers(
 
     deinstall_parser = subparsers.add_parser(
         "deinstall",
-        help="Remove alias links to repository/repositories",
+        help="Remove command links of repository/repositories and run make deinstall",
+        description=(
+            "Ask once per repository, then remove the command links that install "
+            "created for its name and its alias, and run 'make deinstall' in its "
+            "directory if its makefile has that target or may have it. Any answer "
+            "but y skips the repository and ends with exit code 1. The directory "
+            "itself stays."
+        ),
     )
     add_identifier_arguments(deinstall_parser)
-
-    delete_parser = subparsers.add_parser(
-        "delete",
-        help="Delete repository/repositories alias links to executables",
-    )
-    add_identifier_arguments(delete_parser)
+    _add_delete_parser(subparsers)

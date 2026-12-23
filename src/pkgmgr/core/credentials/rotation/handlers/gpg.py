@@ -57,17 +57,30 @@ class GpgHandler(Handler):
             raise RotationError("A user ID is needed for the new key.")
         return uid
 
+    def _uploaded_id(self, ctx: RotationContext, key: str) -> str | None:
+        """
+        Args:
+            ctx: the running rotation.
+            key: a fingerprint or long key ID; a trailing ! is ignored.
+
+        Returns:
+            The ID of the GitHub key that is key or has it as a subkey, None
+            without one.
+        """
+        wanted = key.rstrip("!")[-LONG_KEY_ID_CHARS:].upper()
+        for row in gh_json(ctx, ["gh", "api", GITHUB_GPG_KEYS]):
+            held = (row, *(row.get("subkeys") or ()))
+            if any(str(item.get("key_id")).upper() == wanted for item in held):
+                return str(row["key_id"])
+        return None
+
     def _delete_abandoned(self, ctx: RotationContext) -> None:
         abandoned = ctx.superseded_refs.get("new_fingerprint")
         if not abandoned or abandoned == ctx.refs.get("old_fingerprint"):
             return
         ctx.step("Delete the new key of the abandoned start on GitHub")
-        key_id = abandoned[-LONG_KEY_ID_CHARS:].upper()
-        uploaded = {
-            str(row.get("key_id", "")).upper()
-            for row in gh_json(ctx, ["gh", "api", GITHUB_GPG_KEYS])
-        }
-        if key_id in uploaded:
+        key_id = self._uploaded_id(ctx, abandoned)
+        if key_id:
             run_checked(ctx, ["gh", "gpg-key", "delete", key_id, "--yes"])
             ctx.say(f"Deleted {abandoned} from GitHub.")
         else:
@@ -79,6 +92,8 @@ class GpgHandler(Handler):
 
     def start(self, ctx: RotationContext) -> StartResult:
         old = self._git_config(ctx, "user.signingkey")
+        if old == ctx.superseded_refs.get("new_fingerprint"):
+            old = ""
         self._delete_abandoned(ctx)
         uid = self._uid(ctx)
         ctx.step("Generate the new signing key")
@@ -143,12 +158,16 @@ class GpgHandler(Handler):
         if not old:
             ctx.say("No old signing key was recorded; nothing revoked.")
             return
+        uploaded = self._uploaded_id(ctx, old)
         with TemporaryDirectory(prefix="pkgmgr-gpg-revoke-") as tmp:
             certificate = str(Path(tmp) / "revoke.asc")
             run_tty(ctx, ["gpg", "--output", certificate, "--gen-revoke", old])
             run_checked(ctx, ["gpg", "--import", certificate])
         ctx.step("Delete the old key on GitHub")
-        run_checked(ctx, ["gh", "gpg-key", "delete", old[-LONG_KEY_ID_CHARS:], "--yes"])
+        if uploaded:
+            run_checked(ctx, ["gh", "gpg-key", "delete", uploaded, "--yes"])
+        else:
+            ctx.say(f"No GitHub key matches {old}; nothing deleted.")
         ctx.say(
             f"If the old key is on a keyserver, publish the revocation: gpg --send-keys {old}"
         )

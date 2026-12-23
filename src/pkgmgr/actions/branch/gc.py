@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.run import END_OF_OPTIONS, strict_env
+from pkgmgr.core.prompt import confirmed
 
 from .default_ref import NO_REMOTE_DEFAULT
 from .gc_forge import ForgeFacts
@@ -16,8 +17,10 @@ from .sweep.keeps import _keep_by_config
 from .sweep.model import (
     CLEANUP_IMAGE,
     COMPOSE_PROJECT,
+    FETCH_FAILED,
     FORGE_UNAVAILABLE,
     GITLINK,
+    HOST_PRUNE,
     NOT_LINKED,
     NOT_UTF8,
     REFUSAL,
@@ -36,10 +39,8 @@ from .sweep.probes import (
     _inside,
     _process_cwds,
     host_pid_namespace,
-    list_compose_containers,
 )
 from .sweep.render import _label, _line, _render, human_size
-from .sweep.scan import FETCH_FAILED
 from .sweep.worktrees import (
     _has_submodules,
     _linked_meta,
@@ -83,7 +84,6 @@ __all__ = [
     "execute",
     "host_pid_namespace",
     "human_size",
-    "list_compose_containers",
     "local_repo_root",
     "main_repo_root",
     "plan_repo",
@@ -91,19 +91,30 @@ __all__ = [
 ]
 
 
-def _exit_code(repos: list[Repo], apply: bool) -> int:
+def _unchecked(repos: list[Repo], chosen: Callable[[Item], bool]) -> bool:
+    return any(
+        item.unchecked and chosen(item)
+        for repo in repos
+        for item in repo.items
+        if item.worktree is None or repo.scope not in ("branch", "local")
+    )
+
+
+def _exit_code(repos: list[Repo], apply: bool, chosen: Callable[[Item], bool]) -> int:
     """
     Settle the exit code of a cleanup run.
 
     Args:
         repos: the planned and, with apply, executed repositories.
         apply: whether the plan was executed.
+        chosen: whether the run is about an item.
 
     Returns:
-        1 when an applied item failed, else 2 when a repository was
-        refused, else 0.
+        1 when an applied item failed or a chosen one stayed because something
+        could not be read, else 2 when a repository was refused, else 0. A
+        branch in a worktree is none that a cleanup of branches could take.
     """
-    if apply and _finish(repos):
+    if apply and (_finish(repos) or _unchecked(repos, chosen)):
         return 1
     return 2 if any(repo.refused for repo in repos) else 0
 
@@ -150,7 +161,8 @@ def prepare(
     options: dict,
 ) -> tuple[list[Repo], bool, Callable[[Item], bool]] | None:
     host_ns = host_pid_namespace()
-    containers = [] if options["scope"] == "local" else list_compose_containers()
+    local = options["scope"] == "local"
+    containers = [] if local else probes.list_compose_containers()
     repos = [_plan(root, containers, host_ns, options) for root in repo_roots]
     unknown = _unknown_names(repos, include)
     if unknown:
@@ -184,12 +196,10 @@ def _host_prune(repos: list[Repo]) -> None:
 
 
 def _finish(repos: list[Repo]) -> int:
-    results = [item.result for repo in repos for item in repo.items if item.result]
-    if any(result.startswith("done") for result in results) and any(
-        repo.containers is not None and repo.scope != "local" for repo in repos
-    ):
+    ran = [item for repo in repos for item in repo.items if item.result]
+    if any(i.result.startswith("done") and HOST_PRUNE in i.actions for i in ran):
         _host_prune(repos)
-    return 1 if any(result.startswith("failed") for result in results) else 0
+    return 1 if any(item.result.startswith("failed") for item in ran) else 0
 
 
 def _no_forge_facts(_urls: object) -> ForgeFacts:
@@ -238,8 +248,8 @@ def cleanup(
             CLI; a worktree-fini hook runs only for a root pinned there.
 
     Returns:
-        As _exit_code settles it: 1 when an applied item failed, else 2 when
-        refused (also a repository _plan refused), else 0.
+        As _exit_code settles it; also 2 where this process cannot see the
+        programs of the host.
     """
     if scope not in ("worktree", "branch", "all", "local"):
         raise ValueError(f"unknown cleanup scope {scope!r}")
@@ -339,7 +349,7 @@ def _run(
                     file=sys.stderr,
                 )
     _render(repos, host_ns, chosen, as_json)
-    return _exit_code(repos, apply)
+    return _exit_code(repos, apply, chosen)
 
 
 def branch_purge(
@@ -353,21 +363,20 @@ def branch_purge(
     hooks: dict[str, dict[str, list[str]]],
 ) -> int:
     """
-    Delete unmerged or dirty items after a y/N confirmation per item.
+    Delete unmerged or dirty items after a y/N confirmation per item, and say
+    of each other one why it stays.
 
     Args:
         repo_roots: main worktree roots of the repositories to scan.
-        include: only items whose branch or worktree path matches one of these.
-        exclude: drop items whose branch or worktree path matches one of these.
-        merged_into: integration lines (refs) that also count as merged.
+        include: as cleanup takes it.
+        exclude: as cleanup takes it.
+        merged_into: as cleanup takes it.
         sizes: measure each worktree's disk usage into the prompt line.
-        min_age: skip items younger than this many hours.
-        hooks: pinned hooks by managed repository root realpath, from the
-            CLI; a worktree-fini hook runs only for a root pinned there.
+        min_age: as cleanup takes it.
+        hooks: as cleanup takes them.
 
     Returns:
-        As _exit_code settles it: 1 when a confirmed item failed, else 2 when
-        refused (also a repository _plan refused), else 0.
+        As cleanup returns it.
     """
     if not host_pid_namespace():
         print(REFUSAL, file=sys.stderr)
@@ -385,12 +394,17 @@ def branch_purge(
         return 2
     repos, _, chosen = prepared
 
+    def meant(item: Item) -> bool:
+        return item.state in ("unmerged", "dirty") and chosen(item)
+
     for repo in repos:
         _report_purge_repo(repo)
-        for item in repo.items:
-            if item.state in ("unmerged", "dirty") and item.eligible and chosen(item):
+        for item in filter(meant, repo.items):
+            if item.eligible:
                 _purge(repo, item)
-    return _exit_code(repos, apply=True)
+            elif item.skip and not repo.fetch_failed:
+                print(_line(item))
+    return _exit_code(repos, True, meant)
 
 
 def _report_purge_repo(repo: Repo) -> None:
@@ -414,10 +428,6 @@ def _report_purge_repo(repo: Repo) -> None:
 def _purge(repo: Repo, item: Item) -> None:
     print(_line(item))
     print(f"  removes: {', '.join(item.actions)}")
-    try:
-        answer = input("Delete this item? This is destructive! (y/N): ")
-    except EOFError:
-        answer = ""
-    if answer.strip().lower() == "y":
+    if confirmed("Delete this item? This is destructive!"):
         execute(repo, item)
         print(f"  -> {item.result}")

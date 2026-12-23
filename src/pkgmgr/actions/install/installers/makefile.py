@@ -48,7 +48,7 @@ class MakefileInstaller(BaseInstaller):
                 f"[pkgmgr] Running make install for {ctx.identifier} (MakefileInstaller)"
             )
 
-        run_command("make install", cwd=ctx.repo_dir, preview=ctx.preview)
+        run_command(["make", "install"], cwd=ctx.repo_dir, preview=ctx.preview)
 
         if ctx.force_update and not ctx.quiet:
             print(f"[makefile] repo '{ctx.identifier}' successfully upgraded.")

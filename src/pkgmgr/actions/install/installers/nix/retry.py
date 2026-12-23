@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+import shlex
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -35,7 +36,7 @@ class GitHubRateLimitRetry:
         self,
         ctx: RepoContext,
         runner: CommandRunner,
-        install_cmd: str,
+        install_cmd: list[str],
     ) -> RunResult:
         quiet = bool(getattr(ctx, "quiet", False))
         delays = list(
@@ -49,7 +50,8 @@ class GitHubRateLimitRetry:
         for attempt, base_delay in enumerate(delays, start=1):
             if not quiet:
                 print(
-                    f"[nix] attempt {attempt}/{self._policy.max_attempts}: {install_cmd}"
+                    f"[nix] attempt {attempt}/{self._policy.max_attempts}: "
+                    f"{shlex.join(install_cmd)}"
                 )
 
             res = runner.run(ctx, install_cmd, allow_failure=True)

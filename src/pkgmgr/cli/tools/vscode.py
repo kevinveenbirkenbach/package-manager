@@ -136,9 +136,16 @@ def _warn_on_stale_folders(
         )
 
 
-def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
+def open_vscode_workspace(
+    ctx: CLIContext, selected: list[Repository], preview: bool = False
+) -> None:
     """
     Create (if missing) and open a VS Code workspace for the selected repositories.
+
+    Args:
+        ctx: the CLI context.
+        selected: the repositories.
+        preview: only name the workspace file; write and start nothing.
 
     Policy:
       - Fail with a clear error if VS Code CLI is missing.
@@ -156,11 +163,13 @@ def open_vscode_workspace(ctx: CLIContext, selected: list[Repository]) -> None:
     _ensure_identifiers_are_filename_safe(identifiers)
 
     workspaces_dir = resolve_workspaces_dir(ctx)
-    os.makedirs(workspaces_dir, exist_ok=True)
-
     workspace_name = _build_workspace_filename(identifiers)
     workspace_file = os.path.join(workspaces_dir, workspace_name)
+    if preview:
+        print(f"[PREVIEW] Would open {workspace_file}, and create it if missing.")
+        return
 
+    os.makedirs(workspaces_dir, exist_ok=True)
     workspace_data = _build_workspace_data(selected, ctx)
 
     if _create_workspace_file(workspace_file, workspace_data):

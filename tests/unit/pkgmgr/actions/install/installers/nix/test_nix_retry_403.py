@@ -9,6 +9,8 @@ from pkgmgr.actions.install.installers.nix.retry import (
 )
 from pkgmgr.actions.install.installers.nix.types import RunResult
 
+INSTALL = ["nix", "profile", "install", "/repo#default"]
+
 
 class DummyCtx:
     def __init__(self, quiet: bool = True) -> None:
@@ -26,7 +28,7 @@ class FakeRunner:
         self.fail_count = fail_count
         self.calls = 0
 
-    def run(self, ctx: DummyCtx, cmd: str, allow_failure: bool) -> RunResult:
+    def run(self, ctx: DummyCtx, cmd: list[str], allow_failure: bool) -> RunResult:
         self.calls += 1
 
         if self.calls <= self.fail_count:
@@ -69,7 +71,7 @@ class TestGitHub403Retry(unittest.TestCase):
                 "pkgmgr.actions.install.installers.nix.retry.time.sleep"
             ) as sleep_mock,
         ):
-            res = retry.run_with_retry(ctx, runner, "nix profile install /tmp#default")
+            res = retry.run_with_retry(ctx, runner, INSTALL)
 
         # Result should be success on 3rd attempt.
         self.assertEqual(res.returncode, 0)
@@ -97,7 +99,9 @@ class TestGitHub403Retry(unittest.TestCase):
             def __init__(self) -> None:
                 self.calls = 0
 
-            def run(self, ctx: DummyCtx, cmd: str, allow_failure: bool) -> RunResult:
+            def run(
+                self, ctx: DummyCtx, cmd: list[str], allow_failure: bool
+            ) -> RunResult:
                 self.calls += 1
                 return RunResult(
                     returncode=1, stdout="", stderr="some other error (simulated)"
@@ -108,7 +112,7 @@ class TestGitHub403Retry(unittest.TestCase):
         with patch(
             "pkgmgr.actions.install.installers.nix.retry.time.sleep"
         ) as sleep_mock:
-            res = retry.run_with_retry(ctx, runner, "nix profile install /tmp#default")
+            res = retry.run_with_retry(ctx, runner, INSTALL)
 
         self.assertEqual(res.returncode, 1)
         self.assertEqual(runner.calls, 1)  # no retries

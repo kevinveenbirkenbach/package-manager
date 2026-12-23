@@ -3,6 +3,7 @@
 This module implements the `pkgmgr release` workflow.
 
 It provides a controlled, reproducible release process that:
+
 - bumps the project version
 - updates all supported packaging formats
 - creates and pushes Git tags
@@ -24,7 +25,8 @@ A release performs the following high-level steps:
 4. Commit the release
 5. Create and push a version tag
 6. Optionally update and push the floating `latest` tag
-7. Optionally close the current branch
+7. Publish to PyPI if the `MIRRORS` file names a project (unless `--no-publish`)
+8. Optionally close the current branch
 
 All steps support **preview (dry-run)** mode.
 
@@ -50,8 +52,9 @@ Missing files are skipped gracefully.
 The release workflow enforces strict Git safety guarantees:
 
 - A `git pull --ff-only` is executed **before any file modifications**
-- No merge commits are ever created automatically
-- Only the current branch and the newly created version tag are pushed
+- No merge commits are ever created automatically, except by `--close`
+- Only the current branch and the newly created version tag are pushed, both or
+  none of them: a server that refuses the branch gets no tag either
 - `git push --tags` is intentionally **not** used
 - The floating `latest` tag is force-pushed only when required
 
@@ -94,6 +97,7 @@ Preview mode (`--preview`) performs a full dry-run:
 - All intended actions are printed
 
 Example preview output includes:
+
 - version bump
 - file updates
 - commit message
@@ -114,7 +118,7 @@ Example preview output includes:
 ### Forced (`--force`)
 
 - Skips preview and confirmation
-- Skips branch deletion prompts
+- Answers the question of `--close` with yes
 - Executes the release immediately
 
 ---
@@ -124,10 +128,13 @@ Example preview output includes:
 When `--close` is enabled:
 
 - `main` and `master` are **never** deleted
-- Other branches:
-  - prompt for confirmation (`y/N`)
-  - can be skipped using `--force`
-- Branch deletion happens **only after** a successful release
+- Every other branch is merged into the main branch and deleted here and on
+  `origin`, after one question (`y/N`) that `--force` answers with yes
+- It happens after the release is published, because the merge moves `HEAD`
+  away from the version tag
+- `--retry` never closes a branch; run `pkgmgr branch close` afterwards
+- Without a yes, without a terminal, or when closing fails, the release stays
+  done, the branch stays, and the exit code is 1
 
 ---
 
@@ -150,7 +157,7 @@ Pins the release to an audited tree:
 
 ## Execution Flow (ASCII Diagram)
 
-```
+```text
 
 +---------------------+
 | pkgmgr release      |

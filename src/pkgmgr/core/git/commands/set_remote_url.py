@@ -17,21 +17,17 @@ def set_remote_url(
     preview: bool = False,
 ) -> None:
     """
-    Set the fetch or push URL of a remote.
+    Make url the only fetch or push URL of a remote.
 
     Equivalent to:
-      git remote set-url <remote> <url>
-    or:
-      git remote set-url --push <remote> <url>
-    """
-    args = ["remote", "set-url"]
-    if push:
-        args.append("--push")
-    args += [remote, url]
+      git config --replace-all remote.<remote>.<url|pushurl> <url>
 
+    `git remote set-url --push` refuses a remote that has several push URLs.
+    """
+    key = f"remote.{remote}.{'pushurl' if push else 'url'}"
     try:
         run(
-            args,
+            ["config", "--replace-all", key, url],
             cwd=cwd,
             preview=preview,
         )

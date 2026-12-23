@@ -7,11 +7,15 @@ from typing import Any
 
 import yaml
 
+from .merge import identity, merge
+from .protection import PROTECTION_NULLABLE, PROTECTION_SHAPE
+
 DECLARATION_PATH = Path(".github") / "repository.yml"
 SECRET_SOURCES = frozenset({"stdin", "prompt", "file", "pass"})
 _SECRET_NAME = re.compile(r"(?!github_)[a-z_][a-z0-9_]*", re.IGNORECASE | re.ASCII)
 _APP_SLUG = re.compile(r"[a-z0-9][a-z0-9-]*", re.ASCII)
 _ACTIONS_KEY = re.compile(r"[a-z_][a-z0-9_]*", re.ASCII)
+_TOPIC = re.compile(r"[a-z0-9][a-z0-9-]{0,49}", re.ASCII)
 _NESTED = {"environments": ("secrets", "variables")}
 _NULL = type(None)
 
@@ -30,14 +34,14 @@ _SECTIONS: dict[str, type] = {
 
 _MAPPING_KEYS: dict[str, dict[str, type]] = {
     "actions": {"permissions": dict},
-    "repository": {"archived": bool, "default_branch": str},
+    "repository": {"archived": bool, "default_branch": str, "topics": list},
 }
 
-_ITEM_KEYS: dict[str, dict[str, type | tuple[type, ...]]] = {
+_ITEM_KEYS: dict[str, dict[str, Any]] = {
     "branches": {"name": str, "default": bool, "protection": (dict, _NULL)},
     "environments": {
         "name": str,
-        "reviewers": list,
+        "reviewers": [(str, dict)],
         "wait_timer": int,
         "deployment_branch_policy": dict,
         "secrets": list,
@@ -79,8 +83,11 @@ def load(repo_dir: Path) -> dict[str, Any] | None:
         repository has no declaration file.
 
     Raises:
-        DeclarationError: The file or a profile it extends is invalid.
+        DeclarationError: The file or a profile it extends is invalid, or
+            repo_dir is no directory.
     """
+    if not repo_dir.is_dir():
+        raise DeclarationError(f"{repo_dir}: no such directory")
     text = _read(repo_dir / DECLARATION_PATH)
     if text is None:
         return None
@@ -88,9 +95,9 @@ def load(repo_dir: Path) -> dict[str, Any] | None:
     _validate(own, str(DECLARATION_PATH), allow_extends=True)
     merged: dict[str, Any] = {}
     for index, name in enumerate(own.get("extends", [])):
-        merged = _merge(merged, _profile(name, f"extends[{index}]"))
+        merged = merge(merged, _profile(name, f"extends[{index}]"))
     body = {key: value for key, value in own.items() if key != "extends"}
-    merged = _merge(merged, body)
+    merged = merge(merged, body)
     _validate_merged(merged)
     return merged
 
@@ -99,6 +106,7 @@ def _validate_merged(merged: dict[str, Any]) -> None:
     environments = merged.get("environments", [])
     _unique_ignoring_case("environments", environments)
     _unique_ignoring_case("labels", merged.get("labels", []))
+    _require_strict(merged.get("branches", []))
     for kind in ("secrets", "variables"):
         scopes = [(kind, merged.get(kind, []))] + [
             (f"environments[{env['name']}].{kind}", env.get(kind, []))
@@ -111,6 +119,16 @@ def _validate_merged(merged: dict[str, Any]) -> None:
                         item, "merged declaration", f"{path}[{item['name']}]"
                     )
             _unique_ignoring_case(path, items)
+
+
+def _require_strict(branches: list[dict[str, Any]]) -> None:
+    for branch in branches:
+        checks = (branch.get("protection") or {}).get("required_status_checks")
+        if checks is not None and "strict" not in checks:
+            raise DeclarationError(
+                f"merged declaration: branches[{identity(branch)[1]}].protection"
+                ".required_status_checks.strict: required"
+            )
 
 
 def _unique_ignoring_case(path: str, items: list[dict[str, Any]]) -> None:
@@ -215,9 +233,17 @@ def _validate(data: dict[str, Any], source: str, *, allow_extends: bool) -> None
             _validate_items(value, key, source, key)
         if key in _MAPPING_KEYS:
             _validate_mapping(value, _MAPPING_KEYS[key], source, key)
-        if key == "actions":
-            for name in value:
-                _match(_ACTIONS_KEY, name, source, f"actions.{name!r}", "a-z, 0-9, _")
+        _validate_names(key, value, source)
+
+
+def _validate_names(section: str, value: Any, source: str) -> None:
+    if section == "actions":
+        for name in value:
+            _match(_ACTIONS_KEY, name, source, f"actions.{name!r}", "a-z, 0-9, _")
+    if section == "repository":
+        for index, topic in enumerate(value.get("topics", [])):
+            path = f"repository.topics[{index}]"
+            _match(_TOPIC, topic, source, path, "a-z, 0-9, - (at most 50)")
 
 
 def _validate_mapping(
@@ -232,10 +258,11 @@ def _validate_items(items: list[Any], kind: str, source: str, where: str) -> Non
     seen: set[tuple[str, str]] = set()
     for index, item in enumerate(items):
         path = f"{where}[{index}]"
-        identity = _validate_item(item, kind, source, path)
-        if identity in seen:
-            raise DeclarationError(f"{source}: {path}: duplicate {identity[1]!r}")
-        seen.add(identity)
+        key = _validate_item(item, kind, source, path)
+        _validate_protection(item.get("protection") or {}, source, f"{path}.protection")
+        if key in seen:
+            raise DeclarationError(f"{source}: {path}: duplicate {key[1]!r}")
+        seen.add(key)
 
 
 def _validate_item(item: Any, kind: str, source: str, path: str) -> tuple[str, str]:
@@ -248,23 +275,46 @@ def _validate_item(item: Any, kind: str, source: str, path: str) -> tuple[str, s
     for nested in _NESTED.get(kind, ()):
         if nested in item:
             _validate_items(item[nested], nested, source, f"{path}.{nested}")
-    identity = _identity(item)
-    if identity is None:
+    key = identity(item)
+    if key is None:
         wanted = "either a name or default: true" if kind == "branches" else "a name"
         raise DeclarationError(f"{source}: {path}: needs {wanted}")
-    return identity
+    return key
 
 
 def _validate_keys(
-    item: dict[str, Any],
-    allowed: dict[str, type | tuple[type, ...]],
-    source: str,
-    path: str,
+    item: dict[str, Any], allowed: dict[str, Any], source: str, path: str
 ) -> None:
     for key, value in item.items():
         if key not in allowed:
             raise DeclarationError(f"{source}: {path}.{key}: unknown key")
-        _expect(value, allowed[key], source, f"{path}.{key}")
+        _validate_shape(value, allowed[key], source, f"{path}.{key}")
+
+
+def _validate_protection(protection: dict[str, Any], source: str, path: str) -> None:
+    for key, value in protection.items():
+        if value is not None or key not in PROTECTION_NULLABLE:
+            _validate_shape({key: value}, PROTECTION_SHAPE, source, path)
+    checks = (protection.get("required_status_checks") or {}).get("checks", [])
+    for index, check in enumerate(checks):
+        if "context" not in check:
+            where = f"{path}.required_status_checks.checks[{index}].context"
+            raise DeclarationError(f"{source}: {where}: required")
+
+
+def _validate_shape(value: Any, shape: Any, source: str, path: str) -> None:
+    if isinstance(shape, dict):
+        _expect(value, dict, source, path)
+        for key, entry in value.items():
+            if key not in shape:
+                raise DeclarationError(f"{source}: {path}.{key}: unknown key")
+            _validate_shape(entry, shape[key], source, f"{path}.{key}")
+    elif isinstance(shape, list):
+        _expect(value, list, source, path)
+        for index, entry in enumerate(value):
+            _validate_shape(entry, shape[0], source, f"{path}[{index}]")
+    else:
+        _expect(value, shape, source, path)
 
 
 def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
@@ -281,9 +331,8 @@ def _validate_secret(item: dict[str, Any], source: str, path: str) -> None:
         )
     kind = item.get("source")
     if not isinstance(kind, str) or kind not in SECRET_SOURCES:
-        raise DeclarationError(
-            f"{source}: {path}.source: must be one of {', '.join(sorted(SECRET_SOURCES))}"
-        )
+        known = ", ".join(sorted(SECRET_SOURCES))
+        raise DeclarationError(f"{source}: {path}.source: must be one of {known}")
     _validate_secret_path(item.get("path"), source, path)
     if kind == "pass" and "entry" not in item:
         raise DeclarationError(f"{source}: {path}.entry: required for source pass")
@@ -313,37 +362,3 @@ def _expect(value: Any, kind: type | tuple[type, ...], source: str, path: str) -
             "null" if entry is _NULL else entry.__name__ for entry in kinds
         )
         raise DeclarationError(f"{source}: {path}: must be a {names}")
-
-
-def _identity(item: dict[str, Any]) -> tuple[str, str] | None:
-    if item.get("default") is True:
-        return None if "name" in item else ("default", "default: true")
-    name = item.get("name")
-    return ("name", name) if isinstance(name, str) and name else None
-
-
-def _merge(base: Any, override: Any) -> Any:
-    if isinstance(base, dict) and isinstance(override, dict):
-        merged = dict(base)
-        for key, value in override.items():
-            merged[key] = _merge(base[key], value) if key in base else value
-        return merged
-    if override and _named(base) and _named(override):
-        return _merge_named(base, override)
-    return override
-
-
-def _merge_named(base: list[dict], override: list[dict]) -> list[dict]:
-    merged = {_identity(item): item for item in base}
-    for item in override:
-        key = _identity(item)
-        base_item = merged.get(key, {})
-        moved = "source" in item and base_item.get("source") != item["source"]
-        merged[key] = item if moved else _merge(base_item, item)
-    return list(merged.values())
-
-
-def _named(value: Any) -> bool:
-    return isinstance(value, list) and all(
-        isinstance(item, dict) and _identity(item) is not None for item in value
-    )

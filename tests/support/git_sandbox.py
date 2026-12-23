@@ -59,6 +59,37 @@ def origin_and_repo(root: str) -> tuple[str, str]:
     return origin, repo
 
 
+def removed_submodule(tree: str, origin: str) -> str:
+    """
+    Args:
+        tree: a checkout that gets a submodule and loses it again.
+        origin: the repository the submodule comes from.
+
+    Returns:
+        The directory that still has the submodule's git history.
+    """
+    allow = "protocol.file.allow=always"
+    git(tree, "-c", allow, "submodule", "add", "--quiet", origin, "lib")
+    for path in ("lib", ".gitmodules"):
+        git(tree, "rm", "-f", "--quiet", path)
+    return os.path.join(git(tree, "rev-parse", "--absolute-git-dir"), "modules")
+
+
+def plant_hook(git_dir: str, name: str, marker: str) -> None:
+    """
+    Args:
+        git_dir: the git directory that gets the hook.
+        name: the hook's file name.
+        marker: the file the hook creates when git runs it.
+    """
+    hooks = os.path.join(git_dir, "hooks")
+    os.makedirs(hooks, exist_ok=True)
+    path = os.path.join(hooks, name)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(f"#!/bin/sh\ntouch '{marker}'\n")
+    os.chmod(path, 0o700)
+
+
 def isolated_root(case: unittest.TestCase, env: dict[str, str]) -> str:
     """
     Args:

@@ -7,7 +7,7 @@ def add_archive_subparser(subparsers: argparse._SubParsersAction) -> None:
     """Register the archive subcommand.
 
     Walks a directory of numbered ``NNN-topic.md`` files, promotes every
-    file whose ``- [ ]`` checklist is fully checked into the directorys
+    file without an open ``[ ]`` task item into the directorys
     README ``## Archive`` section, then deletes the source file.
     """
     parser = subparsers.add_parser(
@@ -18,10 +18,12 @@ def add_archive_subparser(subparsers: argparse._SubParsersAction) -> None:
         ),
         description=(
             "Walk DIR for files that match the numbered "
-            "NNN-topic.md naming, promote every file with zero "
-            "unchecked `- [ ]` items into READMEs ## Archive section, "
-            "then delete the source file. Files with unchecked items are "
-            "skipped. Use --dry-run to preview without writing."
+            "NNN-topic.md naming, promote every file without an open "
+            "`[ ]` task item into READMEs ## Archive section, "
+            "then delete the source file. Files with open items, also in "
+            "ordered lists and quotes, are skipped. DIR must be a real "
+            "directory in the git repository of the current directory. Use "
+            "--dry-run to preview without writing."
         ),
     )
     parser.add_argument(
@@ -39,7 +41,8 @@ def add_archive_subparser(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         help=(
             "Path to the README that holds the ## Archive index. "
-            "Defaults to <directory>/README.md."
+            "Defaults to <directory>/README.md, which must not be a "
+            "symbolic link."
         ),
     )
     parser.add_argument(

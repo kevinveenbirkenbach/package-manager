@@ -3,29 +3,38 @@ from __future__ import annotations
 import io
 import json
 import os
+import shlex
+import shutil
 import time
 import unittest
 from contextlib import redirect_stdout
 
 from pkgmgr.actions.worktree import orphans
+from pkgmgr.actions.worktree.hooks import DISPOSABLE
+from pkgmgr.cli.parser import create_parser
 from tests.integration.worktree.test_worktree import WorktreeFixture
 from tests.support.git_sandbox import git
 
 
 class TestWorktreeOrphans(WorktreeFixture, unittest.TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.pins: dict = {}
+
     def _run(self, roots: list[str], cwds: dict[int, str]) -> tuple[int, dict]:
+        request = orphans.OrphanRequest(
+            stale_days=0,
+            top=5,
+            as_json=True,
+            include=[],
+            exclude=[],
+            merged_into=[],
+            sizes=False,
+            hooks=self.pins,
+        )
         out = io.StringIO()
         with self._host(cwds), redirect_stdout(out):
-            code = orphans.worktree_orphans(
-                roots,
-                stale_days=0,
-                top=5,
-                as_json=True,
-                include=[],
-                exclude=[],
-                merged_into=[],
-                sizes=False,
-            )
+            code = orphans.worktree_orphans(roots, request)
         return code, json.loads(out.getvalue())
 
     def _report(self, cwds: dict[int, str]) -> dict[str, dict]:
@@ -69,6 +78,38 @@ class TestWorktreeOrphans(WorktreeFixture, unittest.TestCase):
         self.assertTrue(
             rows["merged"]["proposal"].startswith("keep (process: pid 4242")
         )
+
+    def test_a_worktree_gc_would_keep_is_proposed_as_kept(self) -> None:
+        with open(os.path.join(self.repo, ".git", "info", "exclude"), "a") as fh:
+            fh.write(".env\n")
+        with open(os.path.join(self.merged_wt, ".env"), "w") as fh:
+            fh.write("x")
+
+        kept = self._report({})["merged"]["proposal"]
+        self.pins = self._pinned(DISPOSABLE, [".env"])
+        pinned = self._report({})["merged"]["proposal"]
+
+        self.assertTrue(kept.startswith("keep (ignored .env"), kept)
+        self.assertFalse(pinned.startswith("keep"), pinned)
+
+    def test_an_archived_branch_is_kept_here_and_by_gc(self) -> None:
+        git(self.repo, "branch", "archive/old", "merged")
+
+        row = self._report({})["archive/old"]
+        item = self._items(self._plan(host_ns=True, cwds={}))["archive/old"]
+
+        self.assertEqual(row["proposal"], "keep")
+        self.assertEqual(item.actions, [])
+
+    def test_a_stale_registration_goes_through_pkgmgr(self) -> None:
+        shutil.rmtree(self.merged_wt)
+
+        _, printed = self._run([self.repo], {})
+        stale = [r for r in printed["repos"][0]["rows"] if r["class"] == "stale"]
+        program, *argv = shlex.split(stale[0]["proposal"])
+
+        self.assertEqual(program, "pkgmgr")
+        self.assertEqual(create_parser("test").parse_args(argv).command, "gc")
 
 
 if __name__ == "__main__":

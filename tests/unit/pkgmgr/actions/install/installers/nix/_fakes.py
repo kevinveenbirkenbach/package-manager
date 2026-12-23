@@ -18,14 +18,13 @@ class FakeRunner:
       - Generic runner.run(ctx, cmd, allow_failure=...)
     """
 
-    def __init__(self, mapping: dict[str, Any] | None = None, default: Any = None):
-        self.mapping = mapping or {}
+    def __init__(self, default: Any = None):
         self.default = default if default is not None else FakeRunResult(0, "", "")
         self.calls: list[tuple[Any, str, bool]] = []
 
-    def run(self, ctx, cmd: str, allow_failure: bool = False):
-        self.calls.append((ctx, cmd, allow_failure))
-        return self.mapping.get(cmd, self.default)
+    def run(self, ctx, cmd: list[str], allow_failure: bool = False):
+        self.calls.append((ctx, " ".join(cmd), allow_failure))
+        return self.default
 
 
 class FakeRetry:
@@ -35,9 +34,9 @@ class FakeRetry:
 
     def __init__(self, results: list[FakeRunResult]):
         self._results = list(results)
-        self.calls: list[str] = []
+        self.calls: list[list[str]] = []
 
-    def run_with_retry(self, ctx, runner, cmd: str):
+    def run_with_retry(self, ctx, runner, cmd: list[str]):
         self.calls.append(cmd)
         if self._results:
             return self._results.pop(0)

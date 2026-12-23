@@ -6,6 +6,7 @@ from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.credentials.types import TokenRequest
 
 from ...context import RotationContext
+from ...errors import RotationError
 from ...steps import browser_step, prompt_secret
 from ..base import Handler, StartResult
 
@@ -53,12 +54,18 @@ class KeyringTokenHandler(Handler):
         ctx.step(f"Create the new {self.label}")
         browser_step(ctx, self.issue_link(ctx), f"create a new {self.label}")
         value = prompt_secret(ctx, self.label)
-        ctx.step("Store it in the keyring and keep the old one as _PREVIOUS")
         request = self.request(ctx)
+        old = ctx.io.keyring_get(request)
+        if value == old or ctx.fingerprint(value) in ctx.old_digests():
+            raise RotationError(
+                "The pasted value is not new: the keyring holds it already, or this "
+                "rotation replaces it. Nothing was stored; run start again and "
+                "paste the newly created one."
+            )
+        ctx.step("Store it in the keyring and keep the old one as _PREVIOUS")
         if "previous_digest" in ctx.refs:
             ctx.say("A rotation was pending: _PREVIOUS keeps the original old value.")
         else:
-            old = ctx.io.keyring_get(request)
             if old:
                 ctx.io.keyring_set(previous_request(request), old)
                 ctx.say(f"Kept the old value {ctx.fingerprint(old)} as _PREVIOUS.")

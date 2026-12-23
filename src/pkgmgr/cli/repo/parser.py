@@ -15,7 +15,7 @@ def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
     )
     configure.add_argument(
         "directory",
-        help="Local clone holding .github/repository.yml.",
+        help="Path of the local clone holding .github/repository.yml.",
     )
     _add_modes(configure)
     _add_rotation(configure)
@@ -28,7 +28,8 @@ def _add_modes(configure: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "Compare the declaration with the GitHub repository behind "
-            "DIRECTORY's origin remote, read-only; exits 1 on drift."
+            "DIRECTORY's origin remote, read-only; exits 1 on drift, 2 when the "
+            "file is invalid or a declared setting cannot be read."
         ),
     )
     mode.add_argument(
@@ -44,10 +45,10 @@ def _add_modes(configure: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "Write every drifted setting and every missing secret to GitHub; "
-            "archiving goes last. Listed as skipped: parts the token cannot "
-            "read, missing variables that declare no value, actions policies "
-            "and apps; archiving waits for all of them except actions "
-            "policies and apps."
+            "archiving goes last, and waits for parts the token cannot read "
+            "and for missing variables that declare no value. Then print each "
+            "setting GitHub has no API for, with its page; exits 1 while a "
+            "declared App is known to have no access."
         ),
     )
 

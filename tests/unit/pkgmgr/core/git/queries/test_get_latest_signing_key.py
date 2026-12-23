@@ -13,9 +13,9 @@ class TestGetLatestSigningKey(unittest.TestCase):
     @patch(
         "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
         return_value=subprocess.CompletedProcess(
-            args=["git", "log", "-1", "--format=%GK"],
+            args=["git", "log", "-1", "--format=%G? %GK"],
             returncode=0,
-            stdout="ABCDEF1234567890\n",
+            stdout="G ABCDEF1234567890\n",
             stderr="",
         ),
     )
@@ -23,10 +23,33 @@ class TestGetLatestSigningKey(unittest.TestCase):
         out = get_latest_signing_key(cwd="/tmp/repo")
         self.assertEqual(out, "ABCDEF1234567890")
 
+    def test_a_signature_that_does_not_count_names_the_key_and_the_reason(self) -> None:
+        for status, reason in (
+            ("B", "does not match"),
+            ("E", "gpg --import"),
+            ("X", "expired"),
+            ("Y", "gpg --recv-keys"),
+            ("R", "revoked"),
+        ):
+            result = subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=f"{status} KEY123\n", stderr=""
+            )
+            with (
+                self.subTest(status=status),
+                patch(
+                    "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
+                    return_value=result,
+                ),
+                self.assertRaisesRegex(
+                    GitLatestSigningKeyQueryError, f"KEY123.*{reason}"
+                ),
+            ):
+                get_latest_signing_key(commit="c0ffee")
+
     @patch(
         "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
         return_value=subprocess.CompletedProcess(
-            args=["git", "log", "-1", "--format=%GK"],
+            args=["git", "log", "-1", "--format=%G? %GK"],
             returncode=1,
             stdout="",
             stderr="boom",
@@ -39,7 +62,7 @@ class TestGetLatestSigningKey(unittest.TestCase):
     @patch(
         "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
         return_value=subprocess.CompletedProcess(
-            args=["git", "log", "-1", "--format=%GK"],
+            args=["git", "log", "-1", "--format=%G? %GK"],
             returncode=128,
             stdout="",
             stderr="fatal: not a git repository",
@@ -52,9 +75,9 @@ class TestGetLatestSigningKey(unittest.TestCase):
     @patch(
         "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
         return_value=subprocess.CompletedProcess(
-            args=["git", "log", "-1", "--format=%GK"],
+            args=["git", "log", "-1", "--format=%G? %GK"],
             returncode=0,
-            stdout="",
+            stdout="N \n",
             stderr="error: cannot run gpg: No such file or directory",
         ),
     )

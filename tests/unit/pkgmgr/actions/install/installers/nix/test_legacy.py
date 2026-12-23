@@ -70,15 +70,8 @@ class TestNixFlakeInstaller(unittest.TestCase):
         which_patch.return_value = "/usr/bin/nix"
 
     @staticmethod
-    def _install_cmds_from_calls(call_args_list) -> list[str]:
-        cmds: list[str] = []
-        for c in call_args_list:
-            if not c.args:
-                continue
-            cmd = c.args[0]
-            if isinstance(cmd, str) and cmd.startswith("nix profile install "):
-                cmds.append(cmd)
-        return cmds
+    def _install_cmds_from_calls(call_args_list) -> list[list[str]]:
+        return [c.args[0] for c in call_args_list if "install" in c.args[0]]
 
     def test_nix_flake_run_success(self) -> None:
         """
@@ -91,10 +84,9 @@ class TestNixFlakeInstaller(unittest.TestCase):
         install_results = [self._cp(0)]  # first install succeeds
 
         def fake_subprocess_run(cmd, *args, **kwargs):
-            # cmd is a string because CommandRunner uses shell=True
-            if isinstance(cmd, str) and cmd.startswith("nix profile list --json"):
+            if "list" in cmd:
                 return self._cp(0, stdout='{"elements": []}', stderr="")
-            if isinstance(cmd, str) and cmd.startswith("nix profile install "):
+            if "install" in cmd:
                 return install_results.pop(0)
             return self._cp(0)
 
@@ -123,7 +115,9 @@ class TestNixFlakeInstaller(unittest.TestCase):
         self.assertIn("[nix] output 'default' successfully installed.", out)
 
         install_cmds = self._install_cmds_from_calls(subproc_mock.call_args_list)
-        self.assertEqual(install_cmds, [f"nix profile install {self.repo_dir}#default"])
+        self.assertEqual(
+            install_cmds, [["nix", "profile", "install", f"{self.repo_dir}#default"]]
+        )
 
     def test_nix_flake_supports_respects_disable_env(self) -> None:
         """

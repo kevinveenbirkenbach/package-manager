@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import stat
 
@@ -107,6 +108,42 @@ def _untracked(tree: str) -> list[str]:
     return [record[2:] for record in _git(list(UNTRACKED), tree).split("\0") if record]
 
 
+def _absent(tree: str, flagged: set[str]) -> set[str]:
+    """
+    Args:
+        tree: the worktree root.
+        flagged: the paths marked skip-worktree or assume-unchanged.
+
+    Returns:
+        Those a sparse checkout left out; the others are on disk, where an
+        edit hides from git status behind the mark.
+    """
+    return {path for path in flagged if not os.path.lexists(os.path.join(tree, path))}
+
+
+def _stamp(path: str) -> tuple[int, int] | None:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def digest(tree: str, paths: list[str]) -> str:
+    """
+    Args:
+        tree: the worktree root.
+        paths: its changed paths.
+
+    Returns:
+        A digest that changes with the paths and with a later edit of one.
+    """
+    seen = hashlib.sha256()
+    for path in paths:
+        seen.update(repr((path, _stamp(os.path.join(tree, path)))).encode())
+    return seen.hexdigest()[:16]
+
+
 def changed_entries(tree: str, head: str | None) -> list[tuple[str, str | None]]:
     """
     Args:
@@ -124,11 +161,10 @@ def changed_entries(tree: str, head: str | None) -> list[tuple[str, str | None]]
     staged = _staged(tree, head, index)
     drifted = _drifted(index, staged)
     unmerged = {path for path, (_, blob) in index.items() if blob == UNMERGED}
+    known = staged.keys() | _absent(tree, flagged)
     tracked = [
         (path, _blob(index, drifted, path))
-        for path in sorted(
-            staged.keys() | _edited(tree, index, staged.keys() | flagged) | unmerged
-        )
+        for path in sorted(staged.keys() | _edited(tree, index, known) | unmerged)
     ]
     return tracked + [(path, None) for path in _untracked(tree)]
 
@@ -148,15 +184,15 @@ def worktree_status(tree: str) -> tuple[list[str], int, int, int]:
         tree: the worktree root.
 
     Returns:
-        The changed paths and the staged, unstaged and untracked counts, as
-        git status reports them but read without running a filter driver or
-        hook from the worktree's config: unstaged content is hashed without
-        filters, so a file a clean filter would normalize counts as changed.
+        The changed paths and the staged, unstaged and untracked counts, read
+        without running a filter driver or hook from the worktree's config.
+        More counts as changed than in git status: a file a clean filter
+        would normalize, and an edit behind skip-worktree or assume-unchanged.
     """
     index, flagged = _index(tree)
     unmerged = {path for path, (_, blob) in index.items() if blob == UNMERGED}
     staged = _staged(tree, _head(tree), index).keys() | unmerged
-    unstaged = _edited(tree, index, flagged)
+    unstaged = _edited(tree, index, _absent(tree, flagged))
     untracked = _untracked(tree)
     return (
         sorted(staged | unstaged) + untracked,

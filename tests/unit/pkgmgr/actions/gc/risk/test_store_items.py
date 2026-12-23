@@ -12,7 +12,12 @@ from pkgmgr.actions.gc.risk.sources.store_items import (
     delete_store,
     store_items,
 )
-from tests.support.git_sandbox import git, isolated_root, origin_and_repo
+from tests.support.git_sandbox import (
+    git,
+    isolated_root,
+    origin_and_repo,
+    removed_submodule,
+)
 
 OLD = 1_577_836_800
 
@@ -114,6 +119,13 @@ class TestStoreItems(unittest.TestCase):
         entry = self.plan()[clone]
         self.assertIn("ignored", entry["reason"])
         self.assert_kept(entry, secret)
+
+    def test_clone_with_the_history_of_a_removed_submodule_is_not_called_clean(
+        self,
+    ) -> None:
+        clone = self.clone(".state", "job")
+        modules = removed_submodule(clone, os.path.join(self.root, "origin.git"))
+        self.assertIn(modules, self.plan()[clone]["reason"])
 
     def test_clone_with_dirty_linked_worktree_is_kept(self) -> None:
         clone = self.clone(".worktrees", "lane")

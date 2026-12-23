@@ -15,7 +15,13 @@ def add_list_subparser(
         "list",
         help="List all repositories with details and status",
     )
+    list_parser.add_argument(
+        "identifiers",
+        nargs="*",
+        help="Identifier(s) for repositories. Default: all of them.",
+    )
     add_identifier_arguments(list_parser)
+    list_parser.set_defaults(all=True)
     list_parser.add_argument(
         "--status",
         type=str,

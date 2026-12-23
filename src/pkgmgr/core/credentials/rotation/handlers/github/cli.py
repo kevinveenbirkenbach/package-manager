@@ -28,7 +28,7 @@ class GhCliHandler(Handler):
         old = self._token(ctx)
         if "previous_digest" not in ctx.refs:
             ctx.refs["previous_digest"] = ctx.fingerprint(old) if old else None
-        ctx.refs["root"] = ctx.root
+        ctx.refs["roots"] = list(ctx.roots)
         ctx.step("Revoke the GitHub CLI authorization")
         ctx.say(
             "GitHub revokes every gh token of the app at once, so this comes first."
@@ -56,5 +56,5 @@ class GhCliHandler(Handler):
         if not new:
             raise RotationError("gh holds no token; run `gh auth login --web` first.")
         ctx.step("Check env files for revoked gho_ tokens")
-        require_no_stale(ctx, sweep_env_files(ctx, GhoTokenMatcher(), new))
+        require_no_stale(ctx, *sweep_env_files(ctx, GhoTokenMatcher(), new))
         ctx.say("The old token was revoked at start; nothing else to revoke.")

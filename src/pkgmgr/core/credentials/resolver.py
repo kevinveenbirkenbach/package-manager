@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .providers.env import EnvTokenProvider
 from .providers.gh import GhTokenProvider
 from .providers.keyring import KeyringTokenProvider
 from .providers.prompt import PromptTokenProvider
+from .store_keys import env_var_candidates
 from .types import (
+    CredentialError,
     KeyringOperationError,
     KeyringUnavailableError,
     NoCredentialsError,
@@ -16,6 +18,51 @@ from .types import (
     TokenResult,
 )
 from .validate import validate_token
+
+
+def _checked(found: TokenResult | None) -> TokenResult | None:
+    """
+    Args:
+        found: what a provider found, None for nothing.
+
+    Returns:
+        found itself.
+
+    Raises:
+        CredentialError: the token holds whitespace or control characters.
+    """
+    if found and (" " in found.token or not found.token.isprintable()):
+        raise CredentialError(
+            f"Refused the token from {found.source}: it contains whitespace or "
+            "control characters. Give the token alone, on one line."
+        )
+    return found
+
+
+def _accepted(request: TokenRequest, found: TokenResult) -> bool:
+    """
+    Returns:
+        False only for a token the host rejects; True when it cannot tell.
+    """
+    kind, host = request.provider_kind, request.host
+    return validate_token(kind, host, found.token) is not False
+
+
+def _missing(request: TokenRequest) -> NoCredentialsError:
+    """
+    Returns:
+        The error for a request no source has a token for.
+    """
+    names = env_var_candidates(request.provider_kind, request.host, None)
+    sources = [f"the environment variable {names[0]}"] if names else []
+    sources.append("the keyring")
+    if request.provider_kind == "github":
+        sources.append("gh auth")
+    owner = f" (owner: {request.owner})" if request.owner else ""
+    return NoCredentialsError(
+        f"No token available for {request.provider_kind}@{request.host}{owner}. "
+        f"Provide it via {' or '.join(sources)}."
+    )
 
 
 @dataclass(frozen=True)
@@ -32,15 +79,19 @@ class TokenResolver:
     Resolve tokens for provider APIs using the following policy:
 
     0) ENV (explicit user intent) -> return as-is (do NOT persist)
-    1) GitHub CLI (gh)            -> if available and token validates, return
-    2) Keyring                    -> if token validates, return; if invalid and
-                                    interactive prompting is allowed, prompt and
-                                    OVERWRITE the keyring entry
+    1) GitHub CLI (gh)            -> return unless the host rejects the token
+    2) Keyring                    -> the entry of the owner, else the one
+                                    without an owner; return the first one the
+                                    host does not reject
     3) Prompt                     -> prompt and (optionally) store in keyring
+                                    under the owner, OVERWRITING its entry
 
     Notes:
     - Keyring requires python-keyring.
-    - Token validation is provider-specific (currently GitHub cloud).
+    - Token validation is provider-specific (currently GitHub cloud). Only a 401
+      rejects a token; without a clear answer the stored token is used.
+    - A token with whitespace or control characters is refused, whatever its
+      source.
     """
 
     def __init__(self) -> None:
@@ -84,7 +135,7 @@ class TokenResolver:
         if not (opts.interactive and opts.allow_prompt):
             return None
 
-        prompt_res = self._prompt.get(request)
+        prompt_res = _checked(self._prompt.get(request))
         if not prompt_res:
             return None
 
@@ -99,6 +150,24 @@ class TokenResolver:
 
         return prompt_res
 
+    def _stored(self, request: TokenRequest) -> TokenResult | None:
+        """
+        Returns:
+            The keyring token of the owner, else the one without an owner,
+            whichever the host does not reject; None when there is none or
+            the keyring cannot be read.
+        """
+        try:
+            for entry in dict.fromkeys((request, replace(request, owner=None))):
+                found = _checked(self._keyring.get(entry))
+                if found and _accepted(request, found):
+                    return found
+        except KeyringUnavailableError as exc:
+            self._warn_keyring_unavailable(exc)
+        except KeyringOperationError:
+            return None
+        return None
+
     def get_token(
         self,
         provider_kind: str,
@@ -109,43 +178,16 @@ class TokenResolver:
         opts = options or ResolutionOptions()
         request = TokenRequest(provider_kind=provider_kind, host=host, owner=owner)
 
-        # 0) ENV (highest priority; explicit user intent)
-        env_res = self._env.get(request)
+        env_res = _checked(self._env.get(request))
         if env_res:
-            # Do NOT validate or persist env tokens automatically.
             return env_res
 
-        # 1) GitHub CLI (gh) (auto-read; validate)
-        gh_res = self._gh.get(request)
-        if gh_res and validate_token(request.provider_kind, request.host, gh_res.token):
+        gh_res = _checked(self._gh.get(request))
+        if gh_res and _accepted(request, gh_res):
             return gh_res
 
-        # 2) Keyring (validate; if invalid -> prompt + overwrite)
-        try:
-            kr_res = self._keyring.get(request)
-            if kr_res:
-                if validate_token(request.provider_kind, request.host, kr_res.token):
-                    return kr_res
+        found = self._stored(request) or self._prompt_and_maybe_store(request, opts)
+        if found:
+            return found
 
-                # Token exists but seems invalid -> re-prompt and overwrite keyring.
-                renewed = self._prompt_and_maybe_store(request, opts)
-                if renewed:
-                    return renewed
-
-        except KeyringUnavailableError as exc:
-            # Show a helpful warning once, then continue (prompt fallback).
-            self._warn_keyring_unavailable(exc)
-        except KeyringOperationError:
-            # Reading failed; fall through to the prompt.
-            pass
-
-        # 3) Prompt (optional)
-        prompt_res = self._prompt_and_maybe_store(request, opts)
-        if prompt_res:
-            return prompt_res
-
-        raise NoCredentialsError(
-            f"No token available for {provider_kind}@{host}"
-            + (f" (owner: {owner})" if owner else "")
-            + ". Provide it via environment variable, keyring, or gh auth."
-        )
+        raise _missing(request)

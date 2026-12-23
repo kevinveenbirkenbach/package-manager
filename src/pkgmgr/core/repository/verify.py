@@ -2,101 +2,107 @@ from __future__ import annotations
 
 from pkgmgr.core.git.queries import (
     GitLatestSigningKeyQueryError,
-    GitRemoteHeadCommitQueryError,
+    GitMissingPublicKeyError,
     get_head_commit,
     get_latest_signing_key,
-    get_remote_head_commit,
 )
+from pkgmgr.core.repository.shipped_keys import keyring_with
 
 
-def verify_repository(repo, repo_dir, mode="local", no_verification=False):
-    _ = no_verification
+def _pins(verified):
+    """
+    Args:
+        verified: The "verified" entry of a repository: a mapping, or only the
+            pinned commit.
 
-    verified_info = repo.get("verified")
+    Returns:
+        The pinned commit and the pinned key ids.
+    """
+    if isinstance(verified, dict):
+        return verified.get("commit"), verified.get("gpg_keys")
+    return verified, None
 
-    commit_hash = ""
-    signing_key = ""
-    signing_key_query_failed = False
 
-    # best-effort info collection
+def _commit_errors(expected, commit: str) -> list[str]:
+    if not expected or commit == expected:
+        return []
+    if not commit:
+        return [f"Expected commit: {expected}, but could not determine current commit."]
+    return [f"Expected commit: {expected}, found: {commit}"]
+
+
+def _key_errors(expected, key: str) -> list[str]:
+    if not expected or (key and key in expected):
+        return []
+    if not key:
+        return [f"Expected one of GPG keys: {expected}, but no signing key was found."]
+    return [f"Expected one of GPG keys: {expected}, found: {key}"]
+
+
+def _signing_key(repo_dir: str, commit: str, expected) -> str:
+    """
+    Args:
+        repo_dir: Directory of the checkout.
+        commit: The commit to check.
+        expected: The pinned key ids.
+
+    Returns:
+        The id of the key that signed the commit, "" if it is not signed; for a
+        subkey of a pinned key, the pinned one. A pinned key the user does not
+        have is taken from those pkgmgr brings along.
+
+    Raises:
+        GitLatestSigningKeyQueryError: The signature does not count.
+    """
+    query = {"cwd": repo_dir, "commit": commit, "pinned": expected or ()}
     try:
-        if mode == "pull":
-            commit_hash = get_remote_head_commit(cwd=repo_dir)
-        else:
-            commit_hash = get_head_commit(cwd=repo_dir) or ""
-    except GitRemoteHeadCommitQueryError:
-        commit_hash = ""
+        return get_latest_signing_key(**query)
+    except GitMissingPublicKeyError as exc:
+        if not expected or exc.key not in expected:
+            raise
+        with keyring_with(exc.key) as home:
+            if home is None:
+                raise
+            return get_latest_signing_key(**query, gnupg_home=home)
 
+
+def _signature(repo_dir: str, commit: str, expected) -> tuple[str, list[str]]:
+    """
+    Args:
+        repo_dir: Directory of the checkout.
+        commit: The commit to check.
+        expected: The pinned key ids.
+
+    Returns:
+        The id of the key that signed the commit, "" without a good signature, and
+        why the signature is not one by a pinned key.
+    """
     try:
-        signing_key = get_latest_signing_key(cwd=repo_dir)
-    except GitLatestSigningKeyQueryError:
-        signing_key = ""
-
-    if not verified_info:
-        return True, [], commit_hash, signing_key
-
-    expected_commit = None
-    expected_gpg_keys = None
-    if isinstance(verified_info, dict):
-        expected_commit = verified_info.get("commit")
-        expected_gpg_keys = verified_info.get("gpg_keys")
-    else:
-        expected_commit = verified_info
-
-    error_details: list[str] = []
-
-    # strict retrieval when verification is configured
-    if mode == "pull":
-        try:
-            commit_hash = get_remote_head_commit(cwd=repo_dir)
-        except GitRemoteHeadCommitQueryError as exc:
-            error_details.append(str(exc))
-            commit_hash = ""
-    else:
-        commit_hash = get_head_commit(cwd=repo_dir) or ""
-
-    try:
-        signing_key = get_latest_signing_key(cwd=repo_dir)
+        key = _signing_key(repo_dir, commit, expected)
+    except GitMissingPublicKeyError as exc:
+        hint = f"If {exc.key} is a subkey of one of them, run 'gpg --import KEY.asc'."
+        errors = [f"{error}. {hint}" for error in _key_errors(expected, exc.key)]
+        return "", errors or [str(exc)]
     except GitLatestSigningKeyQueryError as exc:
-        error_details.append(str(exc))
-        signing_key = ""
-        signing_key_query_failed = True
+        return "", [str(exc)]
+    return key, _key_errors(expected, key)
 
-    commit_check_passed = True
-    gpg_check_passed = True
 
-    if expected_commit:
-        if not commit_hash:
-            commit_check_passed = False
-            error_details.append(
-                f"Expected commit: {expected_commit}, but could not determine current commit."
-            )
-        elif commit_hash != expected_commit:
-            commit_check_passed = False
-            error_details.append(
-                f"Expected commit: {expected_commit}, found: {commit_hash}"
-            )
+def verify_repository(repo, repo_dir, commit=None):
+    """
+    Args:
+        repo: Config entry of the repository; its "verified" entry holds the pins.
+        repo_dir: Directory of the checkout.
+        commit: Full hash of the commit to check, by default the checked-out one.
 
-    if expected_gpg_keys:
-        if not signing_key:
-            gpg_check_passed = False
-            if not signing_key_query_failed:
-                error_details.append(
-                    f"Expected one of GPG keys: {expected_gpg_keys}, but no signing key was found."
-                )
-        elif signing_key not in expected_gpg_keys:
-            gpg_check_passed = False
-            error_details.append(
-                f"Expected one of GPG keys: {expected_gpg_keys}, found: {signing_key}"
-            )
-
-    if expected_commit and expected_gpg_keys:
-        verified_ok = commit_check_passed and gpg_check_passed
-    elif expected_commit:
-        verified_ok = commit_check_passed
-    elif expected_gpg_keys:
-        verified_ok = gpg_check_passed
-    else:
-        verified_ok = True
-
-    return verified_ok, error_details, commit_hash, signing_key
+    Returns:
+        Whether the commit matches the pins, the errors, its hash and the id of
+        the key that signed it.
+    """
+    commit_hash = commit or get_head_commit(cwd=repo_dir) or ""
+    expected_commit, expected_keys = _pins(repo.get("verified"))
+    errors = _commit_errors(expected_commit, commit_hash)
+    signing_key, objections = _signature(repo_dir, commit_hash, expected_keys)
+    if expected_keys:
+        errors += objections
+    return not errors, errors, commit_hash, signing_key

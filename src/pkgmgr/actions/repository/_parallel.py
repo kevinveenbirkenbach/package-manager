@@ -5,7 +5,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
 Repository = dict[str, Any]
@@ -28,7 +28,7 @@ def resolve_repos(
     resolved: list[RepoRef] = []
     for repo in selected_repos:
         ident = get_repo_identifier(repo, all_repos)
-        rd = get_repo_dir(repositories_base_dir, repo)
+        rd = resolve_repo_dir(repositories_base_dir, repo)
         if not os.path.exists(rd):
             print(f"Repository directory '{rd}' not found for {ident}.")
             continue

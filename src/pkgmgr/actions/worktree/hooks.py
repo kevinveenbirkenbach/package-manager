@@ -11,11 +11,25 @@ from .trust import root_resolved, trusted_path
 
 INIT_HOOK = "worktree-init"
 FINI_HOOK = "worktree-fini"
+DISPOSABLE = "worktree-disposable"
 MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 MAKEFILE_LIMIT = 1 << 20
+INCLUDE = re.compile(r" *(-|s)?include\s")
 HOOK_TIMEOUT = 1800
 HOOK_GRACE = 5
 PLACEHOLDER = re.compile(r"\{(path|slot)\}")
+
+
+def _makefile_lines(file: str) -> list[str]:
+    with open(file, encoding="utf-8", errors="replace") as fh:
+        return fh.read(MAKEFILE_LIMIT).replace("\\\n", " ").split("\n")
+
+
+def _is_rule_for(line: str, target: str) -> bool:
+    names, colon, rest = line.partition(":")
+    if not colon or line.startswith("\t") or "#" in names or "=" in names:
+        return False
+    return target in names.split() and not rest.lstrip(":").startswith("=")
 
 
 def defined_in(path: str, target: str) -> str | None:
@@ -28,18 +42,49 @@ def defined_in(path: str, target: str) -> str | None:
         target: make target name.
 
     Returns:
-        The first makefile, in make's lookup order, with a `<target>:` rule;
-        None when none has one.
+        The first makefile, in make's lookup order, with a rule for target,
+        also one it shares with others; None when none has one.
     """
-    rule = re.compile(rf"^{re.escape(target)}\s*:", re.MULTILINE)
     for name in MAKEFILES:
         file = os.path.join(path, name)
         if os.path.islink(file) or not os.path.isfile(file):
             continue
-        with open(file, encoding="utf-8", errors="replace") as fh:
-            if rule.search(fh.read(MAKEFILE_LIMIT)):
-                return name
+        if any(_is_rule_for(line, target) for line in _makefile_lines(file)):
+            return name
     return None
+
+
+def _readable_lines(file: str) -> list[str] | None:
+    if os.path.islink(file) or not os.path.isfile(file):
+        return None
+    try:
+        return _makefile_lines(file)
+    except OSError:
+        return None
+
+
+def may_make(path: str, target: str) -> bool | None:
+    """
+    Args:
+        path: directory that may hold a makefile, which is read as text and
+            never run.
+        target: make target name.
+
+    Returns:
+        Whether the makefile that make would use there has a rule for target;
+        None when reading it cannot tell, because it is a link, includes
+        others or cannot be read.
+    """
+    files = (os.path.join(path, name) for name in MAKEFILES)
+    file = next(filter(os.path.lexists, files), None)
+    if file is None:
+        return False
+    lines = _readable_lines(file)
+    if lines is None:
+        return None
+    if any(_is_rule_for(line, target) for line in lines):
+        return True
+    return None if any(map(INCLUDE.match, lines)) else False
 
 
 def hook_command(name: str, argv: list[str], path: str, slot: int | None) -> list[str]:

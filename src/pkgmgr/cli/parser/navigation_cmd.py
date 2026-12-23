@@ -52,7 +52,11 @@ def add_navigation_subparsers(
         "--command",
         nargs=argparse.REMAINDER,
         dest="shell_command",
-        help=("The shell command (and its arguments) to execute in each repository"),
+        help=(
+            "The command to run in each repository. One quoted word is a line for "
+            'the shell, as in -c "git log | head"; several words are one program and '
+            "its arguments, passed on as typed."
+        ),
         default=[],
     )
 

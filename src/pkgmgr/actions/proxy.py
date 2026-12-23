@@ -2,7 +2,7 @@ import os
 import sys
 
 from pkgmgr.core.command.run import run_command
-from pkgmgr.core.repository.dir import get_repo_dir
+from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
 
@@ -21,13 +21,13 @@ def exec_proxy_command(
 
     for repo in selected_repos:
         repo_identifier = get_repo_identifier(repo, all_repos)
-        repo_dir = get_repo_dir(repositories_base_dir, repo)
+        repo_dir = resolve_repo_dir(repositories_base_dir, repo)
 
         if not os.path.exists(repo_dir):
             print(f"Repository directory '{repo_dir}' not found for {repo_identifier}.")
             continue
 
-        full_cmd = f"{proxy_prefix} {proxy_command} {' '.join(extra_args)}"
+        full_cmd = [*proxy_prefix.split(), proxy_command, *extra_args]
 
         try:
             run_command(full_cmd, cwd=repo_dir, preview=preview)

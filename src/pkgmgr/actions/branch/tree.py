@@ -10,10 +10,10 @@ from datetime import datetime, timezone
 
 import yaml
 
-from pkgmgr.actions.repository._trusted import redact_urls
 from pkgmgr.actions.worktree import flow
 from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.git.errors import GitBaseError
+from pkgmgr.core.git.urls import redact_urls
 from pkgmgr.core.lock import locked, write_atomic
 
 from . import default_ref, gc
@@ -24,13 +24,14 @@ from .gc_forge import (
     facts_with_token,
     github_slugs,
 )
-from .sweep import classify
+from .sweep import classify, probes
 
 WORKTREES_ROOT = os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
     "worktrees",
 )
 WORKTREE_DEPTH = 6
+HookPins = dict[str, dict[str, list[str]]]
 CACHE_TTL = 600
 SLUG = re.compile(r"^(?!\.\.?$)[\w.-]+$")
 
@@ -104,7 +105,7 @@ def _cached(path: str) -> ForgeFacts | None:
         if now() - data["fetched_at"] >= CACHE_TTL:
             return None
         return ForgeFacts(
-            merged_heads=data["merged_heads"],
+            merged_heads={k: dict(v) for k, v in data["merged_heads"].items()},
             open_heads=data["open_heads"],
             protected=set(data["protected"]),
         )
@@ -161,9 +162,7 @@ def forge_facts(
                 label = "live" if label == "cached" else label
             except OSError as exc:
                 label = f"live: cache not written ({exc})"
-        merged.merged_heads.update(facts.merged_heads)
-        merged.open_heads.update(facts.open_heads)
-        merged.protected |= facts.protected
+        merged.add(facts)
     return merged, label
 
 
@@ -234,14 +233,15 @@ def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
         item["upstream_merged"] = _ancestry(sha, ref, root) if ref and sha else None
 
 
-def _scan_options(source: ForgeSource) -> gc.PlanOptions:
+def _scan_options(source: ForgeSource, hooks: HookPins) -> gc.PlanOptions:
     """
     Args:
         source: remote name -> URL to forge facts.
+        hooks: as PlanOptions takes them; a scan runs none.
 
     Returns:
         The plan options of a tree scan: scope `all` with activity, no fetch,
-        no merged-into lines, sizes, age limit or hooks.
+        no merged-into lines, sizes or age limit.
     """
     return gc.PlanOptions(
         merged_into=[],
@@ -249,7 +249,7 @@ def _scan_options(source: ForgeSource) -> gc.PlanOptions:
         min_age=None,
         scope="all",
         activity=True,
-        hooks={},
+        hooks=hooks,
         fetch=False,
         forge_source=source,
     )
@@ -258,10 +258,10 @@ def _scan_options(source: ForgeSource) -> gc.PlanOptions:
 def _scan(
     root: str,
     known: bool,
-    token: str | None,
-    reason: str | None,
+    access: tuple[str | None, str | None],
     containers: list[gc.Container] | None,
     host_ns: bool,
+    hooks: HookPins,
 ) -> dict:
     scanned_at = _iso(now())
     entry = _missing(root, known, scanned_at)
@@ -270,13 +270,13 @@ def _scan(
     sources: list[str] = []
 
     def source(urls: dict[str, str]) -> ForgeFacts:
-        facts, label = forge_facts(urls, token, reason)
+        facts, label = forge_facts(urls, *access)
         sources.append(label)
         return facts
 
     entry["missing"] = False
     try:
-        repo = gc.plan_repo(root, containers, host_ns, _scan_options(source))
+        repo = gc.plan_repo(root, containers, host_ns, _scan_options(source, hooks))
         registrations = gc._registrations(root)
         default_names = (
             gc._branch_names(root, repo.default, repo.remotes)
@@ -333,7 +333,12 @@ def _shared_owners(worktrees_root: str) -> list[str]:
 
 
 def branch_tree(
-    repo_dirs: list[str], *, fmt: str, output: str | None, worktrees_root: str
+    repo_dirs: list[str],
+    *,
+    fmt: str,
+    output: str | None,
+    worktrees_root: str,
+    hooks: HookPins,
 ) -> int:
     """
     Print or write the branch and worktree state of every repository, without fetching.
@@ -343,6 +348,7 @@ def branch_tree(
         fmt: json or yaml.
         output: file to write atomically; None prints to stdout.
         worktrees_root: shared worktree root whose unknown owners are added.
+        hooks: as PlanOptions takes them.
 
     Returns:
         0 on success, 1 when the output could not be written.
@@ -351,14 +357,14 @@ def branch_tree(
     orphans = [d for d in _shared_owners(worktrees_root) if d not in known]
     token, reason = _forge_access()
     host_ns = gc.host_pid_namespace()
-    containers = gc.list_compose_containers()
+    containers = probes.list_compose_containers()
     data = {
         "generated_at": _iso(now()),
         "host_pid_namespace": host_ns,
         "delete_ready": token is not None,
         "delete_reason": reason,
         "repos": [
-            _scan(root, root in known, token, reason, containers, host_ns)
+            _scan(root, root in known, (token, reason), containers, host_ns, hooks)
             for root in known + orphans
         ],
     }
@@ -390,12 +396,13 @@ def _write_output(output: str, text: str) -> int:
     return 0
 
 
-def refresh_tree_entry(repo_root: str) -> None:
+def refresh_tree_entry(repo_root: str, hooks: HookPins) -> None:
     """
     Rescan one repository into the tree file, if the file exists and holds it.
 
     Args:
         repo_root: main worktree root of the repository.
+        hooks: as PlanOptions takes them.
 
     Skipped outside the host PID namespace and when the file's entry is newer.
     """
@@ -403,8 +410,8 @@ def refresh_tree_entry(repo_root: str) -> None:
     if not os.path.isfile(path) or not gc.host_pid_namespace():
         return
     root = os.path.realpath(repo_root)
-    token, reason = _forge_access()
-    fresh = _scan(root, True, token, reason, gc.list_compose_containers(), True)
+    containers = probes.list_compose_containers()
+    fresh = _scan(root, True, _forge_access(), containers, True, hooks)
     with locked(path):
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)

@@ -28,7 +28,7 @@ class FileDiff:
     new_path: str | None
     status: str
     binary: bool
-    mode_change: str | None
+    mode: str | None
     hunks: tuple[Hunk, ...]
 
     @property

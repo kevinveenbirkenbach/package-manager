@@ -13,7 +13,7 @@ class Step:
             part --check and --dry-run print.
         detail: What to set, with the exact declared value.
         url: The settings page of the step; only --apply prints it.
-        verifiable: The API can read back whether the step is in place.
+        verifiable: pkgmgr can read back whether the step is in place.
     """
 
     name: str
@@ -44,11 +44,12 @@ def policies_step(slug: str, key: str, declared: Any) -> Step:
     )
 
 
-def app_step(slug: str, app: str) -> Step:
+def app_step(slug: str, app: str, verifiable: bool) -> Step:
     """
     Args:
         slug: owner/name of the GitHub repository.
         app: Slug of the declared GitHub App.
+        verifiable: The token can list what the App has access to.
 
     Returns:
         The step that gives the App access to the repository.
@@ -57,5 +58,5 @@ def app_step(slug: str, app: str) -> Step:
         f"apps[{app}]",
         f"give the {app} App access to the repository {slug}",
         f"https://github.com/apps/{app}/installations/new",
-        True,
+        verifiable,
     )

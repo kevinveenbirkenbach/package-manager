@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from .errors import GitNotRepositoryError, GitRunError
+from .urls import redact_urls
 
 SCAN_FLAGS = (
     "--no-pager",
@@ -180,10 +181,11 @@ def run(
             `GIT_CONFIG_VALUE_<n>`; DEFAULT_CONFIG reads the default system
             and passwd-home global config whatever the environment says.
 
-    Raises GitRunError (or a subclass) if execution fails or times out.
+    Raises GitRunError (or a subclass) if execution fails or times out. A
+    preview and the error's text show no password of an address.
     """
     cmd = ["git", *SCAN_FLAGS, *args] if scan else ["git"] + args
-    cmd_str = " ".join(cmd)
+    cmd_str = redact_urls(" ".join(cmd))
 
     if preview:
         print(f"[PREVIEW] Would run in {cwd!r}: {cmd_str}")

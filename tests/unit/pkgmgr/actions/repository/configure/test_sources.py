@@ -9,12 +9,12 @@ from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure.declaration import DeclarationError
 from pkgmgr.actions.repository.configure.live import LiveError
-from pkgmgr.actions.repository.configure.secrets import SecretWrite, check_sources
+from pkgmgr.actions.repository.configure.secrets import Delivery, check_sources
 from pkgmgr.actions.repository.configure.sources import read_allowed, source_policy
 
 
-def _write(**item: object) -> SecretWrite:
-    return SecretWrite(None, {"name": "KEY", **item})
+def _write(**item: object) -> Delivery:
+    return Delivery(None, {"name": "KEY", **item})
 
 
 class TestSourcePolicy(unittest.TestCase):
@@ -101,8 +101,8 @@ class TestSourcePolicy(unittest.TestCase):
 
     def test_every_refused_secret_is_named(self) -> None:
         writes = [
-            SecretWrite(None, {"name": "A", "source": "pass", "entry": "x"}),
-            SecretWrite("prod", {"name": "B", "source": "file", "path": "/etc/y"}),
+            Delivery(None, {"name": "A", "source": "pass", "entry": "x"}),
+            Delivery("prod", {"name": "B", "source": "file", "path": "/etc/y"}),
         ]
         with self.assertRaises(DeclarationError) as caught:
             check_sources(writes, source_policy({}, "o/r"))

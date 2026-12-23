@@ -7,8 +7,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.repository.configure import live
-from pkgmgr.actions.repository.configure.live import LiveError, origin_slug, run_tool
+from pkgmgr.actions.repository.configure.live import (
+    LiveError,
+    Unreadable,
+    gh_get,
+    origin_slug,
+    run_tool,
+)
 from tests.support.git_sandbox import git, isolated_root
+
+from .fake_gh import Result
 
 
 class TestOriginSlug(unittest.TestCase):
@@ -52,6 +60,22 @@ class TestOriginSlug(unittest.TestCase):
     def test_scp_like_origin_is_accepted(self) -> None:
         repo = self._clone("repo", "git@github.com:o/r.git")
         self.assertEqual(origin_slug(Path(repo)), "o/r")
+
+
+class TestGhGet(unittest.TestCase):
+    def test_a_used_up_rate_limit_is_no_missing_permission(self) -> None:
+        cases = (
+            ("gh: Resource not accessible by integration (HTTP 403)", True),
+            ("gh: API rate limit exceeded for user ID 1. (HTTP 403)", False),
+            ("gh: You have exceeded a secondary rate limit. (HTTP 403)", False),
+            ("gh: API rate limit exceeded for user ID 1. (HTTP 429)", False),
+        )
+        for stderr, unreadable in cases:
+            refused = Result([], 1, "", stderr)
+            with self.subTest(stderr), patch("subprocess.run", return_value=refused):
+                with self.assertRaises(LiveError) as caught:
+                    gh_get("repos/o/r")
+                self.assertEqual(isinstance(caught.exception, Unreadable), unreadable)
 
 
 PRINT_TTY = (sys.executable, "-c", "import os; print(os.environ.get('GPG_TTY'))")

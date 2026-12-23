@@ -103,6 +103,23 @@ class TestCollectPending(unittest.TestCase):
         self.assertEqual(runs[0].pull_requests, ())
         self.assertEqual(fake.endpoints(), [_RUNS.format("o/r")])
 
+    def test_null_pull_requests_count_as_none_and_stop_no_repo(self) -> None:
+        fake = FakeGh(
+            {
+                _RUNS.format("o/null"): json_lines(
+                    [_raw_run(1, event="push", pull_requests=None)]
+                ),
+                _RUNS.format("o/other"): json_lines([_raw_run(2)]),
+            }
+        )
+        with _patched(fake):
+            runs, errors = collect_pending(["o/null", "o/other"])
+
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            [(run.run_id, run.pull_requests) for run in runs], [(1, ()), (2, (5,))]
+        )
+
 
 class TestOwnerRepositories(unittest.TestCase):
     def test_org_listing_is_used_when_it_works(self) -> None:
@@ -112,9 +129,44 @@ class TestOwnerRepositories(unittest.TestCase):
         self.assertEqual(fake.endpoints(), ["orgs/acme/repos?per_page=100"])
 
     def test_user_listing_is_the_fallback_for_a_user(self) -> None:
-        fake = FakeGh({"users/kvb/repos?per_page=100": ok("kvb/x\n")})
+        fake = FakeGh(
+            {"user": ok("alice\n"), "users/kvb/repos?per_page=100": ok("kvb/x\n")}
+        )
         with _patched(fake):
             self.assertEqual(owner_repositories("kvb"), ["kvb/x"])
+
+    def test_failed_identity_call_raises_instead_of_listing_only_public_repos(
+        self,
+    ) -> None:
+        fake = FakeGh(
+            {
+                "user": http_error(502, "Server Error"),
+                "users/kvb/repos?per_page=100": ok("kvb/public\n"),
+            }
+        )
+        with (
+            _patched(fake),
+            self.assertRaisesRegex(WorkflowRunError, r"gh api user: .*HTTP 502"),
+        ):
+            owner_repositories("kvb")
+
+    def test_failed_org_listing_raises_instead_of_listing_only_public_repos(
+        self,
+    ) -> None:
+        for status in (403, 502):
+            fake = FakeGh(
+                {
+                    "orgs/acme/repos?per_page=100": http_error(status, "refused"),
+                    "user": ok("alice\n"),
+                    "users/acme/repos?per_page=100": ok("acme/public\n"),
+                }
+            )
+            with (
+                self.subTest(status=status),
+                _patched(fake),
+                self.assertRaisesRegex(WorkflowRunError, f"HTTP {status}"),
+            ):
+                owner_repositories("acme")
 
     def test_own_login_lists_private_repos_of_that_owner_only(self) -> None:
         fake = FakeGh(
@@ -139,6 +191,13 @@ class TestOwnerRepositories(unittest.TestCase):
         )
         with _patched(fake):
             self.assertEqual(owner_repositories("alice"), ["alice/x"])
+
+    def test_a_token_without_a_user_is_told_to_name_the_repositories(self) -> None:
+        fake = FakeGh(
+            {"user": http_error(403, "Resource not accessible by integration")}
+        )
+        with _patched(fake), self.assertRaisesRegex(WorkflowRunError, "--repos"):
+            owner_repositories("kvb")
 
     def test_both_listings_failing_raises(self) -> None:
         with _patched(FakeGh({})), self.assertRaises(WorkflowRunError):

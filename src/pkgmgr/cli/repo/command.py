@@ -20,8 +20,8 @@ from pkgmgr.actions.repository.configure.live import (
 )
 from pkgmgr.actions.repository.configure.plan import plan, require_pinned
 from pkgmgr.actions.repository.configure.secrets import (
+    Delivery,
     Rotation,
-    SecretWrite,
     check_rotation,
     check_sources,
     declared_secrets,
@@ -30,6 +30,7 @@ from pkgmgr.actions.repository.configure.secrets import (
 from pkgmgr.actions.repository.configure.sources import SourcePolicy, source_policy
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.config.load import load_user_config
+from pkgmgr.core.text import visible
 
 
 def handle_repo(args, ctx: CLIContext) -> None:
@@ -40,7 +41,7 @@ def handle_repo(args, ctx: CLIContext) -> None:
     except (DeclarationError, LiveError) as exc:
         _fail(str(exc))
     if declaration is None:
-        print(f"[repo configure] {directory}: not configured")
+        _say(f"[repo configure] {directory}: not configured")
         return
     try:
         slug = slug or origin_slug(directory)
@@ -78,7 +79,8 @@ def _policy(user_config_path: str, slug: str) -> SourcePolicy:
     try:
         user_config = load_user_config(user_config_path)
     except (OSError, UnicodeDecodeError, yaml.YAMLError, TypeError) as exc:
-        raise DeclarationError(f"user config: {exc}") from exc
+        reason = " ".join(str(exc).split())
+        raise DeclarationError(f"user config: {reason}") from exc
     return source_policy(user_config, slug)
 
 
@@ -87,8 +89,12 @@ def _label(step: Step) -> str:
 
 
 def _fail(message: str) -> None:
-    print(f"[ERROR] {message}", file=sys.stderr)
+    print(f"[ERROR] {visible(message)}", file=sys.stderr)
     sys.exit(2)
+
+
+def _say(line: str) -> None:
+    print(visible(line))
 
 
 def _dry_run(
@@ -98,16 +104,12 @@ def _dry_run(
     print(yaml.safe_dump(declaration, sort_keys=False), end="")
     ordered = writes.ordered()
     for item in ordered:
-        print(_comment(f"write: {item}"))
+        _say(f"# write: {item}")
     for line in writes.skipped:
-        print(_comment(f"skipped: {line}"))
+        _say(f"# skipped: {line}")
     for step in writes.guided:
-        print(_comment(f"{_label(step)}: {step}"))
-    print(_comment(f"[repo configure] {slug}: {len(ordered)} writes planned"))
-
-
-def _comment(text: str) -> str:
-    return "# " + text.encode("unicode_escape").decode("ascii")
+        _say(f"# {_label(step)}: {step}")
+    _say(f"# [repo configure] {slug}: {len(ordered)} writes planned")
 
 
 def _apply(
@@ -115,19 +117,19 @@ def _apply(
 ) -> None:
     pinned = policy.repository_id
     writes = plan(declaration, slug, rotation, pinned)
-    values = iter([read_value(secret, policy) for secret in writes.secrets])
+    values = iter([read_value(item, policy) for item in writes.deliveries])
     ordered = writes.ordered()
     checked = pinned is None
     for item in ordered:
-        if isinstance(item, SecretWrite):
+        if isinstance(item, Delivery):
             checked = checked or _recheck_pinned(slug, pinned)
             gh_secret_set(slug, item.environment, item.item["name"], next(values))
         else:
             gh_write(item.method, item.path, item.body)
-        print(f"[applied] {item}")
+        _say(f"[applied] {item}")
     for line in writes.skipped:
-        print(f"[skipped] {line}")
-    print(f"[repo configure] {slug}: {len(ordered)} writes applied")
+        _say(f"[skipped] {line}")
+    _say(f"[repo configure] {slug}: {len(ordered)} writes applied")
     if _report_steps(writes.guided):
         sys.exit(1)
 
@@ -139,30 +141,36 @@ def _report_steps(steps: list[Step]) -> bool:
     _print_steps("check by hand", by_hand)
     if pending:
         names = ", ".join(str(step) for step in pending)
-        print(f"[repo configure] {len(pending)} guided steps not done: {names}")
-        print("[repo configure] set them by hand, then run --check")
+        _say(f"[repo configure] {len(pending)} guided steps not done: {names}")
+        _say("[repo configure] set them by hand, then run --check")
     if by_hand:
         names = ", ".join(str(step) for step in by_hand)
-        print(f"[repo configure] check by hand, no API verifies: {names}")
+        _say(f"[repo configure] check by hand, pkgmgr cannot verify: {names}")
     return bool(pending)
 
 
 def _print_steps(heading: str, steps: list[Step]) -> None:
     for number, step in enumerate(steps, start=1):
-        print(f"[{heading} {number}/{len(steps)}] {step}: {step.detail}")
-        print(f"    settings page: {step.url}")
+        _say(f"[{heading} {number}/{len(steps)}] {step}: {step.detail}")
+        _say(f"    settings page: {step.url}")
 
 
 def _check(slug: str, declaration: dict) -> None:
     report = check(declaration, slug)
     for line in report.drift:
-        print(f"[drift] {line}")
+        _say(f"[drift] {line}")
     for line in report.unverified:
-        print(f"[unverified] {line}")
+        _say(f"[unverified] {line}")
     for step in report.guided:
-        print(f"[{_label(step)}] {step}")
+        _say(f"[{_label(step)}] {step}")
     if report.names_only:
-        print(NAMES_ONLY_NOTE)
-    print(f"[repo configure] {slug}: {len(report.drift)} drift")
+        _say(NAMES_ONLY_NOTE)
+    counts = f"{len(report.drift)} drift, {report.unread} unverified"
+    _say(f"[repo configure] {slug}: {counts}")
     if report.drift:
         sys.exit(1)
+    if report.unread:
+        _fail(
+            "GitHub did not show every declared setting: the login may not read it, "
+            "or there is no setting of that name; see the [unverified] lines"
+        )

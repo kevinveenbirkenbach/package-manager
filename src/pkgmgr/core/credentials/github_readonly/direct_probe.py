@@ -7,6 +7,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from email.message import Message
 
+from ..opener import open_with_credential
 from .tokens import well_formed
 
 API = "https://api.github.com"
@@ -16,15 +17,6 @@ USER_AGENT = "pkgmgr-github-readonly"
 MAX_BODY = 1_000_000
 DENIED = 403
 MESSAGE_CHARS = 120
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_args: object) -> None:
-        """
-        Returns:
-            None, so urllib raises the redirect as an HTTPError instead of
-            sending the token on to another URL.
-        """
 
 
 @dataclass(frozen=True)
@@ -107,9 +99,8 @@ def request(token: str, method: str, path: str, body: bytes | None = None) -> An
     if body is not None:
         headers["Content-Type"] = "application/json"
     sent = urllib.request.Request(API + path, data=body, headers=headers, method=method)
-    opener = urllib.request.build_opener(NoRedirect)
     try:
-        with opener.open(sent, timeout=TIMEOUT_SECONDS) as response:
+        with open_with_credential(sent, TIMEOUT_SECONDS) as response:
             received = _lowered(response.headers)
             return Answer(response.status, received, _parse(response.read(MAX_BODY)))
     except urllib.error.HTTPError as error:

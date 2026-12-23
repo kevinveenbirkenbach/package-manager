@@ -1,43 +1,14 @@
 from __future__ import annotations
 
-import os
-
 from pkgmgr.core.git.commands import (
-    GitAddRemoteError,
-    GitAddRemotePushUrlError,
-    GitSetRemoteUrlError,
     add_remote,
     add_remote_push_url,
     set_remote_url,
 )
-from pkgmgr.core.git.errors import GitRunError
-from pkgmgr.core.git.queries import get_remote_push_urls, list_remotes
+from pkgmgr.core.git.queries import get_config_values, list_remotes
+from pkgmgr.core.git.urls import redact_urls
 
-from .types import MirrorMap, RepoMirrorContext, Repository
-
-
-def _is_git_remote_url(url: str) -> bool:
-    """
-    True only for URLs that should become git remotes / push URLs.
-
-    Accepted:
-      - git@host:owner/repo(.git)                (SCP-like SSH)
-      - ssh://git@host(:port)/owner/repo(.git)   (SSH URL)
-      - https://host/owner/repo.git              (HTTPS git remote)
-      - http://host/owner/repo.git               (rare, but possible)
-    Everything else (e.g. PyPI project page) stays metadata only.
-    """
-    u = (url or "").strip()
-    if not u:
-        return False
-
-    if u.startswith("git@"):
-        return True
-
-    if u.startswith("ssh://"):
-        return True
-
-    return bool((u.startswith(("https://", "http://"))) and u.endswith(".git"))
+from .types import MirrorMap, RepoMirrorContext, Repository, git_mirrors_only
 
 
 def build_default_ssh_url(repo: Repository) -> str | None:
@@ -55,10 +26,6 @@ def build_default_ssh_url(repo: Repository) -> str | None:
     return f"git@{provider}:{account}/{name}.git"
 
 
-def _git_mirrors_only(m: MirrorMap) -> MirrorMap:
-    return {k: v for k, v in m.items() if v and _is_git_remote_url(v)}
-
-
 def determine_primary_remote_url(
     repo: Repository,
     ctx: RepoMirrorContext,
@@ -70,59 +37,37 @@ def determine_primary_remote_url(
       3. first git URL from config mirrors (in config order)
       4. default SSH URL
     """
-    resolved = ctx.resolved_mirrors
-    origin = resolved.get("origin")
-    if origin and _is_git_remote_url(origin):
-        return origin
-
+    resolved = git_mirrors_only(ctx.resolved_mirrors)
+    if "origin" in resolved:
+        return resolved["origin"]
     for mirrors in (ctx.file_mirrors, ctx.config_mirrors):
-        for url in mirrors.values():
-            if url and _is_git_remote_url(url):
-                return url
-
+        for url in git_mirrors_only(mirrors).values():
+            return url
     return build_default_ssh_url(repo)
 
 
-def has_origin_remote(repo_dir: str) -> bool:
-    try:
-        return "origin" in list_remotes(cwd=repo_dir)
-    except GitRunError:
-        return False
-
-
-def _set_origin_fetch_and_push(repo_dir: str, url: str, preview: bool) -> None:
+def git_targets(repo: Repository, ctx: RepoMirrorContext) -> MirrorMap:
     """
-    Ensure origin has fetch URL and push URL set to the primary URL.
-    Preview is handled by the underlying git runner.
+    Args:
+        repo: the repository's config entry.
+        ctx: its mirrors.
+
+    Returns:
+        Its git mirrors, or the repository itself as `origin` when none is
+        declared.
     """
-    set_remote_url("origin", url, cwd=repo_dir, push=False, preview=preview)
-    set_remote_url("origin", url, cwd=repo_dir, push=True, preview=preview)
+    primary = determine_primary_remote_url(repo, ctx)
+    return git_mirrors_only(ctx.resolved_mirrors) or (
+        {"origin": primary} if primary else {}
+    )
 
 
-def _ensure_additional_push_urls(
-    repo_dir: str,
-    mirrors: MirrorMap,
-    primary: str,
-    preview: bool,
-) -> None:
-    """
-    Ensure all *git* mirror URLs (except primary) are configured as additional
-    push URLs for origin.
-
-    Non-git URLs (like PyPI) are ignored and will never land in git config.
-    """
-    git_only = _git_mirrors_only(mirrors)
-    desired: set[str] = {u for u in git_only.values() if u and u != primary}
-    if not desired:
-        return
-
-    try:
-        existing = get_remote_push_urls("origin", cwd=repo_dir)
-    except GitRunError:
-        existing = set()
-
-    for url in sorted(desired - existing):
-        add_remote_push_url("origin", url, cwd=repo_dir, preview=preview)
+def _show_change(kind: str, before: list[str], after: list[str]) -> None:
+    for url in before:
+        if url not in after:
+            print(f"  - {kind} {redact_urls(url)}")
+    for url in after:
+        print(f"  {' ' if url in before else '+'} {kind} {redact_urls(url)}")
 
 
 def ensure_origin_remote(
@@ -130,33 +75,41 @@ def ensure_origin_remote(
     ctx: RepoMirrorContext,
     preview: bool,
 ) -> None:
-    repo_dir = ctx.repo_dir
+    """
+    Make `origin` fetch from the primary URL and push to it and to every other
+    git mirror, and to nothing else.
 
-    if not os.path.isdir(os.path.join(repo_dir, ".git")):
-        print(f"[WARN] {repo_dir} is not a Git repository.")
-        return
+    Args:
+        repo: the repository's config entry.
+        ctx: its mirrors, whose directory is a git checkout.
+        preview: print the git commands instead of running them.
 
+    Raises:
+        GitBaseError: A git command failed. The primary URL replaces all others
+            before these are added again, so no push goes to a removed mirror.
+    """
     primary = determine_primary_remote_url(repo, ctx)
-    if not primary or not _is_git_remote_url(primary):
-        print("[WARN] No valid git primary mirror URL could be determined.")
+    if not primary:
+        print("[INFO] No git address is known for it. Nothing to do.")
+        return
+    mirrors = git_mirrors_only(ctx.resolved_mirrors).values()
+    pushes = list(dict.fromkeys([primary, *mirrors]))
+
+    cwd = ctx.repo_dir
+    fetched = get_config_values("remote.origin.url", cwd=cwd)
+    pushed = get_config_values("remote.origin.pushurl", cwd=cwd)
+    if fetched == [primary] and sorted(pushed) == sorted(pushes):
+        print("[OK] 'origin' already has these addresses:")
+        _show_change("fetch", fetched, [primary])
+        _show_change("push ", pushed, pushes)
         return
 
-    # 1) Ensure origin exists
-    if not has_origin_remote(repo_dir):
-        try:
-            add_remote("origin", primary, cwd=repo_dir, preview=preview)
-        except GitAddRemoteError as exc:
-            print(f"[WARN] Failed to add origin remote: {exc}")
-            return  # without origin we cannot reliably proceed
-
-    # 2) Ensure origin fetch+push URLs are correct
-    try:
-        _set_origin_fetch_and_push(repo_dir, primary, preview)
-    except GitSetRemoteUrlError as exc:
-        print(f"[WARN] Failed to set origin URLs: {exc}")
-
-    # 3) Ensure additional push URLs for mirrors (git urls only)
-    try:
-        _ensure_additional_push_urls(repo_dir, ctx.resolved_mirrors, primary, preview)
-    except GitAddRemotePushUrlError as exc:
-        print(f"[WARN] Failed to add additional push URLs: {exc}")
+    print("'origin' changes:")
+    _show_change("fetch", fetched, [primary])
+    _show_change("push ", pushed, pushes)
+    if "origin" not in list_remotes(cwd=cwd):
+        add_remote("origin", primary, cwd=cwd, preview=preview)
+    set_remote_url("origin", primary, cwd=cwd, push=False, preview=preview)
+    set_remote_url("origin", primary, cwd=cwd, push=True, preview=preview)
+    for url in pushes[1:]:
+        add_remote_push_url("origin", url, cwd=cwd, preview=preview)

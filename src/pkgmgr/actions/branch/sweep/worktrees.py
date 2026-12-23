@@ -12,16 +12,41 @@ from .changes import worktree_status
 from .model import (
     GITLINK,
     NOT_UTF8,
+    STATUS_FAILED,
     TRACK,
     Item,
     Registrations,
+    Tracking,
     Worktree,
 )
 from .probes import _describe, _git
 
+SUBMODULES = "status skipped: submodules, whose config the scan cannot vet"
+
 
 def main_repo_root(cwd: str) -> str:
-    return os.path.dirname(_common_dir(cwd))
+    """
+    Resolve the main worktree of the repository cwd belongs to.
+
+    Args:
+        cwd: a directory inside a checkout, also of a submodule or a
+            repository with a separate git dir.
+
+    Returns:
+        The directory around cwd's git common dir when it holds that
+        repository, else what local_repo_root finds: a submodule's git dir
+        lies in the repository above it.
+
+    Raises:
+        GitBaseError: when cwd is in no repository, or as local_repo_root.
+    """
+    common = _common_dir(cwd)
+    root = os.path.dirname(common)
+    try:
+        owned = os.path.realpath(_common_dir(root)) == os.path.realpath(common)
+    except GitBaseError:
+        owned = False
+    return root if owned else local_repo_root(cwd)
 
 
 def local_repo_root(cwd: str) -> str:
@@ -194,9 +219,7 @@ def _worktrees(repo_root: str) -> list[Worktree]:
     return trees
 
 
-def _tracking(
-    upstream: str, track: str
-) -> tuple[str | None, int | None, int | None, bool]:
+def _tracking(upstream: str, track: str) -> Tracking:
     if not upstream:
         return None, None, None, False
     if track == "gone":
@@ -207,11 +230,7 @@ def _tracking(
 
 def _refs(
     repo_root: str, remotes: list[str]
-) -> tuple[
-    dict[str, str],
-    dict[str, dict[str, str]],
-    dict[str, tuple[str | None, int | None, int | None, bool]],
-]:
+) -> tuple[dict[str, str], dict[str, dict[str, str]], dict[str, Tracking]]:
     out = _git(
         [
             "for-each-ref",
@@ -224,7 +243,7 @@ def _refs(
     by_length = sorted(remotes, key=len, reverse=True)
     local: dict[str, str] = {}
     remote: dict[str, dict[str, str]] = {}
-    tracking: dict[str, tuple[str | None, int | None, int | None, bool]] = {}
+    tracking: dict[str, Tracking] = {}
     for line in out.splitlines():
         ref, sha, upstream, track = line.split("\x00")
         if ref.startswith("refs/heads/"):
@@ -254,11 +273,7 @@ def _read_worktree(item: Item, checkout: bool) -> tuple[int, str | None, list[st
     try:
         if _has_submodules(item.worktree):
             item.worktree_state = "changed"
-            return (
-                -1,
-                "status skipped: submodules, whose config the scan cannot vet",
-                [],
-            )
+            return -1, SUBMODULES, []
         unsafe = local_config(item.worktree, FILTER_CONFIG)
         if unsafe:
             item.worktree_state = "changed"
@@ -272,6 +287,6 @@ def _read_worktree(item: Item, checkout: bool) -> tuple[int, str | None, list[st
         )
     except GitRunError as exc:
         item.worktree_state = "changed"
-        return -1, f"status failed: {_describe(exc)}", []
+        return -1, f"{STATUS_FAILED}: {_describe(exc)}", []
     item.worktree_state = "changed" if paths else "clean"
     return len(paths), None, paths

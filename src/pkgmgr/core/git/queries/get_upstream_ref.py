@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..errors import GitRunError
+from ..errors import GitBaseError
 from ..run import run
 
 
@@ -16,7 +16,7 @@ def get_upstream_ref(*, cwd: str = ".") -> str | None:
             ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
             cwd=cwd,
         )
-    except GitRunError:
+    except GitBaseError:
         return None
 
     out = out.strip()
@@ -35,5 +35,5 @@ def get_upstream_remote(*, cwd: str) -> str | None:
     try:
         branch = run(["symbolic-ref", "HEAD"], cwd=cwd).removeprefix("refs/heads/")
         return run(["config", "--get", f"branch.{branch}.remote"], cwd=cwd) or None
-    except GitRunError:
+    except GitBaseError:
         return None

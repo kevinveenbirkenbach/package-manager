@@ -2,24 +2,25 @@ from __future__ import annotations
 
 import argparse
 
-from .common import add_identifier_arguments
+from .common import SortedSubParsersAction, add_identifier_arguments
 
 
 def add_make_subparsers(
     subparsers: argparse._SubParsersAction,
 ) -> None:
     """
-    Register make command and its subcommands.
+    Register make command and its subcommands. They alone take options: what
+    stands before them would be lost to their own defaults.
     """
     make_parser = subparsers.add_parser(
         "make",
         help="Executes make commands",
     )
-    add_identifier_arguments(make_parser)
     make_subparsers = make_parser.add_subparsers(
         dest="subcommand",
         help="Make subcommands",
         required=True,
+        action=SortedSubParsersAction,
     )
 
     make_install = make_subparsers.add_parser(
