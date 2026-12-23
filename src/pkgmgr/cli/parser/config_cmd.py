@@ -164,6 +164,57 @@ def _add_config_writers(config_subparsers: argparse._SubParsersAction) -> None:
     )
 
 
+def _add_config_edit_init(config_subparsers: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        config_subparsers: The subparsers of the config command.
+    """
+    config_subparsers.add_parser(
+        "edit",
+        help=f"Open {USER_CONFIG} in nano.",
+        description=(
+            f"Open {USER_CONFIG} in the editor nano and create its "
+            "directory when it is missing. Exits with nano's exit code."
+        ),
+    )
+
+    config_subparsers.add_parser(
+        "init",
+        help=(
+            "Add every working copy found under the repositories directory "
+            "to the user config, marked as ignored."
+        ),
+        description=(
+            "Scan <directories.repositories>/<provider>/<account>/"
+            "<repository> and append an entry for every directory the "
+            "config does not know yet. A new entry gets ignore: true, a "
+            "generated alias and the current commit as verified commit. "
+            "Clear the flag with `pkgmgr config ignore <identifier> --set "
+            "false`. There is no dry run."
+        ),
+    )
+
+
+def _add_config_update(config_subparsers: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        config_subparsers: The subparsers of the config command.
+    """
+    config_subparsers.add_parser(
+        "update",
+        help=(
+            "Overwrite the default config files in ~/.config/pkgmgr/ with "
+            "those of the installed pkgmgr; config.yaml stays."
+        ),
+        description=(
+            "Copy every *.yml and *.yaml file of the installed pkgmgr "
+            "package into ~/.config/pkgmgr/ and overwrite files of the "
+            "same name. The user config config.yaml is never touched. "
+            "There is no dry run."
+        ),
+    )
+
+
 def add_config_subparsers(
     subparsers: argparse._SubParsersAction,
 ) -> None:
@@ -190,43 +241,6 @@ def add_config_subparsers(
     _add_config_show(config_subparsers)
     _add_config_add(config_subparsers)
 
-    config_subparsers.add_parser(
-        "edit",
-        help=f"Open {USER_CONFIG} in nano.",
-        description=(
-            f"Open {USER_CONFIG} in the editor nano and create its "
-            "directory when it is missing. Exits with nano's exit code."
-        ),
-    )
-
-    config_subparsers.add_parser(
-        "init",
-        help=(
-            "Add every working copy found under the repositories directory "
-            "to the user config, marked as ignored."
-        ),
-        description=(
-            "Scan <directories.repositories>/<provider>/<account>/"
-            "<repository> and append an entry for every directory the "
-            "config does not know yet. A new entry gets ignore: true, a "
-            "generated alias and the current commit as verified commit. "
-            "Clear the flag with `pkgmgr config ignore <identifier> --set "
-            "false`. There is no dry run."
-        ),
-    )
-
+    _add_config_edit_init(config_subparsers)
     _add_config_writers(config_subparsers)
-
-    config_subparsers.add_parser(
-        "update",
-        help=(
-            "Overwrite the default config files in ~/.config/pkgmgr/ with "
-            "those of the installed pkgmgr; config.yaml stays."
-        ),
-        description=(
-            "Copy every *.yml and *.yaml file of the installed pkgmgr "
-            "package into ~/.config/pkgmgr/ and overwrite files of the "
-            "same name. The user config config.yaml is never touched. "
-            "There is no dry run."
-        ),
-    )
+    _add_config_update(config_subparsers)
