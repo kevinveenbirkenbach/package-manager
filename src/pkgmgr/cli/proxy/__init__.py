@@ -245,6 +245,89 @@ def register_proxy_commands(
             _add_proxy_identifier_arguments(parser)
 
 
+def _push_current_directory(args: argparse.Namespace) -> None:
+    """
+    Args:
+        args: the parsed arguments of a push without a selection.
+
+    Raises:
+        SystemExit: with code 1 when the current directory is not inside
+            a git working copy.
+    """
+    try:
+        toplevel = run(["rev-parse", "--show-toplevel"])
+    except GitBaseError:
+        fail(
+            f"push: the current directory {os.getcwd()} is not inside a "
+            "git working copy; nothing was pushed. Change into one, or "
+            "pass an identifier or --all.",
+            1,
+        )
+    push_repo_dirs(
+        [(toplevel, toplevel)],
+        args.extra_args,
+        args.preview,
+        not args.no_sign,
+        jobs=args.jobs,
+        rewrite=args.rewrite,
+    )
+
+
+def _run_for_selected(
+    command: str,
+    args: argparse.Namespace,
+    ctx: CLIContext,
+    selected: list[dict[str, Any]],
+) -> None:
+    """
+    Args:
+        command: the tool behind the proxy command, such as git.
+        args: the parsed arguments of the proxy command.
+        ctx: the CLI context.
+        selected: the config entries of the selected repositories.
+    """
+    if args.command == "clone":
+        clone_repos(
+            selected,
+            ctx.repositories_base_dir,
+            ctx.all_repositories,
+            args.preview,
+            args.no_verification,
+            args.clone_mode,
+        )
+    elif args.command == "pull":
+        pull_with_verification(
+            selected,
+            ctx.repositories_base_dir,
+            ctx.all_repositories,
+            args.extra_args,
+            args.no_verification,
+            args.preview,
+            jobs=args.jobs,
+        )
+    elif args.command == "push":
+        push_in_parallel(
+            selected,
+            ctx.repositories_base_dir,
+            ctx.all_repositories,
+            args.extra_args,
+            args.preview,
+            not args.no_sign,
+            jobs=args.jobs,
+            rewrite=args.rewrite,
+        )
+    else:
+        exec_proxy_command(
+            command,
+            selected,
+            ctx.repositories_base_dir,
+            ctx.all_repositories,
+            args.command,
+            args.extra_args,
+            args.preview,
+        )
+
+
 def maybe_handle_proxy(args: argparse.Namespace, ctx: CLIContext) -> bool:
     """
     If the top-level command is one of the proxy subcommands
@@ -256,23 +339,7 @@ def maybe_handle_proxy(args: argparse.Namespace, ctx: CLIContext) -> bool:
         return False
 
     if args.command == "push" and not _proxy_has_explicit_selection(args):
-        try:
-            toplevel = run(["rev-parse", "--show-toplevel"])
-        except GitBaseError:
-            fail(
-                f"push: the current directory {os.getcwd()} is not inside a "
-                "git working copy; nothing was pushed. Change into one, or "
-                "pass an identifier or --all.",
-                1,
-            )
-        push_repo_dirs(
-            [(toplevel, toplevel)],
-            args.extra_args,
-            args.preview,
-            not args.no_sign,
-            jobs=args.jobs,
-            rewrite=args.rewrite,
-        )
+        _push_current_directory(args)
         sys.exit(0)
 
     selected = (
@@ -284,50 +351,8 @@ def maybe_handle_proxy(args: argparse.Namespace, ctx: CLIContext) -> bool:
         fail_without_selection(args.command, args)
 
     for command, subcommands in PROXY_COMMANDS.items():
-        if args.command not in subcommands:
-            continue
-
-        if args.command == "clone":
-            clone_repos(
-                selected,
-                ctx.repositories_base_dir,
-                ctx.all_repositories,
-                args.preview,
-                args.no_verification,
-                args.clone_mode,
-            )
-        elif args.command == "pull":
-            pull_with_verification(
-                selected,
-                ctx.repositories_base_dir,
-                ctx.all_repositories,
-                args.extra_args,
-                args.no_verification,
-                args.preview,
-                jobs=args.jobs,
-            )
-        elif args.command == "push":
-            push_in_parallel(
-                selected,
-                ctx.repositories_base_dir,
-                ctx.all_repositories,
-                args.extra_args,
-                args.preview,
-                not args.no_sign,
-                jobs=args.jobs,
-                rewrite=args.rewrite,
-            )
-        else:
-            exec_proxy_command(
-                command,
-                selected,
-                ctx.repositories_base_dir,
-                ctx.all_repositories,
-                args.command,
-                args.extra_args,
-                args.preview,
-            )
-
-        sys.exit(0)
+        if args.command in subcommands:
+            _run_for_selected(command, args, ctx, selected)
+            sys.exit(0)
 
     return True
