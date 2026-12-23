@@ -115,18 +115,24 @@ class FakeNix:
         self.elements[name] = element(url, new, output)
         return FakeRunResult(0)
 
+    def _upgrade_error(self, names: list[str], urls: set[str]) -> str:
+        if any(url.removeprefix(LOCAL) not in self.builds for url in urls):
+            return "error: builder failed"
+        left = [
+            name
+            for name, entry in self.elements.items()
+            if entry["originalUrl"] in urls and name not in names
+        ]
+        return "error: Unable to build profile." if left else ""
+
     def _upgrade(self, names: list[str]) -> FakeRunResult:
         if self.rate_limited:
             self.rate_limited -= 1
             return FakeRunResult(1, "", "error: HTTP error 403: rate limit exceeded")
         urls = {self.elements[name]["originalUrl"] for name in names}
-        if any(url.removeprefix(LOCAL) not in self.builds for url in urls):
-            return FakeRunResult(1, "", "error: builder failed")
-        if any(
-            entry["originalUrl"] in urls and name not in names
-            for name, entry in self.elements.items()
-        ):
-            return FakeRunResult(1, "", "error: Unable to build profile.")
+        error = self._upgrade_error(names, urls)
+        if error:
+            return FakeRunResult(1, "", error)
         for name in names:
             url = self.elements[name]["originalUrl"]
             self.elements[name]["storePaths"] = [self.builds[url.removeprefix(LOCAL)]]
