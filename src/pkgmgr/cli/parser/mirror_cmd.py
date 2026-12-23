@@ -125,11 +125,10 @@ def _add_merge(mirror_subparsers: argparse._SubParsersAction) -> None:
     )
 
 
-def _add_writers(mirror_subparsers: argparse._SubParsersAction) -> None:
+def _add_setup(mirror_subparsers: argparse._SubParsersAction) -> None:
     """
     Args:
-        mirror_subparsers: the subparsers of ``mirror`` that get setup,
-            provision and visibility.
+        mirror_subparsers: the subparsers of ``mirror`` that get setup.
     """
     mirror_setup = mirror_subparsers.add_parser(
         "setup",
@@ -151,6 +150,12 @@ def _add_writers(mirror_subparsers: argparse._SubParsersAction) -> None:
     )
     add_identifier_arguments(mirror_setup)
 
+
+def _add_provision(mirror_subparsers: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        mirror_subparsers: the subparsers of ``mirror`` that get provision.
+    """
     mirror_provision = mirror_subparsers.add_parser(
         "provision",
         help=(
@@ -180,6 +185,12 @@ def _add_writers(mirror_subparsers: argparse._SubParsersAction) -> None:
     )
     add_identifier_arguments(mirror_provision)
 
+
+def _add_visibility(mirror_subparsers: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        mirror_subparsers: the subparsers of ``mirror`` that get visibility.
+    """
     mirror_visibility = mirror_subparsers.add_parser(
         "visibility",
         help=(
@@ -228,4 +239,6 @@ def add_mirror_subparsers(subparsers: argparse._SubParsersAction) -> None:
 
     _add_readers(mirror_subparsers)
     _add_merge(mirror_subparsers)
-    _add_writers(mirror_subparsers)
+    _add_setup(mirror_subparsers)
+    _add_provision(mirror_subparsers)
+    _add_visibility(mirror_subparsers)
