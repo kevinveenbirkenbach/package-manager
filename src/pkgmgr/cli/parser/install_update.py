@@ -15,11 +15,13 @@ def _add_delete_parser(subparsers: argparse._SubParsersAction) -> None:
             "every file in the directory, the git history and what git ignores. The "
             "remote is not touched. A repository is refused when it may hold work "
             "that exists nowhere else: changed or untracked files, a stash, commits "
-            "or git notes that are on no remote, linked worktrees, other clones, "
-            "submodules, ignored files that look like secrets, a mounted directory, "
-            "or a rebase, merge or bisect that is not finished. Save what you need "
-            "first, or remove the directory by hand. Any answer but y skips the "
-            "repository and ends with exit code 1."
+            "or git notes that were on no remote at the last fetch, linked "
+            "worktrees, submodules, ignored files that look like secrets, a mounted "
+            "directory, or a rebase, merge or bisect that is not finished. It does "
+            "not notice a commit that only a local tag holds, nor another clone "
+            "that borrows its git objects (git clone --shared or --reference). Save "
+            "what you need first, or remove the directory by hand. Any answer but y "
+            "skips the repository and ends with exit code 1."
         ),
     )
     delete_parser.add_argument(

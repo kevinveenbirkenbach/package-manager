@@ -12,6 +12,11 @@ from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
 
 
+class Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
 def context_of(
     repos: list[dict[str, Any]], base: str | Path, home: str | Path
 ) -> CLIContext:
@@ -33,13 +38,15 @@ def context_of(
     )
 
 
-def run_cli(argv: list[str], ctx: CLIContext, typed: str = "") -> tuple[int, str, str]:
+def run_cli(
+    argv: list[str], ctx: CLIContext, typed: str | Terminal = ""
+) -> tuple[int, str, str]:
     """
     Args:
         argv: the command line after `pkgmgr`.
         ctx: the configuration the command sees.
-        typed: what the user types at the prompts; a prompt beyond it raises
-            EOFError.
+        typed: what the user types at the prompts, in a Terminal when the
+            command shall see one; a prompt beyond it raises EOFError.
 
     Returns:
         The exit code, standard output with the prompts, and standard error.
@@ -47,7 +54,7 @@ def run_cli(argv: list[str], ctx: CLIContext, typed: str = "") -> tuple[int, str
     out, err = io.StringIO(), io.StringIO()
     code = 0
     with (
-        patch("sys.stdin", io.StringIO(typed)),
+        patch("sys.stdin", io.StringIO(typed) if isinstance(typed, str) else typed),
         redirect_stdout(out),
         redirect_stderr(err),
     ):

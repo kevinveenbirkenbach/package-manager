@@ -11,18 +11,20 @@ Keep this package stable so existing imports continue to work, e.g.:
 from __future__ import annotations
 
 from .cargo import update_cargo_version
-from .changelog_md import update_changelog
+from .changelog_md import named_versions, newest_entry, update_changelog
 from .debian import _get_debian_author, update_debian_changelog
 from .editor import _open_editor_for_changelog
 from .flake import update_flake_version
 from .pkgbuild import update_pkgbuild_version
-from .pyproject import update_pyproject_version
+from .pyproject import update_pyproject_version, version_module
 from .rpm_changelog import update_spec_changelog
 from .rpm_spec import update_spec_version
 
 __all__ = [
     "_get_debian_author",
     "_open_editor_for_changelog",
+    "named_versions",
+    "newest_entry",
     "update_cargo_version",
     "update_changelog",
     "update_debian_changelog",
@@ -31,4 +33,5 @@ __all__ = [
     "update_pyproject_version",
     "update_spec_changelog",
     "update_spec_version",
+    "version_module",
 ]

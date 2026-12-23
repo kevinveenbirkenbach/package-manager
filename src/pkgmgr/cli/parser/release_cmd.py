@@ -12,7 +12,7 @@ def _add_version_arguments(release_parser: argparse.ArgumentParser) -> None:
         choices=["major", "minor", "patch"],
         help=(
             "Type of version increment for the release (major, minor, patch). "
-            "Omit when `--retry` is set."
+            "Omit when `--retry` or `--finish` is set."
         ),
     )
 
@@ -53,19 +53,31 @@ def _add_flow_arguments(release_parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _add_safety_arguments(release_parser: argparse.ArgumentParser) -> None:
-    release_parser.add_argument(
-        "--expect-tree",
-        metavar="TREE",
-        default=None,
+def _add_stage_arguments(release_parser: argparse.ArgumentParser) -> None:
+    stage = release_parser.add_mutually_exclusive_group()
+    stage.add_argument(
+        "--prepare",
+        action="store_true",
         help=(
-            "Refuse to release unless HEAD's tree (git rev-parse HEAD^{tree}) "
-            "equals this full sha after the pull and before any file is "
-            "written; with --retry, before anything is pushed."
+            "Only write the next version and its changelog entry into the files "
+            "and stage them, so that they reach the main branch through a pull "
+            "request. Commits, tags and pushes nothing."
         ),
     )
 
-    release_parser.add_argument(
+    stage.add_argument(
+        "--finish",
+        action="store_true",
+        help=(
+            "Release a prepared version after its merge: run it on the main "
+            "branch. It puts the version tag on the merged commit, pushes only "
+            "that tag to a server that has the main branch already, and "
+            "publishes (unless --no-publish). Version and text come from "
+            "CHANGELOG.md."
+        ),
+    )
+
+    stage.add_argument(
         "--retry",
         action="store_true",
         help=(
@@ -74,6 +86,18 @@ def _add_safety_arguments(release_parser: argparse.ArgumentParser) -> None:
             "re-align the floating `latest` tag, and (unless --no-publish) "
             "re-run publish. Use this to recover from a release whose "
             "post-tag push or PyPI upload failed mid-flight."
+        ),
+    )
+
+    release_parser.add_argument(
+        "--expect-tree",
+        metavar="TREE",
+        default=None,
+        help=(
+            "Refuse to release unless HEAD's tree (git rev-parse HEAD^{tree}) "
+            "equals this full sha after the pull and before any file is "
+            "written; with --retry, before anything is pushed. With --finish it "
+            "is the tree of the commit that gets the tag."
         ),
     )
 
@@ -91,4 +115,4 @@ def add_release_subparser(
     _add_version_arguments(release_parser)
     add_identifier_arguments(release_parser)
     _add_flow_arguments(release_parser)
-    _add_safety_arguments(release_parser)
+    _add_stage_arguments(release_parser)

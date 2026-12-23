@@ -7,12 +7,15 @@ from typing import Any
 
 from pkgmgr.actions.publish import PublishError, pypi_target
 from pkgmgr.actions.publish import publish as run_publish
+from pkgmgr.actions.publish.git_tags import head_semver_tags
 from pkgmgr.actions.release import ReleaseOptions
 from pkgmgr.actions.release import release as run_release
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.repository.selected import has_explicit_selection
+from pkgmgr.core.version.semver import SemVer
+from pkgmgr.core.version.source import read_changelog_version
 
 Repository = dict[str, Any]
 
@@ -28,7 +31,26 @@ def _release_options(args) -> ReleaseOptions:
         close=getattr(args, "close", False),
         retry=bool(getattr(args, "retry", False)),
         expect_tree=getattr(args, "expect_tree", None),
+        prepare=bool(getattr(args, "prepare", False)),
+        finish=bool(getattr(args, "finish", False)),
     )
+
+
+def _misfit(options: ReleaseOptions) -> str | None:
+    """
+    Args:
+      options: what was asked for.
+
+    Returns:
+      Why the options do not fit together, None when they do.
+    """
+    if (options.prepare or options.finish) and options.close:
+        return "--close has no use here, merging the pull request closes the branch"
+    if options.prepare and options.expect_tree:
+        return "--prepare releases nothing yet, --expect-tree belongs to --finish"
+    if options.finish and options.message:
+        return "--finish takes the text from CHANGELOG.md, leave --message out"
+    return None
 
 
 def _resolve_repo_dir(ctx: CLIContext, repo: Repository, identifier: str) -> str | None:
@@ -50,23 +72,58 @@ def _resolve_repo_dir(ctx: CLIContext, repo: Repository, identifier: str) -> str
     return repo_dir
 
 
+def _ignored(options: ReleaseOptions, release_type: str | None) -> dict[str, str]:
+    """
+    Args:
+      options: a retry or the last step of a prepared release.
+      release_type: the kind of version, when one was given.
+
+    Returns:
+      What was given although it has no effect there, each with the reason.
+    """
+    ignored = {}
+    if release_type:
+        stage = "--retry" if options.retry else "--finish"
+        ignored[f"release_type '{release_type}'"] = (
+            f"{stage} releases the version that is there already."
+        )
+    if options.close:
+        ignored["--close"] = (
+            "a retry closes no branch. Run 'pkgmgr branch close' afterwards."
+        )
+    return ignored
+
+
 def _release_type_usable(args, identifier: str) -> bool:
-    retry = bool(getattr(args, "retry", False))
-    if retry and args.release_type:
+    options = _release_options(args)
+    if options.retry or options.finish:
+        for given, reason in _ignored(options, args.release_type).items():
+            print(f"[WARN] Ignoring {given} for {identifier}: {reason}")
+        return True
+    if not args.release_type:
         print(
-            f"[WARN] Ignoring release_type '{args.release_type}' for {identifier} — --retry skips version bumps."
-        )
-    if retry and getattr(args, "close", False):
-        print(
-            f"[WARN] Ignoring --close for {identifier}: a retry closes no branch. "
-            "Run 'pkgmgr branch close' afterwards."
-        )
-    if not retry and not args.release_type:
-        print(
-            f"[WARN] Skipping {identifier}: release_type is required unless --retry is set."
+            f"[WARN] Skipping {identifier}: release_type is required unless --retry "
+            "or --finish is set."
         )
         return False
     return True
+
+
+def _require_version_here(repo_dir: str) -> None:
+    """
+    Args:
+      repo_dir: the checkout of a version that was just tagged.
+
+    Raises:
+      PublishError: its package goes to PyPI, but the main branch has moved on
+        since that version, so the checkout would build another one.
+    """
+    if pypi_target(repo_dir) and not head_semver_tags(cwd=repo_dir):
+        tag = SemVer.parse(str(read_changelog_version(repo_dir))).to_tag()
+        raise PublishError(
+            "the main branch has moved on since that version. Check it out before: "
+            f"git switch --detach {tag}"
+        )
 
 
 def _publish_released(
@@ -75,7 +132,7 @@ def _publish_released(
     """
     Args:
       repo: the released repository.
-      repo_dir: its checkout, whose HEAD has the version tag.
+      repo_dir: its checkout.
       identifier: its name in the output.
       options: how it was released.
 
@@ -85,6 +142,8 @@ def _publish_released(
     print(f"[pkgmgr] Running publish for repository {identifier}...")
     is_tty = sys.stdin.isatty()
     try:
+        if options.finish and not options.preview:
+            _require_version_here(repo_dir)
         run_publish(
             repo=repo,
             repo_dir=repo_dir,
@@ -145,6 +204,12 @@ def _unmatched(args) -> str:
     return f"the current directory {os.getcwd()}"
 
 
+def _list_affected(ctx: CLIContext, selected: list[Repository]) -> None:
+    print("[pkgmgr] Repositories that would be affected by this release:")
+    for repo in selected:
+        print(f"  - {get_repo_identifier(repo, ctx.all_repositories)}")
+
+
 def handle_release(
     args,
     ctx: CLIContext,
@@ -160,9 +225,15 @@ def handle_release(
       SystemExit: code 1 after every repository was attempted, when one was
         declined or failed, lacks a release type, has an unusable MIRRORS file,
         was named and is not cloned, was released but not published, or kept the
-        branch that --close was to close.
+        branch that --close was to close; code 2 before the first one when the
+        options do not fit together.
     """
-    if not selected:
+    misfit = _misfit(_release_options(args))
+    if misfit:
+        print(f"[pkgmgr] release: {misfit}.", file=sys.stderr)
+        sys.exit(2)
+
+    if len(selected) == 0:
         print(
             f"[pkgmgr] release: {_unmatched(args)} matches no configured "
             "repository; nothing was released.",
@@ -171,10 +242,7 @@ def handle_release(
         sys.exit(1)
 
     if getattr(args, "list", False):
-        print("[pkgmgr] Repositories that would be affected by this release:")
-        for repo in selected:
-            identifier = get_repo_identifier(repo, ctx.all_repositories)
-            print(f"  - {identifier}")
+        _list_affected(ctx, selected)
         return
 
     done = True

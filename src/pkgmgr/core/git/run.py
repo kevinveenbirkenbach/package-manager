@@ -8,6 +8,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from ..text import visible
 from .errors import GitNotRepositoryError, GitRunError
 from .urls import redact_urls
 
@@ -182,10 +183,11 @@ def run(
             and passwd-home global config whatever the environment says.
 
     Raises GitRunError (or a subclass) if execution fails or times out. A
-    preview and the error's text show no password of an address.
+    preview and the error's text show no password of an address, and an escape
+    sequence in the command only as a backslash escape.
     """
     cmd = ["git", *SCAN_FLAGS, *args] if scan else ["git"] + args
-    cmd_str = redact_urls(" ".join(cmd))
+    cmd_str = "\n".join(map(visible, redact_urls(" ".join(cmd)).split("\n")))
 
     if preview:
         print(f"[PREVIEW] Would run in {cwd!r}: {cmd_str}")

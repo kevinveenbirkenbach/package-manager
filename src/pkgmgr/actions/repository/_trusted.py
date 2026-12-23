@@ -212,7 +212,7 @@ def _listed_head(repo_dir: str, tdir: str) -> tuple[str, str]:
     return target[len("refs/heads/") :], refs["HEAD"]
 
 
-def _push_remote(repo_dir: str, branch: str) -> str:
+def push_remote(repo_dir: str, branch: str) -> str:
     return (
         try_git(repo_dir, "config", "--get", f"branch.{branch}.pushRemote")
         or try_git(repo_dir, "config", "--get", "remote.pushDefault")
@@ -236,7 +236,7 @@ def open_target(repo_dir: str, tdir: str) -> Target:
 
     """
     branch, head = _listed_head(repo_dir, tdir)
-    remote = _push_remote(repo_dir, branch)
+    remote = push_remote(repo_dir, branch)
     urls = get_config_values(f"remote.{remote}.url", cwd=repo_dir)
     if not urls:
         raise PushRefusedError(f"{repo_dir}: remote {remote} has no URL")

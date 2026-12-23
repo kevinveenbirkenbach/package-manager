@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from tests.integration.release.case import (
+    PYPROJECT,
+    TAGGED,
+    TEXT,
+    PullRequestCase,
+    git,
+)
+
+LATEST = "refs/tags/latest^{commit}"
+CARGO = '[package]\nname = "proj"\nversion = "{}"\n'
+FLAKE = '{{ version = "{}"; }}\n'
+CLEAR_SCREEN = "\x1b[2J"
+
+
+class FinishSourcesTests(PullRequestCase):
+    def _merge_files(self, files: dict[str, str]) -> str:
+        git(self.repo, "switch", "-q", "feat")
+        for name, text in files.items():
+            Path(self.repo, name).write_text(text, encoding="utf-8")
+        git(self.repo, "add", *files)
+        self.commit()
+        return self.merge()
+
+    def _changelog(self) -> str:
+        return Path(self.repo, "CHANGELOG.md").read_text(encoding="utf-8")
+
+    def _text_of_the_tag(self) -> str:
+        return git(self.repo, "tag", "--list", "--format=%(contents)", "v0.0.1")
+
+    def test_two_entries_of_the_same_version_are_joined_first(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        prepared = self._changelog()
+        self._merge_files({"CHANGELOG.md": f"{prepared}\n## [0.0.1]\n\nOther\n"})
+
+        code, out = self.finish()
+
+        self.assertEqual(code, 1, out)
+        self.assertIn("the versions 0.0.1, 0.0.1", out)
+        self.assert_not_released()
+
+        joined = self._merge_files({"CHANGELOG.md": f"{prepared}\nOther\n"})
+        code, out = self.finish()
+
+        self.assertEqual((code, self._tip(self.canonical, TAGGED)), (0, joined), out)
+        self.assertEqual(self._text_of_the_tag(), f"{TEXT}\n\nOther")
+
+    def test_the_merge_that_completed_the_entry_gets_the_tag(self) -> None:
+        first = self.merge_prepared()
+        git(self.repo, "switch", "-q", "feat")
+        text = f"{self._changelog()}\nOther\n"
+        completed = self._merge_files({"CHANGELOG.md": text, "init.txt": "other"})
+        self._merge_files({"init.txt": "later"})
+
+        code, out = self.finish()
+
+        self.assertEqual((code, self._tip(self.canonical, TAGGED)), (1, completed), out)
+        self.assertIn(first[:10], out)
+        self.assertIn("1 newer commit(s)", out)
+        self.assertEqual(self._text_of_the_tag(), f"{TEXT}\n\nOther")
+
+    def test_a_changelog_that_cannot_be_read_can_be_corrected(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        text = f"{self._changelog()}\nFür alle\n"
+        Path(self.repo, "CHANGELOG.md").write_bytes(text.encode("latin-1"))
+        git(self.repo, "add", "CHANGELOG.md")
+        self.commit()
+        self.merge()
+
+        code, out = self.finish()
+
+        self.assertEqual(code, 1, out)
+        self.assertIn("CHANGELOG.md cannot be read", out)
+
+        corrected = self._merge_files({"CHANGELOG.md": text})
+        code, out = self.finish()
+
+        tagged = self._tip(self.canonical, TAGGED)
+        self.assertEqual((code, tagged), (0, corrected), out)
+
+    def test_a_version_tagged_by_hand_is_finished(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        merge = self._merge_files({"Cargo.toml": CARGO.format("0.0.0")})
+        git(self.canonical, "tag", "-a", "-m", "by hand", "v0.0.1", merge)
+
+        code, out = self.finish("--expect-tree", "0" * 40)
+
+        self.assertEqual((code, self._tip(self.canonical, LATEST)), (1, ""), out)
+
+        code, out = self.finish()
+
+        self.assertEqual((code, self._tip(self.canonical, LATEST)), (0, merge), out)
+        self.assertEqual(self.uploads, ["main"])
+
+    def test_a_tag_that_marks_another_version_is_not_finished(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        other = PYPROJECT.replace("0.0.0", "0.0.9")
+        merge = self._merge_files({"pyproject.toml": other})
+        for commit, reason in (
+            (merge, "pyproject.toml 0.0.9"),
+            (self.init, "does not name the version"),
+        ):
+            with self.subTest(reason=reason):
+                git(self.canonical, "tag", "-f", "-a", "-m", "hand", "v0.0.1", commit)
+
+                code, out = self.finish()
+
+                self.assertEqual((code, self.uploads), (1, []), out)
+                self.assertIn("marks the wrong commit", out)
+                self.assertIn(reason, out)
+                self.assertEqual(self._tip(self.canonical, LATEST), "")
+
+    def test_every_file_that_names_a_version_has_to_agree(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        old = {"Cargo.toml": CARGO.format("0.0.0"), "flake.nix": FLAKE.format("0.0.0")}
+        self._merge_files(old)
+
+        code, out = self.finish()
+
+        self.assertEqual(code, 1, out)
+        for named in ("Cargo.toml 0.0.0", "flake.nix 0.0.0"):
+            self.assertIn(named, out)
+        self.assert_not_released()
+
+        new = {"Cargo.toml": CARGO.format("0.0.1"), "flake.nix": FLAKE.format("0.0.1")}
+        corrected = self._merge_files(new)
+        code, out = self.finish()
+
+        tagged = self._tip(self.canonical, TAGGED)
+        self.assertEqual((code, tagged), (0, corrected), out)
+
+    def test_words_of_the_repository_do_not_steer_the_terminal(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        text = f"{self._changelog()}{CLEAR_SCREEN}\n"
+        hostile = PYPROJECT.replace("0.0.0", "0.0.1\\u001b[2J")
+        valid = PYPROJECT.replace("0.0.0", "0.0.1")
+        for files, words in (
+            ({"pyproject.toml": hostile}, "pyproject.toml 0.0.1"),
+            ({"pyproject.toml": valid, "CHANGELOG.md": text}, f"-m {TEXT}"),
+        ):
+            with self.subTest(words=words):
+                self._merge_files(files)
+                git(self.repo, "pull", "-q", "--ff-only")
+
+                _code, out = self.finish("--preview")
+
+                self.assertIn(words, out)
+                self.assertNotIn(CLEAR_SCREEN, out)
+
+    def test_only_the_tags_of_the_server_decide_what_is_latest(self) -> None:
+        merge = self.merge_prepared()
+        git(self.repo, "tag", "-a", "-m", "only here", "v9.0.0", self.init)
+        git(self.canonical, "tag", "odd\u2028name", merge)
+
+        code, out = self.finish()
+
+        self.assertEqual((code, self._tip(self.canonical, LATEST)), (0, merge), out)
+
+    def test_a_main_without_an_upstream_gets_the_tag_of_the_server(self) -> None:
+        merge = self.merge_prepared()
+        git(self.repo, "pull", "-q", "--ff-only", "--no-tags")
+        git(self.repo, "branch", "--unset-upstream", "main")
+        git(self.canonical, "tag", "-a", "-m", "first try", "v0.0.1", merge)
+        tag = git(self.canonical, "rev-parse", "v0.0.1")
+
+        code, out = self.finish()
+
+        self.assertEqual((code, self._tip(self.canonical, LATEST)), (0, merge), out)
+        for place in (self.repo, self.canonical):
+            self.assertEqual(git(place, "rev-parse", "v0.0.1"), tag)
+
+
+if __name__ == "__main__":
+    unittest.main()

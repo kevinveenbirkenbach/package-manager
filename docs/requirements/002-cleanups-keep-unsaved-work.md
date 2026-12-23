@@ -114,6 +114,11 @@ flowchart TD
       under *worktree cleanup* and *gc*, and the plan names it
       (*test_what_nothing_brings_back_keeps_the_worktree*,
       *test_an_unreadable_ignored_directory_keeps_the_worktree*).
+- [x] An untracked directory that git cannot open keeps it as well, although
+      git lists nothing of it
+      (*test_an_unreadable_untracked_directory_keeps_the_worktree*).
+- [x] A file that the *worktree-fini* hook writes keeps it, also an ignored
+      secret (*test_fini_hook_output_keeps_the_worktree*).
 - [x] Caches, dependencies and links do not keep it
       (*test_caches_dependencies_and_links_do_not_keep_it*).
 - [x] Exactly the paths pinned as *worktree-disposable* may go

@@ -7,7 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
-from pkgmgr.actions.release.git_ops import ensure_head_tree
+from pkgmgr.actions.release.git_ops import ensure_tree
 from pkgmgr.actions.release.options import ReleaseOptions
 from pkgmgr.actions.release.workflow import (
     ReleaseCancelledError,
@@ -92,6 +92,7 @@ class TestReleaseExpectTree(unittest.TestCase):
         with (
             patch(f"{WORKFLOW}.get_current_branch", return_value="main"),
             patch(f"{WORKFLOW}.refuse_unsafe_config"),
+            patch(f"{WORKFLOW}.refuse_closed_main"),
             patch(f"{WORKFLOW}.ensure_clean_and_synced") as mock_sync,
             patch(f"{WORKFLOW}.update_pyproject_version") as mock_write,
             patch(GIT_OPS_RUN, return_value=OTHER) as mock_run,
@@ -123,6 +124,7 @@ class TestReleaseExpectTree(unittest.TestCase):
         with (
             patch(f"{WORKFLOW}.get_current_branch", return_value="main"),
             patch(f"{WORKFLOW}.refuse_unsafe_config"),
+            patch(f"{WORKFLOW}.refuse_closed_main"),
             patch(f"{WORKFLOW}.ensure_clean_and_synced"),
             patch(f"{WORKFLOW}.update_pyproject_version") as mock_write,
             patch(GIT_OPS_RUN, side_effect=[TREE, "flake.nix"]) as mock_run,
@@ -145,13 +147,13 @@ class TestReleaseExpectTree(unittest.TestCase):
 
     @patch(GIT_OPS_RUN, return_value=TREE)
     def test_matching_tree_passes(self, mock_run) -> None:
-        ensure_head_tree(TREE)
+        ensure_tree("HEAD", TREE)
 
         mock_run.assert_called_once_with(["rev-parse", "HEAD^{tree}"])
 
     @patch(GIT_OPS_RUN)
     def test_no_expected_tree_reads_nothing(self, mock_run) -> None:
-        ensure_head_tree(None)
+        ensure_tree("HEAD", None)
 
         mock_run.assert_not_called()
 

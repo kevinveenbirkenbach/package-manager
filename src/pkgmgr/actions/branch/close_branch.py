@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
 from pkgmgr.core.git.commands import (
     GitDeleteRemoteBranchError,
     checkout,
@@ -34,10 +35,16 @@ def close_branch(
 
     Raises:
         RuntimeError: the branch cannot be closed, or the answer was no; also
-            when origin has commits of it that the local branch lacks, or when
-            either got some while closing.
+            when origin has commits of it that the local branch lacks, when
+            either got some while closing, or when the base takes changes only
+            through a pull request.
     """
     branch, base = feature_branch(name, (base_branch, fallback_base), cwd)
+    refuse_closed_main(
+        base,
+        "Merge it there; 'pkgmgr branch cleanup --apply' removes merged branches.",
+        cwd,
+    )
     if not force and not confirmed(
         f"Merge branch '{branch}' into '{base}' and delete it afterwards?"
     ):

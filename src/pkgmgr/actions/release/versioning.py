@@ -36,7 +36,14 @@ FILE_SOURCES = {
 _CORE_VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)")
 
 
-def _file_versions(repo_dir: str) -> dict[str, SemVer]:
+def file_versions(repo_dir: str) -> dict[str, SemVer]:
+    """
+    Args:
+        repo_dir: a repository root, or a folder with some of its version files.
+
+    Returns:
+        The version that each of these files names, by the name of the file.
+    """
     versions: dict[str, SemVer] = {}
     for source, read in FILE_SOURCES.items():
         match = _CORE_VERSION.match(read(repo_dir) or "")
@@ -56,7 +63,7 @@ def determine_current_version(repo_dir: str) -> SemVer:
     Returns:
         The highest version found, or 0.0.0 when no source has one.
     """
-    versions = _file_versions(repo_dir)
+    versions = file_versions(repo_dir)
     latest = find_latest_version(get_tags() or [])
     if latest is not None:
         versions["tag"] = latest[1]

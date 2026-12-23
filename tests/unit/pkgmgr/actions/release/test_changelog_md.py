@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from pkgmgr.actions.release.files.changelog_md import _insert_after_h1
+from pkgmgr.actions.release.files.changelog_md import _insert_after_h1, newest_entry
+from pkgmgr.core.version.semver import SemVer
 
 ENTRY = "## [1.0.0] - 2026-09-18\n\nOfficial Release\n\n"
 
@@ -35,6 +36,24 @@ class TestInsertAfterH1(unittest.TestCase):
         document = _insert_after_h1("## [0.9.0] - 2026-09-01\n\nOlder\n", ENTRY)
         self._assert_lint_clean(document)
         self.assertTrue(document.startswith("# Changelog\n\n## [1.0.0]"))
+
+
+class TestNewestEntry(unittest.TestCase):
+    def test_the_newest_version_comes_with_its_own_text_only(self) -> None:
+        first = SemVer(1, 0, 0)
+        older = "## [0.9.0]\n\nOlder\n"
+        for text, expected in (
+            ("", None),
+            ("# Changelog\n\nNo release yet.\n", None),
+            (f"# Changelog\n\n## [v1.0.0]\n\n{older}", (first, "")),
+            (f"# Changelog\n\n{ENTRY}{older}", (first, "Official Release")),
+            (
+                f"# Changelog\n\n## [Unreleased]\n\n- soon\n\n{ENTRY}### Notes\n\n- one\n",
+                (first, "Official Release\n\n### Notes\n\n- one"),
+            ),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(newest_entry(text), expected)
 
 
 if __name__ == "__main__":
