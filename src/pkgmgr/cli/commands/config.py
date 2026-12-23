@@ -39,7 +39,8 @@ def _load_user_config(user_config_path: str) -> dict[str, Any]:
         fail(
             f"config: cannot read the user config: {error} Nothing was "
             f"changed. Fix {user_config_path} in an editor; it must hold a "
-            "mapping with the key `repositories`."
+            "mapping with the key `repositories`.",
+            1,
         )
 
 
@@ -257,7 +258,8 @@ def _show(args, ctx: CLIContext) -> None:
         fail(
             f"config show: no repository of the config matches {named}. "
             "`pkgmgr config show` without an identifier prints the whole "
-            "config."
+            "config.",
+            1,
         )
     print(
         f"[WARN] config show: {named} comes from a default file, so "

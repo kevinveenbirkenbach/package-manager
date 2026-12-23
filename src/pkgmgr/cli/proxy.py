@@ -503,7 +503,8 @@ def maybe_handle_proxy(args: argparse.Namespace, ctx: CLIContext) -> bool:
             fail(
                 f"push: the current directory {os.getcwd()} is not inside a "
                 "git working copy; nothing was pushed. Change into one, or "
-                "pass an identifier or --all."
+                "pass an identifier or --all.",
+                1,
             )
         push_repo_dirs(
             [(toplevel, toplevel)],

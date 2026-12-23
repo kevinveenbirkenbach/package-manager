@@ -17,7 +17,7 @@ BUGS = (NotImplementedError, RecursionError)
 INTERRUPTED = 130
 
 
-def fail(message: str, code: int = 1) -> NoReturn:
+def fail(message: str, code: int) -> NoReturn:
     """
     Args:
         message: what failed, for which repository, and the next step.
@@ -72,7 +72,7 @@ def fail_without_selection(command: str, args) -> NoReturn:
     Raises:
         SystemExit: always, with code 1.
     """
-    fail(_nothing_selected(command, args))
+    fail(_nothing_selected(command, args), 1)
 
 
 def report_empty_selection(command: str, args) -> None:

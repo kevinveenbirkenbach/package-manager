@@ -44,7 +44,8 @@ def _at_cwd_checkout(args, selected: list[Repository]) -> list[Repository]:
         fail(
             f"release: git sees no working copy in the current directory "
             f"{os.getcwd()}; nothing was released. Change into the working "
-            "copy to release, or pass the identifier of the repository."
+            "copy to release, or pass the identifier of the repository.",
+            1,
         )
     except GitRunError:
         return selected

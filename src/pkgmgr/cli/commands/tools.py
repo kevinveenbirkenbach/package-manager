@@ -40,7 +40,7 @@ def _open_workspace(args, ctx: CLIContext, selected: list[Repository]) -> None:
     try:
         open_vscode_workspace(ctx, selected)
     except RuntimeError as error:
-        fail(f"{args.command}: {error}")
+        fail(f"{args.command}: {error}", 1)
 
 
 def handle_tools_command(

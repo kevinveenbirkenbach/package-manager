@@ -222,7 +222,8 @@ def _run_shell(args, ctx: CLIContext, selected: list[Repository]) -> None:
             fail(
                 f"shell: {identifier} has no directory {repo_dir}; the "
                 "command did not run there or in the repositories after it. "
-                f"`pkgmgr clone {identifier}` clones it."
+                f"`pkgmgr clone {identifier}` clones it.",
+                1,
             )
         print(f"Executing in '{repo_dir}': {command_to_run}")
         run_command(

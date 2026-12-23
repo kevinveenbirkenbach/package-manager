@@ -59,12 +59,13 @@ def _load_config() -> dict[str, Any]:
             `repositories` key without a list.
     """
     try:
-        return load_config(USER_CONFIG_PATH)
+        config = load_config(USER_CONFIG_PATH)
     except (yaml.YAMLError, OSError, UnicodeDecodeError) as error:
         fail(
             f"config: cannot load the configuration: {error}\n"
             f"Nothing was run. Fix the file in an editor; the user config is "
-            f"{USER_CONFIG_PATH}."
+            f"{USER_CONFIG_PATH}.",
+            1,
         )
     except (TypeError, AttributeError) as error:
         fail(
@@ -72,8 +73,10 @@ def _load_config() -> dict[str, Any]:
             "Nothing was run. `directories` must be a mapping and "
             "`repositories` a list of entries; a key without a value is not "
             f"allowed. Fix the file in an editor; the user config is "
-            f"{USER_CONFIG_PATH}."
+            f"{USER_CONFIG_PATH}.",
+            1,
         )
+    return config
 
 
 def main() -> None:
