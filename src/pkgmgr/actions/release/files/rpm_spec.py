@@ -3,6 +3,10 @@ from __future__ import annotations
 import os
 import re
 
+from pkgmgr.core.text import visible
+
+from .textfile import write_text
+
 
 def update_spec_version(
     spec_path: str, new_version: str, preview: bool = False
@@ -50,17 +54,14 @@ def update_spec_version(
     if rel_count == 0:
         print("[WARN] No 'Release:' line found in spec file.")
 
+    shown = visible(os.path.basename(spec_path))
     if preview:
         print(
-            "[PREVIEW] Would update spec file "
-            f"{os.path.basename(spec_path)} to Version: {new_version}, Release: 1..."
+            f"[PREVIEW] Would update spec file {shown} "
+            f"to Version: {new_version}, Release: 1..."
         )
         return
 
-    with open(spec_path, "w", encoding="utf-8") as f:
-        f.write(new_content)
+    write_text(spec_path, new_content)
 
-    print(
-        f"Updated spec file {os.path.basename(spec_path)} "
-        f"to Version: {new_version}, Release: 1..."
-    )
+    print(f"Updated spec file {shown} to Version: {new_version}, Release: 1...")

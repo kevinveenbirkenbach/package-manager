@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import argparse
 
+from pkgmgr.cli.output.helptext import add_command, examples
+
 from .branch_cmd import add_apply_options, add_min_age_option, add_scan_options
+from .common import SortedSubParsersAction
 
 
 def _add_flow_options(parser: argparse.ArgumentParser, default: str) -> None:
@@ -27,12 +30,21 @@ def _add_flow_options(parser: argparse.ArgumentParser, default: str) -> None:
 
 
 def _add_flow_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
-    flow = worktree_subparsers.add_parser(
+    flow = add_command(
+        worktree_subparsers,
         "flow",
-        help=(
-            "Show, set or clear the worktree's merge flow in "
-            "<git-dir>/pkgmgr/flow.yml: pull refs merged in, push branches "
-            "merged into"
+        "Show the merge flow of a worktree; set replaces it, clear removes it. "
+        "Has no dry run.",
+        description=(
+            "The merge flow lists the refs that are merged into the branch of a "
+            "worktree (pull) and the branches it is merged into (push). Without set "
+            "or clear the command only shows it. It is kept in pkgmgr/flow.yml "
+            "inside the git directory of the worktree. Has no dry run."
+        ),
+        epilog=examples(
+            "pkgmgr worktree flow",
+            "pkgmgr worktree flow set --pull origin/main --push main",
+            "pkgmgr worktree flow clear",
         ),
     )
     flow.add_argument(
@@ -58,12 +70,20 @@ def _add_flow_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
 
 
 def _add_up_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
-    up = worktree_subparsers.add_parser(
+    up = add_command(
+        worktree_subparsers,
         "up",
-        help=(
+        "Check a branch out as a worktree in a fixed place and run its pinned "
+        "setup hook. Has no dry run.",
+        description=(
             "Check a branch out under <directories.worktrees>/<host>/<owner>/"
-            "<repo>/<branch>, assign a slot and run the worktree-init hook that "
-            "the pkgmgr config pins for the repository"
+            "<repo>/<branch>, assign a slot, record the merge flow and run the "
+            "worktree-init hook that the pkgmgr config pins for the repository. "
+            "Has no dry run."
+        ),
+        epilog=examples(
+            "pkgmgr worktree up feature/x",
+            "pkgmgr worktree up feature/x --base origin/main",
         ),
     )
     up.add_argument("name", help="Branch to check out; created when it exists nowhere")
@@ -85,9 +105,12 @@ def _add_up_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
 
 
 def _add_orphans_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
-    orphans = worktree_subparsers.add_parser(
+    orphans = add_command(
+        worktree_subparsers,
         "orphans",
-        help="List merged and abandoned branches and worktrees with a proposal each",
+        "List merged and abandoned branches and worktrees with a proposal each. "
+        "Fetches, but changes no branch or worktree.",
+        epilog=examples("pkgmgr worktree orphans --stale-days 30 --top 10"),
     )
     add_scan_options(orphans)
     orphans.add_argument(
@@ -95,7 +118,10 @@ def _add_orphans_parser(worktree_subparsers: argparse._SubParsersAction) -> None
         type=int,
         required=True,
         metavar="DAYS",
-        help="Unfinished work idle for longer counts as stale-open",
+        help=(
+            "Unmerged work counts as stale-open when it is idle for longer and has "
+            "changed files, commits that were not pushed or no remote branch"
+        ),
     )
     orphans.add_argument(
         "--top",
@@ -107,34 +133,50 @@ def _add_orphans_parser(worktree_subparsers: argparse._SubParsersAction) -> None
     orphans.add_argument("--json", action="store_true", help="Print every row as JSON")
 
 
-def add_worktree_subparsers(subparsers: argparse._SubParsersAction) -> None:
-    worktree_parser = subparsers.add_parser(
-        "worktree",
-        help=(
-            "Worktree utilities: create, keep a merge flow, clean up and find "
-            "abandoned worktrees"
-        ),
-    )
-    worktree_subparsers = worktree_parser.add_subparsers(
-        dest="subcommand",
-        help="Worktree subcommands",
-        required=True,
-    )
-    _add_up_parser(worktree_subparsers)
-    _add_flow_parser(worktree_subparsers)
-
-    cleanup = worktree_subparsers.add_parser(
+def _add_cleanup_parser(worktree_subparsers: argparse._SubParsersAction) -> None:
+    cleanup = add_command(
+        worktree_subparsers,
         "cleanup",
-        help=(
-            "Remove clean worktrees whose commits are merged or pushed: the "
-            "pinned worktree-fini hook, the stopped compose stack, its volumes "
-            "only when the branch is merged, and the checkout; the branch stays. "
-            "A worktree with a running stack, an ignored secret or another "
-            "checkout inside is kept (dry-run unless --apply)"
+        "Remove clean worktrees whose commits are merged or pushed; the branches "
+        "stay. Only prints the plan until --apply.",
+        description=(
+            "Plan the clean worktrees whose commits are merged or pushed. With "
+            "--apply each one goes after it was read again: the pinned "
+            "worktree-fini hook runs, then the stopped compose stack with the "
+            "images that nothing else uses and the checkout are removed, and the "
+            "volumes only when the branch is merged. "
+            "The branch stays. A worktree with a running stack, an ignored secret "
+            "or another checkout inside is kept, and the plan says why. When a "
+            "compose stack was removed, dangling docker images and unused build "
+            "cache of the whole host go too."
         ),
+        epilog=examples("pkgmgr worktree cleanup", "pkgmgr worktree cleanup --apply"),
     )
     add_apply_options(cleanup)
     add_scan_options(cleanup)
     add_min_age_option(cleanup)
 
+
+def add_worktree_subparsers(subparsers: argparse._SubParsersAction) -> None:
+    worktree_parser = add_command(
+        subparsers,
+        "worktree",
+        "Create worktrees, record how they are merged, remove finished ones and "
+        "list abandoned ones: up, flow, cleanup, orphans.",
+        description=(
+            "Create git worktrees in a fixed place, record how each one is merged, "
+            "remove the finished ones and list the abandoned ones. cleanup only "
+            "prints its plan until --apply."
+        ),
+    )
+    worktree_subparsers = worktree_parser.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+        metavar="<subcommand>",
+        required=True,
+        action=SortedSubParsersAction,
+    )
+    _add_up_parser(worktree_subparsers)
+    _add_flow_parser(worktree_subparsers)
+    _add_cleanup_parser(worktree_subparsers)
     _add_orphans_parser(worktree_subparsers)

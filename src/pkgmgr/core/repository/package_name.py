@@ -36,7 +36,7 @@ def _read(path: str | None) -> str:
     if not path or not os.path.isfile(path):
         return ""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
     except OSError:
         return ""

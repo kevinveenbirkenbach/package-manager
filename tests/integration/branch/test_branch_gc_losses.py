@@ -118,6 +118,17 @@ class TestIgnoredFiles(LossFixture, unittest.TestCase):
         pins = self._pinned(DISPOSABLE, ["data/pg"])
         self.assertTrue(self._merged(hooks=pins).eligible)
 
+    @unittest.skipIf(os.geteuid() == 0, "root reads a mode 0 directory")
+    def test_a_pin_fits_a_closed_directory_that_starts_with_a_space(self) -> None:
+        self._ignore(" data/")
+        locked = os.path.join(self.merged_wt, " data")
+        os.mkdir(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o700)
+
+        item = self._merged(hooks=self._pinned(DISPOSABLE, [" data"]))
+
+        self.assertTrue(item.eligible, item.skip)
+
     def test_caches_dependencies_and_links_do_not_keep_it(self) -> None:
         self._ignore("node_modules/", ".venv/", ".cache/", "__pycache__/", "*.pyc")
         self._ignore("build/", "shared.env")

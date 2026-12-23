@@ -6,9 +6,9 @@ echo "[debian/package] Building Debian package..."
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
-BUILD_ROOT="/tmp/package-manager-debian-build"
-rm -rf "${BUILD_ROOT}"
-mkdir -p "${BUILD_ROOT}"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "${WORK_DIR}"' EXIT
+BUILD_ROOT="${WORK_DIR}/package-manager"
 
 echo "[debian/package] Syncing project sources to ${BUILD_ROOT}..."
 rsync -a \

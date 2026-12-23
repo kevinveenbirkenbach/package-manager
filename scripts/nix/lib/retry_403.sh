@@ -15,21 +15,18 @@ run_with_github_403_retry() {
 
   while true; do
     local err tmp
-    tmp="$(mktemp -t nix-err.XXXXXX)"
+    tmp="$(mktemp -t nix-err.XXXXXX)" || { "$@"; return "$?"; }
     err=0
 
-    # Run the command; capture stderr for inspection while preserving stdout.
-    if "$@" 2>"$tmp"; then
+    { "$@" 2>&1 >&3 3>&- | tee "$tmp" >&2 || err="${PIPESTATUS[0]}"; } 3>&1
+    if (( err == 0 )); then
       rm -f "$tmp"
       return 0
-    else
-      err=$?
     fi
 
     # Only retry on the specific GitHub API rate limit 403 case.
     if grep -qE 'HTTP error 403' "$tmp" && grep -qiE 'API rate limit exceeded|api\.github\.com' "$tmp"; then
       if (( attempt >= max_retries )); then
-        cat "$tmp" >&2
         rm -f "$tmp"
         return "$err"
       fi
@@ -38,14 +35,11 @@ run_with_github_403_retry() {
       attempt=$((attempt + 1))
 
       echo "[nix-retry] GitHub API rate-limit (403). Retry ${attempt}/${max_retries} in ${sleep_s}s: $*" >&2
-      cat "$tmp" >&2
       rm -f "$tmp"
       sleep "$sleep_s"
       continue
     fi
 
-    # Not our retry case -> fail fast with original stderr.
-    cat "$tmp" >&2
     rm -f "$tmp"
     return "$err"
   done

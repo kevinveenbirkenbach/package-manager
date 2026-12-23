@@ -6,11 +6,13 @@ from typing import Any
 
 from pkgmgr.actions.changelog import generate_changelog
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.output.errors import fail_without_selection
 from pkgmgr.cli.selection import lacks_named_checkout
-from pkgmgr.core.git import GitRunError
+from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.git.queries import get_tags
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import extract_semver_from_tags
 
 Repository = dict[str, Any]
@@ -63,104 +65,104 @@ def _find_previous_and_current_tag(
     return previous_tag, current_tag
 
 
+def _refs(tags: list[str], range_arg: str) -> tuple[str | None, str | None]:
+    """
+    Args:
+        tags: the tags of the repository.
+        range_arg: ``A..B``, a version tag, or empty for the last two of them.
+
+    Returns:
+        The refs the changelog runs from and to; None stands for the first commit
+        and for HEAD, both of them for the whole history.
+    """
+    if ".." in range_arg:
+        from_ref, _, to_ref = range_arg.partition("..")
+        return from_ref or None, to_ref or None
+    refs = _find_previous_and_current_tag(tags, target_tag=range_arg or None)
+    if range_arg and refs[1] is None:
+        print(f"[WARN] Tag {range_arg!r} not found or not a SemVer tag.")
+        print("[INFO] Falling back to full history.")
+    return refs
+
+
+def _print_changelog(repo_dir: str, range_arg: str) -> bool:
+    """
+    Args:
+        repo_dir: the directory of the repository.
+        range_arg: the range as _refs takes it.
+
+    Returns:
+        Whether git could read its tags.
+    """
+    try:
+        tags = get_tags(cwd=repo_dir)
+    except (GitBaseError, OSError) as exc:
+        print(f"[ERROR] Could not read git tags: {exc}")
+        return False
+    from_ref, to_ref = _refs(tags, range_arg)
+    text = generate_changelog(
+        cwd=repo_dir, from_ref=from_ref, to_ref=to_ref, include_merges=False
+    )
+    if from_ref or to_ref:
+        print(f"Range: {from_ref or '<root>'}..{to_ref or 'HEAD'}")
+    else:
+        print("Range: <full history>")
+    print("", *map(visible, text.split("\n")), "", sep="\n")
+    return True
+
+
+def _report_repository(repo: Repository, ctx: CLIContext, range_arg: str) -> bool:
+    """
+    Args:
+        repo: the config entry of the repository.
+        ctx: the CLI context.
+        range_arg: the range as _refs takes it.
+
+    Returns:
+        Whether nothing about it failed; one that is not cloned is no failure.
+    """
+    try:
+        repo_dir = resolve_repo_dir(ctx.repositories_base_dir, repo)
+    except (AttributeError, KeyError, TypeError):
+        repo_dir = None
+    print(f"\nRepository: {get_repo_identifier(repo, ctx.all_repositories)}")
+    if not repo_dir or not os.path.isdir(repo_dir):
+        print("----------------------------------------")
+        print(
+            "[INFO] Skipped: repository directory does not exist "
+            "locally, changelog generation is not possible."
+        )
+        return True
+    print(f"Path:       {repo_dir}")
+    print("----------------------------------------")
+    return _print_changelog(repo_dir, range_arg)
+
+
 def handle_changelog(
     args,
     ctx: CLIContext,
     selected: list[Repository],
 ) -> None:
     """
-    Handle the 'changelog' command.
+    Args:
+        args: the parsed ``pkgmgr changelog`` arguments with ``range``:
+            empty for the last two version tags, a version tag for the
+            commits since the version tag before it, or ``A..B``.
+        ctx: the CLI context.
+        selected: the repositories whose commits are printed.
 
-    Behaviour:
-    - Without range: show changelog between the last two SemVer tags,
-      or from the single SemVer tag to HEAD, or from the beginning if
-      no tags exist.
-    - With RANGE of the form 'A..B': show changelog between A and B.
-    - With RANGE of the form 'vX.Y.Z': show changelog between the
-      previous SemVer tag and vX.Y.Z (or from start if there is none).
+    Raises:
+        SystemExit: with code 1 when no repository is selected, or at the end
+            when the tags of one could not be read.
     """
-
     if not selected:
-        print("No repositories selected for changelog.")
-        sys.exit(1)
+        fail_without_selection("changelog", args)
 
     range_arg: str = getattr(args, "range", "") or ""
 
     print("pkgmgr changelog")
     print("=================")
 
-    for repo in selected:
-        try:
-            repo_dir = resolve_repo_dir(ctx.repositories_base_dir, repo)
-        except (AttributeError, KeyError, TypeError):
-            repo_dir = None
-
-        identifier = get_repo_identifier(repo, ctx.all_repositories)
-
-        if not repo_dir or not os.path.isdir(repo_dir):
-            print(f"\nRepository: {identifier}")
-            print("----------------------------------------")
-            print(
-                "[INFO] Skipped: repository directory does not exist "
-                "locally, changelog generation is not possible."
-            )
-            continue
-
-        print(f"\nRepository: {identifier}")
-        print(f"Path:       {repo_dir}")
-        print("----------------------------------------")
-
-        try:
-            tags = get_tags(cwd=repo_dir)
-        except GitRunError as exc:
-            print(f"[ERROR] Could not read git tags: {exc}")
-            tags = []
-
-        from_ref: str | None = None
-        to_ref: str | None = None
-
-        if range_arg:
-            # Explicit range provided
-            if ".." in range_arg:
-                # Format: A..B
-                parts = range_arg.split("..", 1)
-                from_ref = parts[0] or None
-                to_ref = parts[1] or None
-            else:
-                # Single tag, compute previous + current
-                prev_tag, cur_tag = _find_previous_and_current_tag(
-                    tags,
-                    target_tag=range_arg,
-                )
-                if cur_tag is None:
-                    print(f"[WARN] Tag {range_arg!r} not found or not a SemVer tag.")
-                    print("[INFO] Falling back to full history.")
-                    from_ref = None
-                    to_ref = None
-                else:
-                    from_ref = prev_tag
-                    to_ref = cur_tag
-        else:
-            # No explicit range: last two SemVer tags (or fallback)
-            prev_tag, cur_tag = _find_previous_and_current_tag(tags)
-            from_ref = prev_tag
-            to_ref = cur_tag  # may be None if no tags
-
-        changelog_text = generate_changelog(
-            cwd=repo_dir,
-            from_ref=from_ref,
-            to_ref=to_ref,
-            include_merges=False,
-        )
-
-        if from_ref or to_ref:
-            ref_desc = f"{from_ref or '<root>'}..{to_ref or 'HEAD'}"
-        else:
-            ref_desc = "<full history>"
-
-        print(f"Range: {ref_desc}")
-        print()
-        print(changelog_text)
-        print()
-    if lacks_named_checkout(args, ctx, selected):
+    failed = [r for r in selected if not _report_repository(r, ctx, range_arg)]
+    if failed or lacks_named_checkout(args, ctx, selected):
         sys.exit(1)

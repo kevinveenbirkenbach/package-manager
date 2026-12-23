@@ -22,12 +22,12 @@ It is invoked during package installation (Arch/Debian/Fedora scriptlets) and ca
 
 The entry point sources small, focused modules from *scripts/nix/lib/*:
 
-- *bootstrap_config.sh* — configuration defaults (installer URL, retry timing)
+- *bootstrap_config.sh* — configuration defaults (installer URL of a fixed Nix release with its SHA-256 checksum, retry timing). `NIX_INSTALL_URL` may name a mirror of the same file; for another Nix release change both here, Nix publishes the checksum beside each installer as *install.sha256*
 - *detect.sh* — container detection helpers
 - *path.sh* — PATH adjustments and `nix` binary resolution helpers
 - *symlinks.sh* — user/global symlink helpers for stable `nix` discovery
 - *users.sh* — build group/users and container ownership/perms helpers
-- *install.sh* — installer download + retry logic and execution helpers
+- *install.sh* — installer download + retry logic, checksum check and execution helpers
 
 Each library file includes a simple guard to prevent double-sourcing.
 

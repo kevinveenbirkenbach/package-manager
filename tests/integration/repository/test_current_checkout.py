@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import unittest
+from itertools import product
 from pathlib import Path
 
 from tests.support.cli import context_of, run_cli
@@ -86,6 +88,37 @@ class CurrentCheckoutTests(unittest.TestCase):
         self.assertIn(
             f"Repository: {self.worktree}\n", self._run(self.worktree, "version")[1]
         )
+
+    def test_a_checkout_git_cannot_open_never_acts_on_the_one_around_it(self):
+        shutil.rmtree(self.main / ".git" / "worktrees" / "feature")
+        (self.clone / ".git" / "config").write_text("[broken", encoding="utf-8")
+        commands = (
+            ("reset", "-a", "--hard"),
+            ("commit", "-a", "-am", "done"),
+            ("shell", "-c", "touch ran"),
+            ("release", "patch", "--force"),
+        )
+        for checkout, argv in product((self.worktree, self.clone), commands):
+            with self.subTest(checkout=checkout.name, argv=" ".join(argv)):
+                (checkout / "deep").mkdir(exist_ok=True)
+
+                code, out, err = self._run(checkout / "deep", *argv)
+
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(f"{checkout},", err)
+        self.assertEqual(self._text(self.main), "unfinished work")
+        self.assertFalse((self.main / "ran").exists())
+        self.assertEqual(git(str(self.main), "log", "--format=%s", "main"), "init")
+
+    def test_a_clone_git_passes_over_never_acts_on_the_one_around_it(self) -> None:
+        (self.clone / ".git" / "HEAD").unlink()
+        for argv in (("reset", "-a", "--hard"), ("push",)):
+            with self.subTest(argv=" ".join(argv)):
+                code, out, err = self._run(self.clone, *argv)
+
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn(f"{self.clone},", err)
+        self.assertEqual(self._text(self.main), "unfinished work")
 
     def test_the_configured_checkout_is_used_inside_it_and_by_name(self) -> None:
         self._edit(self.worktree, "kept")

@@ -11,7 +11,7 @@ from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 from pkgmgr.core.credentials.types import CredentialError
 from pkgmgr.core.version.semver import SemVer
 
-from .git_tags import head_semver_tags
+from .git_tags import head_semver_tags, tagged_checkout
 from .pypi_url import belongs_to, parse_pypi_project_url
 from .types import PublishError, PyPITarget
 
@@ -136,6 +136,7 @@ def publish(
 
     Raises:
         MirrorsFileError: As pypi_target raises it.
+        GitRunError: As tagged_checkout raises it.
         PublishError: The package could not be built or uploaded.
     """
     target = pypi_target(repo_dir)
@@ -155,18 +156,27 @@ def publish(
         print("[PREVIEW] Would build and upload to PyPI.")
         return
 
-    with tempfile.TemporaryDirectory() as out:
-        _upload(target, os.path.abspath(repo_dir), out, interactive, allow_prompt)
+    root = os.path.abspath(repo_dir)
+    options = ResolutionOptions(
+        interactive=interactive,
+        allow_prompt=allow_prompt,
+        save_prompt_token_to_keyring=True,
+    )
+    with tempfile.TemporaryDirectory() as work:
+        source = os.path.join(work, "source", os.path.basename(root))
+        tagged_checkout(root, tag, source)
+        out = os.path.join(work, "out")
+        os.mkdir(out)
+        _upload(target, source, out, _child_env(root), options)
 
     print("[INFO] Publish completed.")
 
 
-def _pypi_token(host: str, interactive: bool, allow_prompt: bool) -> str:
+def _pypi_token(host: str, options: ResolutionOptions) -> str:
     """
     Args:
         host: the host of the project.
-        interactive: allow interactive token resolution.
-        allow_prompt: allow prompting for the token.
+        options: how the token may be looked up.
 
     Returns:
         The token of the OS user, one for all of the user's projects.
@@ -174,11 +184,6 @@ def _pypi_token(host: str, interactive: bool, allow_prompt: bool) -> str:
     Raises:
         PublishError: There is none.
     """
-    options = ResolutionOptions(
-        interactive=interactive,
-        allow_prompt=allow_prompt,
-        save_prompt_token_to_keyring=True,
-    )
     try:
         found = TokenResolver().get_token(
             provider_kind="pypi", host=host, owner=None, options=options
@@ -189,26 +194,29 @@ def _pypi_token(host: str, interactive: bool, allow_prompt: bool) -> str:
 
 
 def _upload(
-    target: PyPITarget, repo_dir: str, out: str, interactive: bool, allow_prompt: bool
+    target: PyPITarget,
+    source: str,
+    out: str,
+    env: dict[str, str],
+    options: ResolutionOptions,
 ) -> None:
     """
     Args:
         target: the PyPI target parsed from the mirror URL.
-        repo_dir: absolute path of the repository to build.
+        source: absolute path of the files to build.
         out: an empty private directory that receives the artifacts and is
             the working directory of every child process.
-        interactive: allow interactive token resolution.
-        allow_prompt: allow prompting for the token.
+        env: the environment of the children from _child_env.
+        options: how the token may be looked up.
 
     Raises:
         PublishError: A tool or the token is missing, the build or the upload
             failed, or the build made a package of another project.
     """
-    env = _child_env(repo_dir)
     _require_tool("build", out, env)
     _require_tool("twine", out, env)
 
-    _run_tool("build", "--outdir", out, repo_dir, cwd=out, env=env)
+    _run_tool("build", "--outdir", out, source, cwd=out, env=env)
 
     artifacts = sorted(os.listdir(out))
     if not artifacts:
@@ -220,7 +228,7 @@ def _upload(
             f"project {target.project}. Nothing was uploaded."
         )
 
-    token = _pypi_token(target.host, interactive, allow_prompt)
+    token = _pypi_token(target.host, options)
     _run_tool(
         "twine",
         "upload",

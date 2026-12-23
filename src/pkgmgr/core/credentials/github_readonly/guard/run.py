@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 from pkgmgr.core.git.errors import GitBaseError
@@ -14,6 +15,7 @@ from .owners import named_owners, repo_arg_owner, url_owner
 
 GH_REPO = "GH_REPO"
 ORIGIN = "origin"
+REMOTE = re.compile(r"^(?P<name>[^\t]+)\t(?P<url>.*) \((?:fetch|push)\)(?: \[.*\])?$")
 GH_RESOLVED = r"^remote\..*\.gh-resolved$"
 GIVE_REPO = "give --repo OWNER/REPO"
 
@@ -33,16 +35,15 @@ def _git(*args: str) -> str:
 def github_remotes() -> dict[str, str]:
     """
     Returns:
-        The current directory's remotes whose fetch URL, as git resolves it,
-        is a github.com repository, mapped to its owner.
+        The current directory's remotes whose fetch URL, or else push URL, as
+        git resolves it, is a github.com repository, mapped to its owner.
     """
-    found = {}
+    found: dict[str, str] = {}
     for line in _git("remote", "-v").splitlines():
-        name, _, rest = line.partition("\t")
-        url, _, role = rest.rpartition(" ")
-        owner = url_owner(url)
-        if role == "(fetch)" and owner:
-            found[name] = owner
+        remote = REMOTE.match(line)
+        owner = url_owner(remote["url"]) if remote else ""
+        if remote and owner:
+            found.setdefault(remote["name"], owner)
     return found
 
 
@@ -73,10 +74,10 @@ def base_owners(gh_args: list[str]) -> list[tuple[str, str]]:
     Returns:
         (owner, where) for each repository gh may take from the current
         clone as its base repository: every github.com remote and every gh
-        default naming OWNER/REPO; none when -R/--repo or GH_REPO names the
-        repository instead.
+        default naming OWNER/REPO; none when -R/--repo or GH_REPO, which `gh
+        repo` does not read, names the repository instead.
     """
-    if flag_repo(gh_args) or os.environ.get(GH_REPO, ""):
+    if flag_repo(gh_args) or (env_owners() and gh_args[:1] != ["repo"]):
         return []
     found = [
         (owner, f"the github.com remote {name} of the current directory")
@@ -154,6 +155,27 @@ def _fail(text: str) -> int:
     return 1
 
 
+def _objection(owner: str, source: str, named: list[tuple[str, str]]) -> str:
+    """
+    Args:
+        owner: the login whose token gh would get.
+        source: where it came from.
+        named: (owner, where) for all that gh may read.
+
+    Returns:
+        Why one of them does not fit the token, empty when all do.
+    """
+    for other, where in named:
+        if not other:
+            return f"{where} names no owner: give OWNER/REPO"
+        if other.lower() != owner:
+            return (
+                f"{where} names another owner than {owner} (from {source}): "
+                "run it with --repo of that owner"
+            )
+    return ""
+
+
 def run_gh(repo: str, gh_args: list[str]) -> int:
     """
     Args:
@@ -179,12 +201,10 @@ def run_gh(repo: str, gh_args: list[str]) -> int:
         owner = owner_login(found)
     except ValueError as error:
         return _fail(f"{source}: {error}")
-    for other, where in named + env_owners() + base_owners(gh_args):
-        if other.lower() != owner:
-            return _fail(
-                f"{where} names another owner than {owner} (from {source}): "
-                "run it with --repo of that owner"
-            )
+    named += env_owners() + base_owners(gh_args)
+    objection = _objection(owner, source, named)
+    if objection:
+        return _fail(objection)
     config_dir = owner_dir(owner)
     if not stored_token(config_dir):
         return _fail(

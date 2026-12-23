@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import Any
 
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.cli.tools import open_vscode_workspace
+from pkgmgr.cli.output.errors import fail, fail_without_selection
 from pkgmgr.cli.tools.paths import resolve_repository_path
-from pkgmgr.cli.tools.vscode import resolve_workspaces_dir
+from pkgmgr.cli.tools.vscode import open_vscode_workspace, resolve_workspaces_dir
 from pkgmgr.cli.tools.workspace import (
     AGENT_SETTINGS,
     WorkspaceError,
@@ -22,14 +22,49 @@ from pkgmgr.core.repository.resolve import resolve_repos
 Repository = dict[str, Any]
 
 
+def _open_workspace(args, ctx: CLIContext, selected: list[Repository]) -> None:
+    """
+    Args:
+        args: the parsed ``code`` or ``workspace open`` arguments.
+        ctx: the CLI context.
+        selected: the repositories to open in one VS Code workspace.
+
+    Raises:
+        SystemExit: with code 1 when no repository is selected, VS Code is
+            not installed, or a repository has no identifier that fits a
+            file name.
+    """
+    if not selected:
+        fail_without_selection(args.command, args)
+    try:
+        open_vscode_workspace(ctx, selected, args.preview)
+    except RuntimeError as error:
+        fail(f"{args.command}: {error}", 1)
+
+
 def handle_tools_command(
     args,
     ctx: CLIContext,
     selected: list[Repository],
 ) -> None:
-    # ------------------------------------------------------------------
-    # nautilus "explore" command
-    # ------------------------------------------------------------------
+    """
+    Args:
+        args: the parsed arguments of explore, terminal, code or workspace.
+        ctx: the CLI context.
+        selected: the repositories the identifiers or the current directory
+            select.
+
+    Raises:
+        SystemExit: with code 1 when explore, terminal or code got no
+            repository, or as handle_workspace raises it.
+    """
+    if args.command == "workspace":
+        handle_workspace(args, ctx, selected)
+        return
+
+    if not selected:
+        fail_without_selection(args.command, args)
+
     if args.command == "explore":
         for repository in selected:
             repo_path = resolve_repository_path(repository, ctx)
@@ -37,9 +72,6 @@ def handle_tools_command(
             run_command(["setsid", "nautilus", repo_path], preview=args.preview)
         return
 
-    # ------------------------------------------------------------------
-    # GNOME terminal command
-    # ------------------------------------------------------------------
     if args.command == "terminal":
         for repository in selected:
             repo_path = resolve_repository_path(repository, ctx)
@@ -49,15 +81,8 @@ def handle_tools_command(
             )
         return
 
-    # ------------------------------------------------------------------
-    # VS Code workspace command
-    # ------------------------------------------------------------------
     if args.command == "code":
-        open_vscode_workspace(ctx, selected, args.preview)
-        return
-
-    if args.command == "workspace":
-        handle_workspace(args, ctx, selected)
+        _open_workspace(args, ctx, selected)
 
 
 def resolve_target(
@@ -106,7 +131,7 @@ def _workspace(text: str | None) -> Path | None:
 
 def _run(args, ctx: CLIContext, selected: list[Repository]) -> int:
     if args.subcommand == "open":
-        open_vscode_workspace(ctx, selected, args.preview)
+        _open_workspace(args, ctx, selected)
         return 0
     if args.subcommand == "locate":
         target = resolve_target(args.folder, ctx, selected)

@@ -250,13 +250,6 @@ class TestMakeDeinstall(DeinstallCase):
         self.assertEqual((code, self._ran(good)), (1, True))
         self.assertIn("make deinstall", err)
 
-    def test_help_names_it(self) -> None:
-        listed = run_cli(["--help"], self.ctx)[1].splitlines()
-        line = next(line for line in listed if line.split()[:1] == ["deinstall"])
-        self.assertIn("make deinstall", line)
-        detail = run_cli(["deinstall", "--help"], self.ctx)[1]
-        self.assertIn("make deinstall", " ".join(detail.split()))
-
 
 if __name__ == "__main__":
     unittest.main()

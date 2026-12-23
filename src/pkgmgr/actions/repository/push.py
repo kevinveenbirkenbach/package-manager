@@ -26,7 +26,7 @@ from pkgmgr.actions.repository.guards.published import (
 )
 from pkgmgr.actions.repository.guards.signing import sign_unpushed
 from pkgmgr.core.git import GitRunError, run
-from pkgmgr.core.git.urls import redact_urls
+from pkgmgr.core.git.urls import redact_urls, same_repository
 
 Repository = dict[str, Any]
 
@@ -110,7 +110,11 @@ def push_branch(
                 "leased as a mirror, tracking ref and upstream stay untouched"
             )
         failed: list[str] = []
-        ordered = sorted(target.push_urls, key=lambda u: u != target.fetch_url)
+        server = target.fetch_url
+        ordered = sorted(
+            target.push_urls,
+            key=lambda u: (u != server, not same_repository(u, server)),
+        )
         for index, url in enumerate(ordered):
             if not _push_url(target, plan, index, url):
                 failed.append(url)

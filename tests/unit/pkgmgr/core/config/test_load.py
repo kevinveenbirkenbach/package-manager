@@ -371,7 +371,7 @@ class LoadUserConfigTests(unittest.TestCase):
         cases = (
             (b"a: [1,\nb: }{", yaml.YAMLError),
             (b"\xff\xfe\x00\x80x: 1", UnicodeDecodeError),
-            (b"- one\n- two\n", TypeError),
+            (b"- one\n- two\n", RuntimeError),
         )
         for content, error in cases:
             with (

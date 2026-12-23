@@ -9,8 +9,9 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import MagicMock, patch
 
-from pkgmgr.core.git.errors import GitRunError
+from pkgmgr.core.git.errors import GitNotRepositoryError, GitRunError
 from pkgmgr.core.git.run import CALLER_CONFIG, DEFAULT_CONFIG, run, strict_env
+from tests.support.programs import fake_programs
 
 
 class TestGitRun(unittest.TestCase):
@@ -99,9 +100,7 @@ class TestGitRun(unittest.TestCase):
         "GIT_CONFIG_VALUE_0",
     )
 
-    def _env(
-        self, scan: bool, strict: bool, view: str | None = None
-    ) -> dict[str, str] | None:
+    def _env(self, scan: bool, strict: bool, view: str | None = None) -> dict[str, str]:
         completed = MagicMock()
         completed.stdout = b""
         planted = {
@@ -120,7 +119,7 @@ class TestGitRun(unittest.TestCase):
                     run(["status"], scan=scan, config_view=view)
             else:
                 run(["status"], scan=scan, config_view=view)
-        return mock_run.call_args.kwargs.get("env")
+        return mock_run.call_args.kwargs["env"]
 
     def _kept(self, env: dict[str, str]) -> list[str]:
         return sorted(name for name in self.OVERRIDES if name in env)
@@ -136,7 +135,21 @@ class TestGitRun(unittest.TestCase):
                     sorted(name for name in self.OVERRIDES if name not in unset),
                 )
                 self.assertEqual(env.get("GIT_CONFIG_NOSYSTEM"), None if view else "1")
-                self.assertIsNone(self._env(scan=False, strict=False, view=view))
+                plain = self._env(scan=False, strict=False, view=view)
+                self.assertEqual(self._kept(plain), sorted(self.OVERRIDES))
+                self.assertEqual(plain.get("HOME"), "/elsewhere")
+
+    def test_a_translated_git_is_understood(self) -> None:
+        said = (
+            'case "$LANGUAGE" in C) echo "not a git repository";; *) echo Nein;; esac'
+        )
+        fake_programs(self, {"git": f"{said} >&2; exit 128"})
+
+        with (
+            patch.dict(os.environ, {"LANG": "de_DE.UTF-8", "LANGUAGE": "de"}),
+            self.assertRaises(GitNotRepositoryError),
+        ):
+            run(["status"])
 
     def test_strict_env_keeps_only_the_ceiling(self) -> None:
         for scan in (True, False):

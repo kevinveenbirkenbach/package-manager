@@ -96,8 +96,10 @@ flowchart TD
       without one, and the output says how to set it
       (*test_a_version_released_without_a_tag_gets_one_first*).
 - [x] It exits 1 and changes nothing when one of its files has changes that are
-      not staged (*test_unfinished_edits_are_not_staged*) or is reached through
-      a symbolic link (*test_a_link_is_not_staged_in_place_of_the_version*), when
+      not staged (*test_unfinished_edits_are_not_staged*), was deleted without
+      staging that (*test_a_deleted_file_with_the_version_is_noticed*) or is
+      reached through a symbolic link
+      (*test_a_link_is_not_staged_in_place_of_the_version*), when
       *pyproject.toml* or *Cargo.toml* declares a version it cannot replace
       (*test_a_version_file_that_cannot_be_written_stops_all*), or when the text
       is refused (*test_a_refused_text_leaves_no_version_behind*); it leaves out
@@ -143,9 +145,12 @@ flowchart TD
       without an upstream
       (*test_a_main_without_an_upstream_gets_the_tag_of_the_server*) and for a
       version that somebody tagged by hand
-      (*test_a_version_tagged_by_hand_is_finished*), unless that commit names
-      another one (*test_a_tag_that_marks_another_version_is_not_finished*); a
-      tag of that name on another commit is never moved
+      (*test_a_version_tagged_by_hand_is_finished*), unless the changelog or
+      *pyproject.toml* of that commit names another one
+      (*test_a_tag_that_marks_another_version_is_not_finished*); a packaging file
+      that lags behind does not stop it, because no pull request can change the
+      commit of a tag any more; a tag of that name on another commit is never
+      moved
       (*test_a_tag_that_is_only_here_is_not_moved*). Which release is the latest
       follows from the tags of the server alone
       (*test_only_the_tags_of_the_server_decide_what_is_latest*).

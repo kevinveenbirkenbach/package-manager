@@ -117,12 +117,13 @@ def _ignored(tree: str, paths: list[str]) -> set[str]:
     Returns:
         Those that git ignores; none when it cannot be asked about a name.
     """
+    # Exception: run() strips the output, and with it a space that starts a name.
     try:
         listed = run(
             ["check-ignore", "-z", "--stdin"],
             cwd=tree,
             scan=True,
-            input_text="".join(f"{path}\0" for path in paths),
+            input_text="".join(f"./{path}\0" for path in paths),
         )
     except UnicodeEncodeError:
         return set()
@@ -130,7 +131,7 @@ def _ignored(tree: str, paths: list[str]) -> set[str]:
         if exc.returncode == 1:
             return set()
         raise
-    return set(listed.split("\0"))
+    return {path.removeprefix("./") for path in listed.split("\0")}
 
 
 def _closed(tree: str) -> list[str]:

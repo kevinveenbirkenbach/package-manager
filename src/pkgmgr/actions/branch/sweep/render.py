@@ -4,6 +4,8 @@ import json
 from collections.abc import Callable
 from dataclasses import asdict
 
+from pkgmgr.core.text import visible
+
 from .model import COMPOSE_DOWN, HOST_PRUNE, LABELS, VOLUMES, Item, Repo
 
 GOING_VOLUMES = "with its volumes"
@@ -56,7 +58,7 @@ def _line(item: Item) -> str:
     if item.remotes:
         facts.append("remotes " + ", ".join(item.remotes))
     line = f"{_label(item):<8} {item.branch or item.worktree}  {'; '.join(facts)}"
-    return f"{line}  -> {item.result}" if item.result else line
+    return visible(f"{line}  -> {item.result}" if item.result else line)
 
 
 def _render(

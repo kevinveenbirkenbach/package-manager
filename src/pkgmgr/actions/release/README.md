@@ -76,9 +76,10 @@ steps and never pushes to main:
 What to expect:
 
 - `--prepare` stops before its first change when one of the files it writes has
-  changes that are not staged or is reached through a symbolic link, when
-  `pyproject.toml` or `Cargo.toml` declares a version it cannot replace, or when
-  the server has no tag for the newest version in `CHANGELOG.md` yet
+  changes that are not staged, was deleted without staging that or is reached
+  through a symbolic link, when `pyproject.toml` or `Cargo.toml` declares a
+  version it cannot replace, or when the server has no tag for the newest
+  version in `CHANGELOG.md` yet
 - `--finish` stops without a tag when the server has the version already, when
   your main is not the main of the server, or when `pyproject.toml` or a
   packaging file names another version. Correct that through a second pull
@@ -97,7 +98,8 @@ What to expect:
   you tested with `--expect-tree`: then the commit with that tree gets the tag
 - After a failed push, run `--finish` again: it sends the same tag, also to a
   mirror that failed, moves `latest` and publishes. When only `latest` cannot
-  be moved, the release is done, and the output names the two commands that do it
+  be moved, the release is done, and the output names the two commands that do
+  it; they are for as long as no newer version is out
 - A release goes to `origin`. Where main follows a remote of another name, as in
   a fork, `--finish` stops; release in a clone of the repository itself
 - When `.github/repository.yml` closes the main branch for everybody, the

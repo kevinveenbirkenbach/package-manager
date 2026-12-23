@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-H1_RE = re.compile(r"^#\s+(?P<title>\S.*?)\s*$")
+H1_RE = re.compile(r"^#\s+(?P<title>\S.*)$")
 UNCHECKED_TASK_RE = re.compile(r"^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)+\[\s\]\s")
 
 
@@ -14,7 +14,7 @@ def extract_h1(path: Path) -> str | None:
     try:
         with path.open(encoding="utf-8") as fh:
             for line in fh:
-                match = H1_RE.match(line.rstrip("\n"))
+                match = H1_RE.match(line.rstrip())
                 if match:
                     return match.group("title")
     except OSError:

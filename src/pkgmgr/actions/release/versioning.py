@@ -4,9 +4,11 @@ Version discovery and bumping helpers for the release workflow.
 
 from __future__ import annotations
 
+import os
 import re
 
-from pkgmgr.core.git.queries import get_tags
+from pkgmgr.core.repository.paths import RepoPaths
+from pkgmgr.core.version.flake import read_flake_version
 from pkgmgr.core.version.semver import (
     SemVer,
     bump_major,
@@ -18,11 +20,13 @@ from pkgmgr.core.version.source import (
     read_cargo_version,
     read_changelog_version,
     read_debian_changelog_version,
-    read_flake_version,
     read_pkgbuild_version,
     read_pyproject_version,
     read_spec_version,
 )
+
+from .files import version_module
+from .git_ops import listed_files
 
 FILE_SOURCES = {
     "pyproject.toml": read_pyproject_version,
@@ -35,6 +39,12 @@ FILE_SOURCES = {
 }
 WITH_REVISION = ("PKGBUILD", "RPM spec", "debian/changelog")
 _CORE_VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)")
+_SEARCHED = {
+    "arch_pkgbuild": re.compile(r"(packaging/arch/)?PKGBUILD"),
+    "debian_changelog": re.compile(r"(packaging/)?debian/changelog"),
+    "debian_control": re.compile(r"(packaging/)?debian/control"),
+    "rpm_spec": re.compile(r"(packaging/fedora/)?[^/]*\.spec"),
+}
 
 
 def declared_versions(repo_dir: str) -> dict[str, str]:
@@ -57,6 +67,43 @@ def declared_versions(repo_dir: str) -> dict[str, str]:
     return versions
 
 
+def _search_order(name: str) -> tuple[bool, bool, str]:
+    """
+    Args:
+        name: a packaging file, relative to the root of the repository.
+
+    Returns:
+        A key that sorts files of one kind as resolve_repo_paths() prefers them.
+    """
+    preferred = name == "packaging/fedora/package-manager.spec"
+    return not name.startswith("packaging/"), not preferred, name
+
+
+def deleted_version_files(pyproject_path: str, paths: RepoPaths) -> list[str]:
+    """
+    Args:
+        pyproject_path: the pyproject.toml of the repository in the current
+            directory.
+        paths: the packaging files that were found in it.
+
+    Returns:
+        The files a release would write if they had not been deleted, also when
+        it would take another one now, and the debian/control that names the
+        package in debian/changelog. A staged deletion counts as wanted.
+    """
+    deleted = listed_files("ls-files", "--deleted")
+    module = version_module(pyproject_path, deleted)
+    chosen = {os.path.relpath(module)} if module else set()
+    for kind, form in _SEARCHED.items():
+        names = [*filter(form.fullmatch, deleted)]
+        found = getattr(paths, kind)
+        if found:
+            names.append(os.path.relpath(found))
+        if names and (kind != "debian_control" or paths.debian_changelog):
+            chosen.add(min(names, key=_search_order))
+    return [name for name in deleted if name in chosen]
+
+
 def file_versions(repo_dir: str) -> dict[str, SemVer]:
     """
     Args:
@@ -71,19 +118,20 @@ def file_versions(repo_dir: str) -> dict[str, SemVer]:
     }
 
 
-def determine_current_version(repo_dir: str) -> SemVer:
+def determine_current_version(repo_dir: str, tags: list[str]) -> SemVer:
     """
     Determine the highest version across the latest SemVer tag and every
     version file the release writes.
 
     Args:
         repo_dir: repository root holding the version files.
+        tags: the tags to count, those of the checkout or of the server.
 
     Returns:
         The highest version found, or 0.0.0 when no source has one.
     """
     versions = file_versions(repo_dir)
-    latest = find_latest_version(get_tags() or [])
+    latest = find_latest_version(tags)
     if latest is not None:
         versions["tag"] = latest[1]
     if not versions:

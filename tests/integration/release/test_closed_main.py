@@ -34,6 +34,12 @@ class DeclaredClosedMainTests(ReleaseCase):
         git(self.repo, "commit", "-q", "-S", "-m", "rules")
         git(self.repo, "push", "-q", "origin", "feat")
 
+    def _assert_no_release(self) -> None:
+        code, out = self.pkgmgr("release", "patch", "-m", "Fix", "--force")
+
+        self.assertEqual((code, git(self.repo, "tag", "--list")), (1, ""), out)
+        self.assertIn("only through a pull request", out)
+
     def test_commands_that_push_main_stop_before_the_first_change(self) -> None:
         head = git(self.repo, "rev-parse", "HEAD")
         release = ("release", "patch", "-m", "Fix", "--force")
@@ -58,12 +64,37 @@ class DeclaredClosedMainTests(ReleaseCase):
         git(self.canonical, "update-ref", "refs/heads/main", "refs/heads/feat")
         git(self.repo, "switch", "-q", "main")
 
-        code, out = self.pkgmgr("release", "patch", "-m", "Fix", "--force")
+        self._assert_no_release()
 
-        self.assertEqual((code, git(self.repo, "tag", "--list")), (1, ""), out)
-        self.assertIn("only through a pull request", out)
         pulled = self._tip(self.canonical)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), pulled)
+
+    def test_a_local_branch_named_origin_main_does_not_open_main(self) -> None:
+        git(self.repo, "switch", "-q", "-C", "main", "feat")
+        git(self.repo, "fetch", "-q", "origin")
+        git(self.repo, "remote", "set-head", "origin", "main")
+        git(self.repo, "branch", "origin/main")
+
+        self._assert_no_release()
+
+    def test_an_unclear_default_branch_does_not_open_main(self) -> None:
+        git(self.repo, "switch", "-q", "-C", "main", "feat")
+        git(self.repo, "fetch", "-q", "origin")
+        head = "refs/remotes/origin/HEAD"
+        tag = f"update-ref refs/tags/{head} HEAD"
+        for reason, *commands in (
+            ("branch is gone", f"symbolic-ref {head} refs/remotes/origin/master"),
+            ("names a commit", f"update-ref --no-deref {head} HEAD"),
+            ("tag has its name", "remote set-head origin main", tag),
+        ):
+            with self.subTest(reason=reason):
+                for command in commands:
+                    git(self.repo, *command.split())
+
+                code, out = self.pkgmgr("release", "patch", "-m", "Fix", "--force")
+
+                self.assertEqual((code, self._tip(self.repo, TAG)), (1, ""), out)
+                self.assertIn("only through a pull request", out)
 
     def test_a_branch_beside_the_default_one_takes_a_merge(self) -> None:
         git(self.repo, "push", "-q", "origin", "main:refs/heads/develop")
@@ -110,9 +141,13 @@ class RefusingMirrorTests(ReleaseCase):
 
 class RefusedMainTests(PullRequestCase):
     def test_a_refused_main_goes_to_no_mirror(self) -> None:
+        key = "remote.origin.pushurl"
         for url in (ssh_url(self.canonical), OTHER_URL + self.canonical):
             with self.subTest(url=url.partition("@")[0]):
                 git(self.repo, "config", "remote.origin.url", url)
+                git(self.repo, "config", "--unset-all", key)
+                for server in (self.mirror, self.canonical):
+                    git(self.repo, "config", "--add", key, ssh_url(server))
                 before = git(self.repo, "rev-parse", "HEAD")
 
                 out = self.fail_on_main()

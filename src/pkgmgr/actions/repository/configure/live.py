@@ -157,7 +157,7 @@ def run_tool(args: list[str]) -> subprocess.CompletedProcess:
         The finished process with its output captured as text.
 
     Raises:
-        LiveError: The tool cannot start.
+        LiveError: The tool cannot start or its output is no UTF-8 text.
     """
     return _start(args, None, _tty_env(), None)
 
@@ -192,6 +192,8 @@ def _start(
         )
     except OSError as exc:
         raise LiveError(f"{args[0]} cannot start: {exc.strerror}") from exc
+    except UnicodeDecodeError as exc:
+        raise LiveError(f"{args[0]} did not answer with UTF-8 text") from exc
 
 
 def _gh(path: str, extra: list[str]) -> Any:

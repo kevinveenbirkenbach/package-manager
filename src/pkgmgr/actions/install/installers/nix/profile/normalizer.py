@@ -1,49 +1,9 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from typing import Any
 
 from .models import NixProfileEntry
-
-
-def coerce_index(key: str, entry: dict[str, Any]) -> int | None:
-    """
-    Nix JSON schema varies:
-      - elements keys might be "0", "1", ...
-      - or might be names like "pkgmgr-1"
-    Some versions include an explicit index field.
-    We try safe options in order.
-    """
-    k = (key or "").strip()
-
-    # 1) Classic: numeric keys
-    if k.isdigit():
-        try:
-            return int(k)
-        except ValueError:
-            return None
-
-    # 2) Explicit index fields (schema-dependent)
-    for field in ("index", "id", "position"):
-        v = entry.get(field)
-        if isinstance(v, int):
-            return v
-        if isinstance(v, str) and v.strip().isdigit():
-            try:
-                return int(v.strip())
-            except ValueError:
-                pass
-
-    # 3) Last resort: extract trailing number from key if it looks like "<name>-<n>"
-    m = re.match(r"^.+-(\d+)$", k)
-    if m:
-        try:
-            return int(m.group(1))
-        except ValueError:
-            return None
-
-    return None
 
 
 def iter_store_paths(entry: dict[str, Any]) -> Iterable[str]:
@@ -88,15 +48,26 @@ def normalize_store_path(store_path: str) -> str:
     return (store_path or "").strip()
 
 
+def _first_text(entry: dict[str, Any], *fields: str) -> str:
+    """
+    Returns:
+        The first of the fields that is set, as text; empty when none is.
+    """
+    return "".join([str(entry[field]) for field in fields if entry.get(field)][:1])
+
+
 def normalize_elements(data: dict[str, Any]) -> list[NixProfileEntry]:
     """
     Converts nix profile list JSON into a list of normalized entries.
 
     JSON formats observed:
+      - {"elements": [{...}, {...}]}, where nix takes the position as the name
       - {"elements": {"0": {...}, "1": {...}}}
       - {"elements": {"pkgmgr-1": {...}, "pkgmgr-2": {...}}}
     """
     elements = data.get("elements")
+    if isinstance(elements, list):
+        elements = dict(enumerate(elements))
     if not isinstance(elements, dict):
         return []
 
@@ -106,23 +77,14 @@ def normalize_elements(data: dict[str, Any]) -> list[NixProfileEntry]:
         if not isinstance(entry, dict):
             continue
 
-        idx = coerce_index(str(k), entry)
-        name = str(entry.get("name", "") or "")
-        attr = str(entry.get("attrPath", "") or "")
-
-        store_paths: list[str] = []
-        for p in iter_store_paths(entry):
-            sp = normalize_store_path(p)
-            if sp:
-                store_paths.append(sp)
-
+        store_paths = map(normalize_store_path, iter_store_paths(entry))
         normalized.append(
             NixProfileEntry(
                 key=str(k),
-                index=idx,
-                name=name,
-                attr_path=attr,
-                store_paths=store_paths,
+                name=_first_text(entry, "name"),
+                attr_path=_first_text(entry, "attrPath"),
+                store_paths=[path for path in store_paths if path],
+                origin=_first_text(entry, "originalUrl", "url"),
             )
         )
 

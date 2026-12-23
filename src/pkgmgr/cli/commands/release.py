@@ -11,9 +11,9 @@ from pkgmgr.actions.publish.git_tags import head_semver_tags
 from pkgmgr.actions.release import ReleaseOptions
 from pkgmgr.actions.release import release as run_release
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.output.errors import fail, fail_without_selection
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
-from pkgmgr.core.repository.selected import has_explicit_selection
 from pkgmgr.core.version.semver import SemVer
 from pkgmgr.core.version.source import read_changelog_version
 
@@ -94,19 +94,26 @@ def _ignored(options: ReleaseOptions, release_type: str | None) -> dict[str, str
     return ignored
 
 
-def _release_type_usable(args, identifier: str) -> bool:
-    options = _release_options(args)
+def _require_release_type(options: ReleaseOptions, release_type: str | None) -> None:
+    """
+    Args:
+      options: what was asked for.
+      release_type: the kind of version, when one was given.
+
+    Raises:
+      SystemExit: with code 2 when a new version is asked for without its kind,
+        before any repository is touched.
+    """
     if options.retry or options.finish:
-        for given, reason in _ignored(options, args.release_type).items():
-            print(f"[WARN] Ignoring {given} for {identifier}: {reason}")
-        return True
-    if not args.release_type:
-        print(
-            f"[WARN] Skipping {identifier}: release_type is required unless --retry "
-            "or --finish is set."
+        for given, reason in _ignored(options, release_type).items():
+            print(f"[WARN] Ignoring {given}: {reason}", file=sys.stderr)
+    elif not release_type:
+        fail(
+            "release: no release type given; nothing was released. Give major, "
+            "minor or patch before the identifiers, for example `pkgmgr release "
+            "patch`. Only --retry and --finish go without one.",
+            2,
         )
-        return False
-    return True
 
 
 def _require_version_here(repo_dir: str) -> None:
@@ -153,7 +160,7 @@ def _publish_released(
             interactive=is_tty,
             allow_prompt=is_tty,
         )
-    except RuntimeError as exc:
+    except (RuntimeError, OSError) as exc:
         kept = " and its branch stays" if options.close else ""
         raise PublishError(
             f"The release is done{kept}, but it was not published. Repeat that with "
@@ -181,29 +188,12 @@ def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> boo
             pypi_target(repo_dir)
         os.chdir(repo_dir)
         run_release(options, publish if publishes else None)
-    except RuntimeError as exc:
-        print(f"[pkgmgr] {identifier}: {exc}", file=sys.stderr)
+    except (RuntimeError, OSError) as exc:
+        print(f"[ERROR] {action_label} of {identifier}: {exc}", file=sys.stderr)
         return False
     finally:
         os.chdir(cwd_before)
     return True
-
-
-def _unmatched(args) -> str:
-    """
-    Args:
-      args: parsed CLI arguments.
-
-    Returns:
-      The selection that picked no repository: the identifiers, the explicit
-      filters, or the current directory.
-    """
-    identifiers = getattr(args, "identifiers", [])
-    if identifiers:
-        return ", ".join(identifiers)
-    if has_explicit_selection(args):
-        return "the selection"
-    return f"the current directory {os.getcwd()}"
 
 
 def _list_affected(ctx: CLIContext, selected: list[Repository]) -> None:
@@ -224,37 +214,30 @@ def handle_release(
       selected: the repositories to release.
 
     Raises:
-      SystemExit: code 1 after every repository was attempted, when one was
-        declined or failed, lacks a release type, has an unusable MIRRORS file,
+      SystemExit: code 1 when no repository is selected, or after every one was
+        attempted, when one was declined or failed, has an unusable MIRRORS file,
         was named and is not cloned, was released but not published, or kept the
         branch that --close was to close; code 2 before the first one when the
-        options do not fit together.
+        options do not fit together or the release type is missing.
     """
-    misfit = _misfit(_release_options(args))
+    options = _release_options(args)
+    misfit = _misfit(options)
     if misfit:
-        print(f"[pkgmgr] release: {misfit}.", file=sys.stderr)
-        sys.exit(2)
-
+        fail(f"release: {misfit}.", 2)
     if len(selected) == 0:
-        print(
-            f"[pkgmgr] release: {_unmatched(args)} matches no configured "
-            "repository; nothing was released.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        fail_without_selection("release", args)
 
     if getattr(args, "list", False):
         _list_affected(ctx, selected)
         return
 
+    _require_release_type(options, args.release_type)
     done = True
     for repo in selected:
         identifier = get_repo_identifier(repo, ctx.all_repositories)
         repo_dir = _resolve_repo_dir(ctx, repo, identifier)
         if repo_dir is None:
             done &= not getattr(args, "identifiers", [])
-        elif not _release_type_usable(args, identifier):
-            done = False
         else:
             done &= _release_repo(args, repo, repo_dir, identifier)
     if not done:

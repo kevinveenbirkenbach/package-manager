@@ -1,5 +1,70 @@
 # Changelog
 
+## [2.21.0] - 2026-12-23
+
+Added:
+
+- Help: every page says what the command changes and shows examples
+- Docs: one page per command in *docs/commands*, the README is a front page
+- Config: *doli* and *infinito-presentation* are known without own config
+
+Changed:
+
+- CLI: short commands answer in about a third of the time
+- Status: *status --all* reads up to eight repositories at the same time
+- Version: *version --all* reads the Nix profile and packages only once
+- Errors: a command that stops names the reason on the error output
+- Release: a call without a type fails with exit code 2 before any change
+- Navigation: *explore*, *terminal*, *code* without a repository fail with 1
+- Worktree: a command stops in a worktree whose registration is gone
+- Publish: builds the tagged commit, never the files of the working copy
+- Tokens: *github-readonly gh* runs only commands that work on repositories
+- Tokens: *github-readonly gh* checks more options that name another owner
+- Verify: a *verified* entry that pins nothing fails instead of passing
+- Images: the base images are pinned by digest and renewed by pull request
+
+Fixed:
+
+- Install: an update through Nix installs the new build and says if it fails
+- Install: Nix packages of other projects stay in the profile
+- Install: a failed Nix update brings the old profile back
+- Install: a Debian build installs only the packages it has just built
+- Install: *--preview* changes no file and starts no build
+- Install: the Nix setup loads one fixed release and checks its checksum
+- Release: *flake.nix* gets the new version only for the own package
+- Release: a tag named *main* no longer hides that you are on main
+- Release: the server comes first, also when a mirror stands before it
+- Release: a changelog that is no UTF-8 text keeps its old entries
+- Release: a write-protected version file stops it before any change
+- Release: files with Windows line ends keep them
+- Release: the layout of *pyproject.toml* stays as it was
+- Release: *--prepare* stops while the newest version has no tag
+- Release: *--prepare* stops when a version file is deleted but not staged
+- Release: *latest* stays on a newer version that came out meanwhile
+- Version, Changelog: names in a repository no longer steer the terminal
+- Status: starts no hook and no file monitor of a repository
+- Branch: a *--base* that does not exist is refused, not replaced by *master*
+- Cleanup: the disk report and the lists show control characters as text
+- Version, Changelog: *--all* goes on after a folder without git
+- Config: a broken file ends with its name and the reason, not a traceback
+- Config: *delete --preview* and *ignore --preview* no longer write
+- Verify: a single key written as text in *gpg_keys* is read as one key
+- Tokens: *github-readonly gh* sees the remotes of a partial clone
+- Install: an RPM name that is no plain file name is not used as a folder
+- Packages: the first start waits for a rate limit and shows what Nix does
+- Stable: the tag moves in one step and is never missing for a moment
+
+Upgrade notes:
+
+- Scripts that read error messages from the normal output must read stderr
+- Give *pkgmgr release* its type: *patch*, *minor* or *major*
+- *github-readonly gh* refuses *auth*, *config*, *gist*, aliases, extensions
+- Give *gpg_keys* a list of key ids, or remove an empty *verified* entry
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): CLI, Docs, Install, Release
+
 ## [2.20.0] - 2026-12-23
 
 Added:

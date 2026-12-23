@@ -7,6 +7,7 @@ from typing import Any
 from pkgmgr.actions.mirror.io import MirrorsFileError
 from pkgmgr.actions.publish import PublishError, publish
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.output.errors import fail_without_selection
 from pkgmgr.cli.selection import lacks_named_checkout
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.repository.dir import resolve_repo_dir
@@ -18,9 +19,9 @@ Repository = dict[str, Any]
 def handle_publish(args, ctx: CLIContext, selected: list[Repository]) -> None:
     """
     Args:
-        args: the parsed 'publish' arguments.
+        args: the parsed ``pkgmgr publish`` arguments.
         ctx: the CLI context.
-        selected: the repositories.
+        selected: the repositories to build and upload.
 
     Raises:
         SystemExit: code 1 after every repository was attempted, when none was
@@ -28,8 +29,7 @@ def handle_publish(args, ctx: CLIContext, selected: list[Repository]) -> None:
             file, or could not be built or uploaded.
     """
     if not selected:
-        print("[pkgmgr] No repositories selected for publish.", file=sys.stderr)
-        sys.exit(1)
+        fail_without_selection("publish", args)
 
     done = True
     for repo in selected:

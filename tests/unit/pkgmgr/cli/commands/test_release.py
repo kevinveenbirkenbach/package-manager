@@ -24,7 +24,7 @@ from pkgmgr.actions.mirror.io import MirrorsFileError
 from pkgmgr.actions.publish import PublishError
 from pkgmgr.actions.release import ReleaseCancelledError, ReleaseOptions
 from pkgmgr.core.git.errors import GitRunError
-from tests.support.cli import context_of, run_cli
+from tests.support.cli import context_of, repositories_of, run_cli
 from tests.support.git_sandbox import isolated_root
 
 
@@ -237,10 +237,7 @@ class TestReleaseCommand(unittest.TestCase):
 class ReleaseOutcomeTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = isolated_root(self, {})
-        self.repos = [
-            {"provider": "github.com", "account": "acme", "repository": name}
-            for name in ("one", "two", "absent")
-        ]
+        self.repos = repositories_of("acme", "one", "two", "absent")
         for name in ("one", "two"):
             os.makedirs(os.path.join(self.root, "github.com", "acme", name))
         self.stopped = self.offline = ""
@@ -277,7 +274,7 @@ class ReleaseOutcomeTests(unittest.TestCase):
 
     def test_a_declined_or_failed_release_stops_only_its_own_repository(self) -> None:
         self.stopped = "one"
-        for kind in (ReleaseCancelledError, RuntimeError, GitRunError):
+        for kind in (ReleaseCancelledError, RuntimeError, GitRunError, OSError):
             with self.subTest(kind=kind.__name__):
                 self.released, self.published = [], []
                 self.reason = kind("nothing was changed")
@@ -292,7 +289,7 @@ class ReleaseOutcomeTests(unittest.TestCase):
     def test_a_release_without_its_upload_says_how_to_repeat_that(self) -> None:
         self.offline = "one"
         checkout = os.path.join(self.root, "github.com", "acme", "one")
-        for kind in (PublishError, GitRunError, MirrorsFileError):
+        for kind in (PublishError, GitRunError, MirrorsFileError, OSError):
             with self.subTest(kind=kind.__name__):
                 self.released, self.published = [], []
                 self.failure = kind("no network")
@@ -329,22 +326,22 @@ class ReleaseOutcomeTests(unittest.TestCase):
         self.assertEqual(self._run("patch", "one", "--no-publish")[0], 0)
 
     def test_a_retry_says_that_it_closes_no_branch(self) -> None:
-        code, out, _ = self._run("--retry", "--close", "--string", "one")
+        code, _, err = self._run("--retry", "--close", "--string", "one")
 
         self.assertEqual((code, self.released), (0, ["one"]))
-        self.assertIn("Ignoring --close", out)
+        self.assertIn("Ignoring --close", err)
 
-    def test_a_release_without_its_type_fails(self) -> None:
-        self.assertEqual(self._run("--all")[0], 1)
+    def test_a_release_without_its_type_is_a_usage_error(self) -> None:
+        self.assertEqual(self._run("--all")[0], 2)
 
         self.assertEqual(self.released, [])
 
     def test_a_prepared_version_needs_no_type(self) -> None:
         self.assertEqual(self._run("--finish", "--string", "one")[0], 0)
-        code, out, _ = self._run("patch", "one", "--finish")
+        code, _, err = self._run("patch", "one", "--finish")
 
         self.assertEqual((code, self.released), (0, ["one", "one"]))
-        self.assertIn("Ignoring release_type 'patch'", out)
+        self.assertIn("Ignoring release_type 'patch'", err)
 
     def test_options_that_do_not_fit_together_release_nothing(self) -> None:
         for options in (

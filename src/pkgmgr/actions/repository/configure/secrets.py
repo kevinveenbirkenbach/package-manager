@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from pkgmgr.core.text import visible
+
 from .declaration import DeclarationError
 from .live import LiveError, Unreadable, gh_get, gh_list, run_tool
 from .sources import SOURCES_KEY, SourcePolicy, read_allowed, refusal
@@ -255,14 +257,14 @@ def _prompt(write: Delivery) -> str:
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         try:
-            return getpass.getpass(f"{write}: ")
+            return getpass.getpass(visible(f"{write}: "))
         except getpass.GetPassWarning as exc:
             raise LiveError(f"{write}: a prompt needs a terminal") from exc
 
 
 def _file(write: Delivery, policy: SourcePolicy) -> str:
     declared = "path" in write.item
-    path = write.item["path"] if declared else input(f"{write} file: ")
+    path = write.item["path"] if declared else input(visible(f"{write} file: "))
     try:
         text = (
             read_allowed(path, policy)
@@ -275,9 +277,8 @@ def _file(write: Delivery, policy: SourcePolicy) -> str:
 
 
 def _store() -> Path:
-    if "PASSWORD_STORE_DIR" in os.environ:
-        return Path(os.environ["PASSWORD_STORE_DIR"]).expanduser()
-    return Path.home() / ".password-store"
+    chosen = os.environ.get("PASSWORD_STORE_DIR")
+    return Path(chosen).expanduser() if chosen else Path.home() / ".password-store"
 
 
 def _pass(entry: str) -> str:

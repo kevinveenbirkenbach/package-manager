@@ -148,10 +148,10 @@ class CloneCommandTests(unittest.TestCase):
 
         for command in ("pull", "push", "status", "diff"):
             with self.subTest(command=command):
-                code, out, _ = self._run(command, "proj")
+                code, _, err = self._run(command, "proj")
 
                 self.assertEqual(code, 1)
-                self.assertIn(str(self._checkout()), out)
+                self.assertIn(str(self._checkout()), err)
         self.assertEqual(self._run("status", "--all")[0], 0)
         self.assertEqual(self._run("pull", "--all")[0], 0)
 

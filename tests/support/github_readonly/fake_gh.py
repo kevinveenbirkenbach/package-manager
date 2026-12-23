@@ -11,9 +11,9 @@ Args:
         "passthrough_exit" is the exit code of any other gh command (an
         `api` call without --include included), which prints its argv as
         JSON.
-    FAKE_GH_LOG: JSON-lines file receiving argv, config dir, which token
-        variables reached the process, whether the keyring was blocked and
-        whether DBUS_SESSION_BUS_PID was set.
+    FAKE_GH_LOG: JSON-lines file receiving argv, config dir, which token and
+        clone variables reached the process, whether the keyring was blocked
+        and whether DBUS_SESSION_BUS_PID was set.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 from pkgmgr.core.credentials.github_readonly.gh import (
+    CLONE_VARIABLES,
     DBUS_ADDRESS,
     DBUS_PID,
     NO_KEYRING,
@@ -46,7 +47,9 @@ def _log(args: list[str], conf: Path) -> None:
     entry = {
         "args": args,
         "config": str(conf),
-        "overrides": [key for key in OVERRIDES if key in os.environ],
+        "overrides": [
+            key for key in (*OVERRIDES, *CLONE_VARIABLES) if key in os.environ
+        ],
         "keyring_blocked": _keyring_blocked(),
         "dbus_pid": DBUS_PID in os.environ,
     }

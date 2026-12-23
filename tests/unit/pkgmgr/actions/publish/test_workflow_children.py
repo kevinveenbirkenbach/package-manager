@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from pkgmgr.actions.publish.types import PublishError
@@ -42,8 +43,7 @@ class TestPublishWorkflowChildren(unittest.TestCase):
         foreign = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, repo_dir)
         self.addCleanup(shutil.rmtree, foreign)
-        with open(os.path.join(foreign, "example-0.9.0.tar.gz"), "w"):
-            pass
+        Path(foreign, "example-0.9.0.tar.gz").touch()
         os.symlink(foreign, os.path.join(repo_dir, "dist"))
 
         def run(argv, *_args, **kwargs):
@@ -54,8 +54,7 @@ class TestPublishWorkflowChildren(unittest.TestCase):
                     out = argv[argv.index("--outdir") + 1]
                 else:
                     out = os.path.join(kwargs["cwd"], "dist")
-                with open(os.path.join(out, "example-1.0.0.tar.gz"), "w"):
-                    pass
+                Path(out, "example-1.0.0.tar.gz").touch()
             return kwargs
 
         module = "pkgmgr.actions.publish.workflow"
@@ -66,6 +65,7 @@ class TestPublishWorkflowChildren(unittest.TestCase):
             stack.enter_context(
                 patch(f"{module}.head_semver_tags", return_value=["v1.0.0"])
             )
+            stack.enter_context(patch(f"{module}.tagged_checkout"))
             resolver = stack.enter_context(patch(f"{module}.TokenResolver"))
             mock_run = stack.enter_context(
                 patch(f"{module}.subprocess.run", side_effect=run)
@@ -119,13 +119,12 @@ class TestPublishWorkflowChildren(unittest.TestCase):
         self.assertNotEqual(os.path.realpath(cwds.pop()), os.path.realpath(repo_dir))
 
     def test_only_the_fresh_build_is_uploaded(self):
-        calls, repo_dir = self.publish_with("https://pypi.org/project/example/", {})
+        calls, _ = self.publish_with("https://pypi.org/project/example/", {})
         upload = calls[-1].args[0]
         self.assertEqual(
             [os.path.basename(path) for path in upload if path.endswith(".tar.gz")],
             ["example-1.0.0.tar.gz"],
         )
-        self.assertEqual(calls[2].args[0][-1], repo_dir)
 
     def test_no_pkgmgr_variable_reaches_a_child(self):
         calls, _ = self.publish_with(

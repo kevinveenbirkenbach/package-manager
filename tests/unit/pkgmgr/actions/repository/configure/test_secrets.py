@@ -158,6 +158,17 @@ class TestReadValue(unittest.TestCase):
             self.assertEqual(_read_value(self._write(source="prompt")), "v1")
         prompt.assert_called_once()
 
+    def test_a_prompt_prints_control_characters_escaped(self) -> None:
+        with (
+            patch("getpass.getpass", side_effect=EOFError) as hidden,
+            patch("builtins.input", side_effect=EOFError) as shown,
+        ):
+            for source in ("prompt", "file"):
+                with self.assertRaises(LiveError):
+                    _read_value(Delivery("e\x1b[2K", {"name": "S", "source": source}))
+        for asked in (hidden, shown):
+            self.assertIn("e\\x1b[2K", asked.call_args.args[0])
+
     def test_prompt_without_a_terminal_never_reads_stdin(self) -> None:
         def fallback(_prompt: str) -> str:
             warnings.warn("no terminal", getpass.GetPassWarning, stacklevel=1)
@@ -226,11 +237,31 @@ class TestReadValue(unittest.TestCase):
             ):
                 _read_value(self._write(source="pass", entry=entry))
 
-    def test_failing_pass_raises_without_its_output(self) -> None:
+    def test_an_empty_store_variable_means_the_default_store(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            store = Path(home) / ".password-store"
+            store.mkdir()
+            (store / "e.gpg").write_bytes(b"")
+            with (
+                patch.dict("os.environ", {"HOME": home, "PASSWORD_STORE_DIR": ""}),
+                patch("subprocess.run", return_value=Result([], 0, "v\n", "")),
+            ):
+                write = self._write(source="pass", entry="e")
+                self.assertEqual(_read_value(write), "v")
+
+    def test_failing_pass_is_a_live_error(self) -> None:
         self._store()
-        failed = Result([], 1, "", "not in the store")
-        with patch("subprocess.run", return_value=failed), self.assertRaises(LiveError):
-            _read_value(self._write(source="pass", entry="e"))
+        outcomes = (
+            Result([], 1, "", "not in the store"),
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+        )
+        for outcome in outcomes:
+            with (
+                self.subTest(outcome=type(outcome).__name__),
+                patch("subprocess.run", side_effect=[outcome]),
+                self.assertRaises(LiveError),
+            ):
+                _read_value(self._write(source="pass", entry="e"))
 
     def test_input_ending_early_is_a_live_error(self) -> None:
         with (

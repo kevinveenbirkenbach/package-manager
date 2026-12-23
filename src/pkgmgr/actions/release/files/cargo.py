@@ -3,15 +3,12 @@ from __future__ import annotations
 import os
 import re
 
+from .textfile import write_text
+
 
 def _read(path: str) -> str:
     with open(path, encoding="utf-8") as f:
         return f.read()
-
-
-def _write(path: str, content: str) -> None:
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(content)
 
 
 def update_cargo_version(
@@ -71,6 +68,6 @@ def update_cargo_version(
         if preview:
             print(f"[PREVIEW] Would update {path} version to {new_version}")
         else:
-            _write(path, content)
+            write_text(path, content)
             print(f"Updated {path} version to {new_version}")
     return list(changes)

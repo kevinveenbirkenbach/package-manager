@@ -2,29 +2,21 @@ from __future__ import annotations
 
 import unittest
 
-from pkgmgr.actions.install.installers.nix.textparse import NixConflictTextParser
+from pkgmgr.actions.install.installers.nix.textparse import conflicting_store_paths
+
+from ._fakes import CONFLICT, UPGRADE_CONFLICT
+
+OLD = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-tool-1"
+NEW = "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-tool-2"
 
 
-class TestNixConflictTextParser(unittest.TestCase):
-    def test_remove_tokens_parses_unquoted_and_quoted(self) -> None:
-        t = NixConflictTextParser()
-        text = """
-        nix profile remove pkgmgr
-        nix profile remove 'pkgmgr-1'
-        nix profile remove "default-2"
-        """
-        tokens = t.remove_tokens(text)
-        self.assertEqual(tokens, ["pkgmgr", "pkgmgr-1", "default-2"])
+class TestConflictReport(unittest.TestCase):
+    def test_the_packages_of_a_conflict_are_read(self) -> None:
+        for words in (CONFLICT, UPGRADE_CONFLICT):
+            with self.subTest(words=words):
+                report = words.format(old=OLD, new=NEW, name="tool")
 
-    def test_existing_store_prefixes_extracts_existing_section_only(self) -> None:
-        t = NixConflictTextParser()
-        text = """
-        error: An existing package already provides the following file:
-          /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-pkgmgr/bin/pkgmgr
-          /nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-pkgmgr/share/doc
-        This is the conflicting file from the new package:
-          /nix/store/cccccccccccccccccccccccccccccccc-pkgmgr/bin/pkgmgr
-        """
-        prefixes = t.existing_store_prefixes(text)
-        self.assertEqual(len(prefixes), 2)
-        self.assertTrue(prefixes[0].startswith("/nix/store/"))
+                self.assertEqual(conflicting_store_paths(report), [OLD, NEW])
+
+    def test_another_error_names_no_package(self) -> None:
+        self.assertEqual(conflicting_store_paths(f"error: {OLD}/bin/x failed"), [])

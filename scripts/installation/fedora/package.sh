@@ -22,12 +22,13 @@ fi
 
 srcdir="package-manager-${version}"
 echo "[fedora/package] Preparing source tree: ${srcdir}"
-rm -rf "/tmp/${srcdir}"
-mkdir -p "/tmp/${srcdir}"
-cp -a "${PROJECT_ROOT}/." "/tmp/${srcdir}/"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "${work_dir}"' EXIT
+mkdir "${work_dir}/${srcdir}"
+cp -a "${PROJECT_ROOT}/." "${work_dir}/${srcdir}/"
 
 echo "[fedora/package] Creating source tarball..."
-tar czf "/root/rpmbuild/SOURCES/${srcdir}.tar.gz" -C /tmp "${srcdir}"
+tar czf "/root/rpmbuild/SOURCES/${srcdir}.tar.gz" -C "${work_dir}" "${srcdir}"
 
 echo "[fedora/package] Copying SPEC..."
 cp "${SPEC_PATH}" /root/rpmbuild/SPECS/
@@ -46,7 +47,5 @@ fi
 # Always force (re)install the freshly built RPM, even if the same
 # version is already installed. This is what we want in dev/test containers.
 rpm -Uvh --replacepkgs --force "${rpm_path}"
-
-rm -rf "/tmp/${srcdir}"
 
 echo "[fedora/package] Done."

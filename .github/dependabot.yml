@@ -13,6 +13,17 @@ updates:
     labels:
       - "dependencies"
 
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    groups:
+      base-images:
+        applies-to: version-updates
+        patterns: ["*"]
+    labels:
+      - "dependencies"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

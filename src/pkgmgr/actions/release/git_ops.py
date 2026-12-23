@@ -10,6 +10,7 @@ from pkgmgr.core.git.commands import (
     tag_force_annotated,
 )
 from pkgmgr.core.git.queries import get_upstream_remote, list_tags
+from pkgmgr.core.version.semver import SemVer, find_latest_version
 
 MAIN_BRANCHES = ("main", "master")
 
@@ -53,6 +54,27 @@ def server_refs(*patterns: str) -> dict[str, str]:
     return {ref.removesuffix("^{}"): commit for commit, _, ref in pairs}
 
 
+def listed_files(*listing: str) -> list[str]:
+    """
+    Args:
+      listing: a git command that prints one path per line.
+
+    Returns:
+      Those paths, without the ones that are no UTF-8.
+    """
+    names = []
+    # Exception: a name that is no UTF-8 stops the command unless git quotes it.
+    for name in run(["-c", "core.quotePath=true", *listing]).split("\n"):
+        if name.startswith('"'):
+            octets = name[1:-1].encode().decode("unicode_escape").encode("latin-1")
+            try:
+                name = octets.decode()
+            except UnicodeDecodeError:
+                continue
+        names.append(name)
+    return names
+
+
 def ensure_tree(commit: str, expected: str | None) -> None:
     if expected is None:
         return
@@ -87,7 +109,7 @@ def ensure_inputs_tracked(expected: str | None, files: list[str]) -> None:
 def ensure_no_edits(files: list[str]) -> None:
     """
     Args:
-      files: files the release writes and stages, also missing ones.
+      files: files the release reads or writes, also missing ones.
 
     Raises:
       RuntimeError: one of them has changes that are not staged or was deleted;
@@ -97,9 +119,30 @@ def ensure_no_edits(files: list[str]) -> None:
     edited = run(["diff", "--name-only", "--", *files]) if files else ""
     if edited:
         raise RuntimeError(
-            "The version is written into these files, and they have changes that are "
+            "The release reads or writes these files, and they have changes that are "
             f"not staged:\n{edited}\nStage those changes or take them back, then "
             "repeat."
+        )
+
+
+def ensure_writable(files: list[str]) -> None:
+    """
+    Args:
+      files: files the release reads and writes, also missing ones.
+
+    Raises:
+      RuntimeError: one of them is closed for this user; found out only when its
+        turn comes, it would leave the files before it changed.
+    """
+    closed = [
+        name
+        for name in files
+        if os.path.exists(name) and not os.access(name, os.R_OK | os.W_OK)
+    ]
+    if closed:
+        raise RuntimeError(
+            "The version is written into these files, and this user may not read and "
+            "write them:\n" + "\n".join(closed)
         )
 
 
@@ -213,23 +256,33 @@ def update_latest_tag(new_tag: str, *, preview: bool = False) -> None:
     push("origin", "latest", force=True, preview=preview)
 
 
-def move_latest(tag: str, *, only_highest: bool, preview: bool) -> None:
+def _is_highest_on_server(tag: str) -> bool:
+    newest = find_latest_version(
+        ref.removeprefix("refs/tags/") for ref in server_refs("refs/tags/*")
+    )
+    return newest is None or newest[1] <= SemVer.parse(tag)
+
+
+def move_latest(tag: str, *, by_server: bool, preview: bool) -> None:
     """
     Args:
-        tag: the version tag that was just released.
-        only_highest: leave `latest` where it is when the checkout has a higher
-            version tag; not needed after a comparison with those of the server.
+        tag: the version tag that was just released; `latest` stays where it is
+            when there is a higher one.
+        by_server: compare with the tags of the server as they are now, not with
+            those of the checkout.
         preview: only print the commands.
     """
+    is_highest = _is_highest_on_server if by_server else is_highest_version_tag
     try:
-        if not only_highest or is_highest_version_tag(tag):
+        if is_highest(tag):
             update_latest_tag(tag, preview=preview)
         else:
             print(f"[INFO] Skipping 'latest' update (tag {tag} is not the highest).")
     except GitRunError as exc:
         print(f"[WARN] Failed to update floating 'latest' tag for {tag}: {exc}")
         print(
-            "The release itself is done. Once that is solved, move the tag with:\n"
+            "The release itself is done. Once that is solved, and while no newer "
+            "version is out, move the tag with:\n"
             f"  git tag -f -a -m latest latest '{tag}^{{}}' &&\n"
             "  git push --force origin refs/tags/latest"
         )

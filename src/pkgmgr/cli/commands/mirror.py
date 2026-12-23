@@ -12,6 +12,7 @@ from pkgmgr.actions.mirror import (
     setup_mirrors,
 )
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.output.errors import fail, fail_without_selection
 from pkgmgr.cli.selection import lacks_named_checkout
 from pkgmgr.core.config.save import user_config_lock
 
@@ -40,12 +41,12 @@ def _merge(ctx: CLIContext, args: Any, selection: Selection) -> bool:
             config holds the user config lock from load to save.
     """
     if args.source == args.target:
-        print(
-            "[ERROR] For 'mirror merge', source and target must differ "
-            "(config vs file).",
-            file=sys.stderr,
+        fail(
+            f"mirror merge: source and target are both {args.source}; give one as "
+            "config and the other as file, e.g. `pkgmgr mirror merge config "
+            "file`.",
+            2,
         )
-        sys.exit(2)
 
     path = args.config_path or ctx.user_config_path
     writes = args.target == "config" and bool(path) and not args.preview
@@ -102,20 +103,18 @@ def handle_mirror_command(
     selected: list[Repository],
 ) -> None:
     """
-    Entry point for 'pkgmgr mirror' subcommands.
-
     Args:
         ctx: the CLI context.
-        args: the parsed 'mirror' arguments.
-        selected: the repositories.
+        args: the parsed ``pkgmgr mirror`` arguments.
+        selected: the repositories whose mirrors are shown or changed.
 
     Raises:
-        SystemExit: code 1 after every repository was attempted, when something
-            was not done for one of them.
+        SystemExit: code 1 when no repository is selected, or after every one was
+            attempted, when something was not done for one of them; code 2 on a
+            usage error.
     """
     if not selected:
-        print("[INFO] No repositories selected for 'mirror' command.")
-        sys.exit(1)
+        fail_without_selection(f"mirror {args.subcommand}", args)
     selection = {
         "selected_repos": selected,
         "repositories_base_dir": ctx.repositories_base_dir,

@@ -56,6 +56,19 @@ def get_repo_dir(repositories_base_dir: str, repo: dict[str, Any]) -> str:
     return os.path.join(base_dir, str(provider), str(account), str(repository))
 
 
+def warn_not_cloned(identifier: str, repo_dir: str) -> None:
+    """
+    Args:
+        identifier: a selected repository that the command passes over.
+        repo_dir: its directory, which is not there.
+    """
+    print(
+        f"[WARN] {identifier} has no directory {repo_dir}. "
+        f"`pkgmgr clone {identifier}` clones it.",
+        file=sys.stderr,
+    )
+
+
 def resolve_repo_dir(repositories_base_dir: str, repo: dict[str, Any]) -> str:
     """
     Args:

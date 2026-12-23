@@ -54,29 +54,34 @@ flowchart TD
 
 ### Help
 
-- [ ] *pkgmgr --help* lists every command with a line that starts with a verb.
-- [ ] The line of every command that deletes, overwrites, pushes or publishes
+- [x] *pkgmgr --help* lists every command with a line that starts with a verb.
+- [x] The line of every command that deletes, overwrites, pushes or publishes
       says so, and its help names the preview or says that there is none.
-- [ ] No help text contradicts the code that runs.
+- [x] No help text contradicts the code that runs (read beside the code by two
+      models).
 
 ### Messages
 
-- [ ] An unknown identifier, a missing repository, a missing tool and a failed
-      login each end with one line on stderr that names the next step, exit
-      non-zero and print no traceback.
+- [x] An unknown identifier, a missing repository, a missing tool and a failed
+      login each end with a message on stderr that names the next step, exit
+      non-zero and print no traceback
+      (*test_an_error_goes_to_stderr_and_names_the_next_step*,
+      *test_a_repository_that_is_not_cloned_is_named_on_stderr*,
+      *test_an_expected_failure_is_a_message_and_no_traceback*).
 
 ### Pages
 
-- [ ] README.md has at most 200 lines and shows five everyday commands with an
+- [x] README.md has at most 200 lines and shows five everyday commands with an
       example each.
-- [ ] Every sentence taken out of README.md is on a page below *docs/* or is
+- [x] Every sentence taken out of README.md is on a page below *docs/* or is
       named as wrong in a commit.
-- [ ] *docs/README.md* lists every page, and no link in the repository is
+- [x] *docs/README.md* lists every page, and no link in the repository is
       broken.
 
 ### Tests
 
 - Unit: exit code and stream of the four errors above. No test pins the wording
   of a help text or a page.
-- Integration: *--help* of every command exits 0.
+- Integration: *--help* of every command exits 0
+  (*test_every_command_and_subcommand_prints_its_help*).
 - E2E: n/a: the existing container runs already start the installed command.

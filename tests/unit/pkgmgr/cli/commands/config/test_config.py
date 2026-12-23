@@ -54,6 +54,21 @@ class ConfigEditTests(unittest.TestCase):
 
         self.assertTrue(os.path.isdir(self.cfg_dir))
 
+    def test_a_missing_editor_fails_on_stderr_without_a_traceback(self):
+        err = io.StringIO()
+        with (
+            patch("subprocess.call", side_effect=FileNotFoundError("nano")),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            config_cmd.handle_config(
+                types.SimpleNamespace(subcommand="edit"),
+                types.SimpleNamespace(user_config_path=self.path),
+            )
+
+        self.assertEqual(raised.exception.code, 1)
+        self.assertTrue(err.getvalue().strip())
+
     def test_edit_accepts_a_bare_filename(self):
         cwd = os.getcwd()
         self.addCleanup(os.chdir, cwd)
@@ -103,14 +118,16 @@ class ConfigCommandTests(unittest.TestCase):
 
     def _run(self, *argv: str) -> tuple[int, str]:
         args = create_parser("pkgmgr").parse_args(["config", *argv])
+        shipped = {"provider": "github.com", "account": "acme", "repository": "shipped"}
         ctx = types.SimpleNamespace(
             user_config_path=str(self.path),
             config_merged={"directories": {"repositories": f"{self.root}/base"}},
+            all_repositories=[shipped],
             binaries_dir=f"{self.root}/bin",
         )
-        out = io.StringIO()
+        out, self.err = io.StringIO(), io.StringIO()
         code = 0
-        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+        with redirect_stdout(out), redirect_stderr(self.err):
             try:
                 config_cmd.handle_config(args, ctx)
             except SystemExit as exc:
@@ -129,6 +146,30 @@ class ConfigCommandTests(unittest.TestCase):
             with self.subTest(argv=argv):
                 self.assertEqual(self._run(*argv)[0], expected)
                 self.assertEqual(self.path.read_text(encoding="utf-8"), USER_CONFIG)
+
+    def test_an_entry_of_the_default_files_is_shown_but_never_changed(self):
+        self.assertIn("github.com/acme/shipped", self._run("show", "shipped")[1])
+
+        for argv in (("delete", "shipped"), ("ignore", "shipped", "--set", "true")):
+            with self.subTest(argv=argv):
+                self.assertEqual(self._run(*argv), (2, ""))
+                self.assertIn(str(self.path), self.err.getvalue())
+                self.assertEqual(self.path.read_text("utf-8"), USER_CONFIG)
+
+    def test_show_of_an_unknown_name_prints_nothing_and_fails(self):
+        self.assertEqual(self._run("show", "typo"), (2, ""))
+        self.assertIn("typo", self.err.getvalue())
+
+    def test_a_user_config_that_is_no_mapping_is_refused_and_named(self):
+        self.path.write_text("- one\n", encoding="utf-8")
+
+        for argv in (("delete", "tool"), ("init",)):
+            with (
+                self.subTest(argv=argv),
+                self.assertRaisesRegex(RuntimeError, str(self.path)),
+            ):
+                self._run(*argv)
+        self.assertEqual(self.path.read_text("utf-8"), "- one\n")
 
     def test_preview_and_list_name_the_entry_and_write_nothing(self):
         before = sorted(os.listdir(self.root))
@@ -176,13 +217,13 @@ class ConfigCommandTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("not a git repo", out)
-        commits = {
-            entry["repository"]: entry["verified"]["commit"]
+        pins = {
+            entry["repository"]: entry["verified"]
             for entry in self._saved()["repositories"]
             if "verified" in entry
         }
-        self.assertEqual(commits["plain"], "")
-        self.assertEqual(commits["repo"], git(str(owner / "repo"), "rev-parse", "HEAD"))
+        head = git(str(owner / "repo"), "rev-parse", "HEAD")
+        self.assertEqual((pins["plain"], pins["repo"]), ({}, {"commit": head}))
 
 
 class ConfigEditOfABrokenFileTests(unittest.TestCase):
@@ -208,8 +249,12 @@ class ConfigEditOfABrokenFileTests(unittest.TestCase):
     def test_a_config_directory_on_a_missing_disk_is_reported(self):
         self.path.parent.symlink_to(Path(self.root, "unmounted"))
 
-        with self.assertRaisesRegex(FileNotFoundError, "missing target"):
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit) as raised:
             self._edit()
+
+        self.assertEqual(raised.exception.code, 1)
+        self.assertIn("missing target", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -59,6 +59,12 @@ class SignedCommitTests(unittest.TestCase):
     def test_a_signature_by_the_pinned_key_passes(self) -> None:
         self.assertEqual(self._verify(), (True, ""))
 
+    def test_a_key_written_as_text_pins_that_key_and_no_part_of_it(self) -> None:
+        for key, matches in ((self.key, True), (f"0000{self.key}", False)):
+            with self.subTest(key=key):
+                pins = {"verified": {"gpg_keys": key}}
+                self.assertEqual(verify_repository(pins, self.repo)[0], matches)
+
     def test_a_signature_by_a_subkey_counts_for_its_primary_key_too(self) -> None:
         primary, fingerprint = make_key(self.keyring, "traveller")
         add = ("--passphrase", "", "--quick-add-key", fingerprint)

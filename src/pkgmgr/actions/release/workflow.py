@@ -24,9 +24,10 @@ from pkgmgr.core.git.queries import (
     list_remotes,
     resolve_base_branch,
 )
+from pkgmgr.core.repository.package_name import resolve_package_name
 from pkgmgr.core.repository.paths import RepoPaths, resolve_repo_paths
 from pkgmgr.core.text import visible
-from pkgmgr.core.version.semver import SemVer, find_latest_version
+from pkgmgr.core.version.semver import SemVer, extract_semver_from_tags
 from pkgmgr.core.version.source import read_changelog_version
 
 from .files import (
@@ -48,15 +49,19 @@ from .git_ops import (
     ensure_no_edits,
     ensure_no_links,
     ensure_tree,
+    ensure_writable,
     move_latest,
     server_refs,
     without_ignored,
 )
 from .options import ReleaseOptions
-from .package_name import resolve_package_name
 from .prompts import closing_question, confirm_proceed_release, may_close_branch
 from .retry import retry_release
-from .versioning import bump_semver, determine_current_version
+from .versioning import (
+    bump_semver,
+    deleted_version_files,
+    determine_current_version,
+)
 
 CARGO_FILES = ("Cargo.toml", "Cargo.lock")
 
@@ -111,7 +116,8 @@ def _release_files(
 
 
 def _next_version(options: ReleaseOptions, repo_root: str):
-    current_ver = determine_current_version(repo_root)
+    tags = _released_tags() if options.prepare else get_tags()
+    current_ver = determine_current_version(repo_root, tags)
     new_ver = bump_semver(current_ver, options.release_type)
     print(f"Release mode: {'PREVIEW' if options.preview else 'REAL'}")
     print(f"Current version: {current_ver}")
@@ -223,7 +229,8 @@ def _prepare(options: ReleaseOptions) -> _Prepared:
     cargo_inputs = [os.path.join(repo_root, name) for name in CARGO_FILES]
     inputs = _release_files(options, paths, cargo_inputs)
     ensure_inputs_tracked(options.expect_tree, inputs)
-    ensure_no_edits(inputs)
+    ensure_no_edits([*inputs, *deleted_version_files(options.pyproject_path, paths)])
+    ensure_writable(inputs)
     if options.prepare:
         ensure_no_links(inputs)
     new_ver = _next_version(options, repo_root)
@@ -354,7 +361,7 @@ def _release_impl(options: ReleaseOptions) -> None:
 
     prepared = _prepare(options)
     _commit_tag_push(prepared, branch, options.preview)
-    move_latest(prepared.tag, only_highest=True, preview=options.preview)
+    move_latest(prepared.tag, by_server=False, preview=options.preview)
 
     if options.preview:
         _preview_closing(branch, options)
@@ -381,16 +388,27 @@ def _refuse_second_prepare(options: ReleaseOptions) -> None:
     """
     repo_root = os.path.dirname(os.path.abspath(options.changelog_path))
     newest = read_changelog_version(repo_root)
-    released = find_latest_version(_released_tags())
-    if newest and not (released and SemVer.parse(newest) <= released[1]):
-        tag = SemVer.parse(newest).to_tag()
-        raise RuntimeError(
-            f"CHANGELOG.md names version {newest}, which is not released yet.\n"
-            "If it is prepared, release it with 'pkgmgr release --finish' after its "
-            "merge, or take back what --prepare changed to write it anew.\n"
-            "If it was released without a tag, set that first: "
-            f"'git tag -a {tag} <commit>' and 'git push origin {tag}'."
+    released = [version for _, version in extract_semver_from_tags(_released_tags())]
+    if not newest or SemVer.parse(newest) in released:
+        return
+    tag = SemVer.parse(newest).to_tag()
+    highest = max(released, default=SemVer.parse(newest))
+    if highest > SemVer.parse(newest):
+        way = (
+            f"{highest.to_tag()} is out already, so it cannot be released any more: "
+            "take its entry out, the text can go into the next one, stage that and "
+            "repeat."
         )
+    else:
+        way = (
+            "If it is prepared, release it with 'pkgmgr release --finish' after its "
+            "merge, or take back what --prepare changed to write it anew."
+        )
+    raise RuntimeError(
+        f"CHANGELOG.md names version {newest}, which is not released yet.\n{way}\n"
+        "If it was released without a tag, set that first: "
+        f"'git tag -a {tag} <commit>' and 'git push origin {tag}'."
+    )
 
 
 def prepare_release(options: ReleaseOptions) -> None:

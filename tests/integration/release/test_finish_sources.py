@@ -15,6 +15,11 @@ from tests.integration.release.case import (
 LATEST = "refs/tags/latest^{commit}"
 CARGO = '[package]\nname = "proj"\nversion = "{}"\n'
 FLAKE = '{{ version = "{}"; }}\n'
+PINNED = """{{
+  dependency = build {{ pname = "dependency"; version = "0.4.2"; }};
+  app = build {{ pname = "proj"; version = "{}"; }};
+}}
+"""
 CLEAR_SCREEN = "\x1b[2J"
 
 
@@ -26,6 +31,12 @@ class FinishSourcesTests(PullRequestCase):
         git(self.repo, "add", *files)
         self.commit()
         return self.merge()
+
+    def _after_the_push(self, command: str) -> None:
+        hook = Path(self.canonical, "hooks", "post-update")
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\n{command}\n", encoding="utf-8")
+        hook.chmod(0o700)
 
     def _changelog(self) -> str:
         return Path(self.repo, "CHANGELOG.md").read_text(encoding="utf-8")
@@ -121,22 +132,35 @@ class FinishSourcesTests(PullRequestCase):
             {
                 "Cargo.toml": CARGO.format("0.0.1-rc.1"),
                 "flake.nix": FLAKE.format("0.0.0"),
+                "für.spec": "Version: 0.0.0\n",
             }
         )
 
         code, out = self.finish()
 
         self.assertEqual(code, 1, out)
-        for named in ("Cargo.toml 0.0.1-rc.1", "flake.nix 0.0.0"):
+        for named in ("Cargo.toml 0.0.1-rc.1", "flake.nix 0.0.0", "spec 0.0.0"):
             self.assertIn(named, out)
         self.assert_not_released()
 
-        new = {"Cargo.toml": CARGO.format("0.0.1"), "flake.nix": FLAKE.format("0.0.1")}
+        new = {
+            "Cargo.toml": CARGO.format("0.0.1"),
+            "flake.nix": FLAKE.format("0.0.1"),
+            "für.spec": "Version: 0.0.1\n",
+        }
         corrected = self._merge_files(new)
         code, out = self.finish()
 
         tagged = self._tip(self.canonical, TAGGED)
         self.assertEqual((code, tagged), (0, corrected), out)
+
+    def test_a_pinned_dependency_does_not_hold_the_release_back(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        merge = self._merge_files({"flake.nix": PINNED.format("0.0.1")})
+
+        code, out = self.finish()
+
+        self.assertEqual((code, self._tip(self.canonical, TAGGED)), (0, merge), out)
 
     def test_a_packaging_file_counts_where_it_was_in_that_commit(self) -> None:
         self.assertEqual(self.prepare()[0], 0)
@@ -148,7 +172,6 @@ class FinishSourcesTests(PullRequestCase):
         moved = "packaging/arch/PKGBUILD"
         git(self.repo, "mv", "PKGBUILD", moved)
         corrected = self._merge_files({moved: "pkgver=0.0.1\npkgrel=1\n"})
-        git(self.repo, "pull", "-q", "--ff-only")
 
         code, out = self.finish()
 
@@ -176,11 +199,49 @@ class FinishSourcesTests(PullRequestCase):
     def test_only_the_tags_of_the_server_decide_what_is_latest(self) -> None:
         merge = self.merge_prepared()
         git(self.repo, "tag", "-a", "-m", "only here", "v9.0.0", self.init)
+        git(self.repo, "tag", "main", self.init)
         git(self.canonical, "tag", "odd\u2028name", merge)
 
         code, out = self.finish()
 
         self.assertEqual((code, self._tip(self.canonical, LATEST)), (0, merge), out)
+
+    def test_latest_is_left_to_a_version_that_came_out_meanwhile(self) -> None:
+        self.merge_prepared()
+        self._after_the_push("git tag v0.0.2 v0.0.1")
+
+        code, out = self.finish()
+
+        self.assertEqual((code, self._tip(self.canonical, LATEST)), (0, ""), out)
+        self.assertIn("Skipping 'latest' update", out)
+
+    def test_a_server_that_goes_away_after_the_push_does_not_stop_the_upload(
+        self,
+    ) -> None:
+        self.merge_prepared()
+        self._after_the_push("mv HEAD gone")
+
+        code, out = self.finish()
+
+        self.assertEqual((code, self.uploads), (0, ["main"]), out)
+        self.assertIn("The release itself is done", out)
+        self.assertIn("refs/tags/latest", out)
+
+    def test_a_preview_does_not_judge_a_commit_that_is_not_here(self) -> None:
+        self.merge_prepared()
+        git(self.repo, "pull", "-q", "--ff-only")
+        tree = f"{self._tip(self.canonical)}^{{tree}}"
+        other = git(self.canonical, "commit-tree", tree, "-m", "a squash")
+        git(self.canonical, "tag", "-a", "-m", "branch", "v0.0.1", other)
+
+        code, out = self.finish("--preview")
+
+        self.assertEqual(code, 1, out)
+        self.assertIn("git fetch --tags", out)
+
+        code, out = self.finish()
+
+        self.assertEqual(self._tip(self.canonical, LATEST), other, out)
 
     def test_a_main_without_an_upstream_gets_the_tag_of_the_server(self) -> None:
         merge = self.merge_prepared()

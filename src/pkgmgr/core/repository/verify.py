@@ -19,8 +19,26 @@ def _pins(verified):
         The pinned commit and the pinned key ids.
     """
     if isinstance(verified, dict):
-        return verified.get("commit"), verified.get("gpg_keys")
+        keys = verified.get("gpg_keys")
+        return verified.get("commit"), [keys] if isinstance(keys, str) else keys
     return verified, None
+
+
+def _pin_errors(commit, keys) -> list[str]:
+    """
+    Args:
+        commit: The pinned commit.
+        keys: The pinned key ids.
+
+    Returns:
+        Why the pins check nothing or cannot be checked.
+    """
+    if not commit and not keys:
+        return ["The verified entry pins neither a commit nor a key in gpg_keys."]
+    texts = isinstance(keys, list) and all(isinstance(key, str) for key in keys)
+    if keys and not texts:
+        return ["gpg_keys must be a list of key ids, each in quotes."]
+    return []
 
 
 def _commit_errors(expected, commit: str) -> list[str]:
@@ -100,7 +118,12 @@ def verify_repository(repo, repo_dir, commit=None):
         the key that signed it.
     """
     commit_hash = commit or get_head_commit(cwd=repo_dir) or ""
-    expected_commit, expected_keys = _pins(repo.get("verified"))
+    verified = repo.get("verified")
+    expected_commit, expected_keys = _pins(verified)
+    if verified:
+        errors = _pin_errors(expected_commit, expected_keys)
+        if errors:
+            return False, errors, commit_hash, ""
     errors = _commit_errors(expected_commit, commit_hash)
     signing_key, objections = _signature(repo_dir, commit_hash, expected_keys)
     if expected_keys:

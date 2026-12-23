@@ -42,15 +42,22 @@ def resolve_base_branch(
     """
     Resolve the base branch to use.
 
-    Try `preferred` first (default: main),
-    fall back to `fallback` (default: master); scan=True runs git hardened.
+    Args:
+        preferred: the base branch that was asked for.
+        fallback: the branch taken when `preferred` is main and there is no
+            main; any other name that does not exist is an error, so that a
+            typing mistake never picks another branch.
+        cwd: any directory inside the repository.
+        scan: run git hardened.
 
-    Raises GitBaseBranchNotFoundError if neither exists.
-    Raises GitRunError for other git failures (e.g., not a git repository).
+    Raises:
+        GitBaseBranchNotFoundError: no such branch exists.
+        GitRunError: any other git failure, e.g. not a git repository.
     """
     last_missing_error: GitRunError | None = None
+    candidates = (preferred, fallback) if preferred == "main" else (preferred,)
 
-    for candidate in (preferred, fallback):
+    for candidate in candidates:
         try:
             run(["rev-parse", "--verify", candidate], cwd=cwd, scan=scan)
             return candidate
@@ -60,7 +67,7 @@ def resolve_base_branch(
                 continue
             raise  # anything else is a real problem -> bubble up
 
-    # Both candidates missing -> raise specific error
+    wanted = " or ".join(repr(candidate) for candidate in candidates)
     raise GitBaseBranchNotFoundError(
-        f"Neither {preferred!r} nor {fallback!r} exist in this repository."
+        f"This repository has no base branch {wanted}."
     ) from last_missing_error

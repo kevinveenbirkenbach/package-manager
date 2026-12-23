@@ -50,10 +50,7 @@ fi
 # ---------------------------------------------------------------------------
 # Primary path: use Nix flake if available (with GitHub 403 retry)
 # ---------------------------------------------------------------------------
-if declare -F run_with_github_403_retry >/dev/null; then
-  # shellcheck source=./scripts/nix/lib/retry_403.sh
-  source "${RETRY_LIB}"
-  exec run_with_github_403_retry nix run "${FLAKE_DIR}#pkgmgr" -- "$@"
-else
-  exec nix run "${FLAKE_DIR}#pkgmgr" -- "$@"
-fi
+# shellcheck source=./scripts/nix/lib/retry_403.sh
+source "${RETRY_LIB}"
+built="$(run_with_github_403_retry nix build "${FLAKE_DIR}#pkgmgr^out" --no-link --print-out-paths)"
+exec "${built}/bin/pkgmgr" "$@"

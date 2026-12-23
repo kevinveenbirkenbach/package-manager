@@ -8,7 +8,7 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from pkgmgr.actions.branch import close_branch, drop_branch
+from pkgmgr.actions.branch import close_branch, drop_branch, open_branch
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.core.git.commands import delete_local_branch, push
 from tests.support.git_sandbox import AUTHOR, git, isolated_root, origin_and_repo
@@ -245,6 +245,21 @@ class TestRefusals(BranchFixture, unittest.TestCase):
             for name in (None, "main"):
                 with self.assertRaisesRegex(RuntimeError, "main"):
                     action(name)
+            self.assertEqual(self._refs(), before)
+
+    def test_a_mistyped_base_is_refused_and_never_replaced(self) -> None:
+        self._feature()
+        git(self.repo, "branch", "-m", "main", "master")
+        before = self._refs()
+
+        for action in (open_branch, close_branch, drop_branch):
+            with (
+                self.subTest(action=action.__name__),
+                patch("builtins.input", return_value="y"),
+                redirect_stdout(StringIO()),
+                self.assertRaisesRegex(RuntimeError, "'relese'"),
+            ):
+                action("feat", base_branch="relese", cwd=self.repo)
             self.assertEqual(self._refs(), before)
 
     def test_a_detached_head_needs_a_name(self) -> None:

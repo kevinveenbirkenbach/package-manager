@@ -39,19 +39,28 @@ class MainTests(unittest.TestCase):
             RuntimeError("no editor"),
         ):
             with self.subTest(raised=repr(raised)):
-                self.assertEqual(self._stopped_by(raised), (1, f"[ERROR] {raised}\n"))
+                self.assertEqual(
+                    self._stopped_by(raised), (1, f"[ERROR] list: {raised}\n")
+                )
 
     def test_an_empty_directories_setting_means_the_defaults(self) -> None:
-        with (
-            patch("pkgmgr.cli.load_config", return_value={"directories": None}),
-            patch("pkgmgr.cli.dispatch_command") as dispatch,
-        ):
-            pkgmgr.cli.main()
+        for directories in (None, {"repositories": None, "binaries": ""}):
+            with (
+                self.subTest(directories=repr(directories)),
+                patch("pkgmgr.cli.load_config") as load,
+                patch("pkgmgr.cli.dispatch_command") as dispatch,
+            ):
+                load.return_value = {"directories": directories}
+                pkgmgr.cli.main()
 
-        self.assertEqual(
-            dispatch.call_args.args[1].repositories_base_dir,
-            os.path.expanduser("~/Repositories"),
-        )
+                context = dispatch.call_args.args[1]
+                self.assertEqual(
+                    (context.repositories_base_dir, context.binaries_dir),
+                    (
+                        os.path.expanduser("~/Repositories"),
+                        os.path.expanduser("~/.local/bin"),
+                    ),
+                )
 
     def test_an_interrupt_has_the_exit_code_of_the_signal(self) -> None:
         self.assertEqual(self._stopped_by(KeyboardInterrupt())[0], 130)

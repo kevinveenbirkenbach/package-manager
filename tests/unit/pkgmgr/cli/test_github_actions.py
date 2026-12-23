@@ -7,8 +7,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from pkgmgr.cli.dispatch import _HANDLERS_WITHOUT_SELECTION, dispatch_command
-from pkgmgr.cli.github_actions import handle_actions
+from pkgmgr.cli.dispatch import dispatch_command
+from pkgmgr.cli.github_actions.command import handle_actions
 from pkgmgr.cli.parser import create_parser
 from tests.support.fake_gh import FakeGh, http_error, json_lines, ok
 
@@ -218,10 +218,7 @@ class TestWiring(unittest.TestCase):
     def test_dispatch_routes_actions_without_repository_selection(self) -> None:
         handler = MagicMock()
         args = SimpleNamespace(command="actions")
-        with (
-            patch("pkgmgr.cli.dispatch.maybe_handle_proxy", return_value=False),
-            patch.dict(_HANDLERS_WITHOUT_SELECTION, {"actions": handler}),
-        ):
+        with patch("pkgmgr.cli.github_actions.command.handle_actions", handler):
             dispatch_command(args, _NO_REPOS)
 
         handler.assert_called_once_with(args, _NO_REPOS)

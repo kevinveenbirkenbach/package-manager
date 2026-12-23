@@ -1,58 +1,38 @@
 from __future__ import annotations
 
-import sys
 from typing import Any
 
-from pkgmgr.cli.commands import (
-    handle_archive,
-    handle_branch,
-    handle_changelog,
-    handle_code_scanning,
-    handle_config,
-    handle_gc,
-    handle_make,
-    handle_mirror_command,
-    handle_publish,
-    handle_release,
-    handle_repos_command,
-    handle_review,
-    handle_tools_command,
-    handle_version,
-    handle_worktree,
-)
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.cli.credentials import handle_credentials
-from pkgmgr.cli.github_actions import handle_actions
-from pkgmgr.cli.proxy import _select_repo_for_current_directory, maybe_handle_proxy
-from pkgmgr.cli.repo import handle_repo
-from pkgmgr.cli.selection import at_current_checkout, print_selection
+from pkgmgr.cli.output.errors import fail, report_empty_selection
+from pkgmgr.cli.selection import (
+    _select_repo_for_current_directory,
+    at_current_checkout,
+    print_selection,
+)
+from pkgmgr.core.lazy import lazy
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
 
 REPOS_COMMANDS = frozenset({"install", "deinstall", "delete", "path", "shell", "list"})
 TOOLS_COMMANDS = frozenset({"explore", "terminal", "code", "workspace"})
-COMMANDS_WITH_SELECTION = (
-    REPOS_COMMANDS
-    | TOOLS_COMMANDS
-    | frozenset(
-        {"update", "make", "release", "publish", "version", "changelog", "mirror"}
-    )
-)
 RUN_IN_CHECKOUT = frozenset(
     {"changelog", "make", "publish", "release", "shell", "version"}
 )
 OWN_LIST = frozenset({"delete", "list", "release"})
+maybe_handle_proxy = lazy("pkgmgr.cli.proxy", "maybe_handle_proxy")
+handle_mirror_command = lazy("pkgmgr.cli.commands.mirror", "handle_mirror_command")
+handle_repos_command = lazy("pkgmgr.cli.commands.repos", "handle_repos_command")
 _HANDLERS_WITHOUT_SELECTION = {
-    "actions": handle_actions,
-    "archive": handle_archive,
-    "branch": handle_branch,
-    "code-scanning": handle_code_scanning,
-    "config": handle_config,
+    "actions": lazy("pkgmgr.cli.github_actions.command", "handle_actions"),
+    "archive": lazy("pkgmgr.cli.commands.archive", "handle_archive"),
+    "branch": lazy("pkgmgr.cli.commands.branch", "handle_branch"),
+    "code-scanning": lazy("pkgmgr.cli.commands.code_scanning", "handle_code_scanning"),
+    "config": lazy("pkgmgr.cli.commands.config", "handle_config"),
     "create": lambda args, ctx: handle_repos_command(args, ctx, []),
-    "credentials": handle_credentials,
-    "gc": handle_gc,
-    "repo": handle_repo,
-    "review": handle_review,
-    "worktree": handle_worktree,
+    "credentials": lazy("pkgmgr.cli.credentials.command", "handle_credentials"),
+    "gc": lazy("pkgmgr.cli.commands.worktree", "handle_gc"),
+    "repo": lazy("pkgmgr.cli.repo.command", "handle_repo"),
+    "review": lazy("pkgmgr.cli.commands.review", "handle_review"),
+    "worktree": lazy("pkgmgr.cli.commands.worktree", "handle_worktree"),
 }
 
 
@@ -66,9 +46,6 @@ def _selected(args, ctx: CLIContext) -> list[dict[str, Any]]:
 
 
 def dispatch_command(args, ctx: CLIContext) -> None:
-    if maybe_handle_proxy(args, ctx):
-        return
-
     direct = _HANDLERS_WITHOUT_SELECTION.get(args.command)
     if direct is not None:
         direct(args, ctx)
@@ -76,8 +53,9 @@ def dispatch_command(args, ctx: CLIContext) -> None:
 
     handler = _HANDLERS_WITH_SELECTION.get(args.command)
     if handler is None:
-        print(f"Unknown command: {args.command}")
-        sys.exit(2)
+        if maybe_handle_proxy(args, ctx):
+            return
+        fail(f"unknown command {args.command}; see `pkgmgr --help`.", 2)
     selected = _selected(args, ctx)
     if getattr(args, "list", False) and args.command not in OWN_LIST:
         print_selection(args.command, ctx, selected)
@@ -85,9 +63,29 @@ def dispatch_command(args, ctx: CLIContext) -> None:
     handler(args, ctx, selected)
 
 
+def _names_repositories(args) -> bool:
+    """
+    Args:
+        args: parsed CLI arguments.
+
+    Returns:
+        True when an identifier or a filter names the repositories; --all
+        alone names none.
+    """
+    return bool(
+        getattr(args, "identifiers", [])
+        or getattr(args, "category", [])
+        or getattr(args, "tag", [])
+        or getattr(args, "string", "")
+    )
+
+
 def _run_update(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
     from pkgmgr.actions.update import UpdateManager
 
+    if not selected and (_names_repositories(args) or not args.system):
+        report_empty_selection("update", args)
+        return
     UpdateManager().run(
         selected_repos=selected,
         repositories_base_dir=ctx.repositories_base_dir,
@@ -110,12 +108,14 @@ def _handle_mirror(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> Non
 
 _HANDLERS_WITH_SELECTION = {
     **dict.fromkeys(REPOS_COMMANDS, handle_repos_command),
-    **dict.fromkeys(TOOLS_COMMANDS, handle_tools_command),
-    "changelog": handle_changelog,
-    "make": handle_make,
+    **dict.fromkeys(
+        TOOLS_COMMANDS, lazy("pkgmgr.cli.commands.tools", "handle_tools_command")
+    ),
+    "changelog": lazy("pkgmgr.cli.commands.changelog", "handle_changelog"),
+    "make": lazy("pkgmgr.cli.commands.make", "handle_make"),
     "mirror": _handle_mirror,
-    "publish": handle_publish,
-    "release": handle_release,
+    "publish": lazy("pkgmgr.cli.commands.publish", "handle_publish"),
+    "release": lazy("pkgmgr.cli.commands.release", "handle_release"),
     "update": _run_update,
-    "version": handle_version,
+    "version": lazy("pkgmgr.cli.commands.version", "handle_version"),
 }

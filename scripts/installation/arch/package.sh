@@ -6,19 +6,17 @@ echo "[arch/package] Building Arch package (makepkg --nodeps) in an isolated bui
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
-# We must not build inside /opt/src/pkgmgr (mounted repo). Build in /tmp to avoid permission issues.
-BUILD_ROOT="/tmp/package-manager-arch-build"
 PKG_SRC_DIR="${PROJECT_ROOT}/packaging/arch"
-PKG_BUILD_DIR="${BUILD_ROOT}/packaging/arch"
 
 if [[ ! -f "${PKG_SRC_DIR}/PKGBUILD" ]]; then
   echo "[arch/package] ERROR: PKGBUILD not found in ${PKG_SRC_DIR}"
   exit 1
 fi
 
-echo "[arch/package] Preparing build directory: ${BUILD_ROOT}"
-rm -rf "${BUILD_ROOT}"
-mkdir -p "${BUILD_ROOT}"
+# We must not build inside /opt/src/pkgmgr (mounted repo). Build in a temporary folder to avoid permission issues.
+BUILD_ROOT="$(mktemp -d)"
+trap 'rm -rf "${BUILD_ROOT}"' EXIT
+PKG_BUILD_DIR="${BUILD_ROOT}/packaging/arch"
 
 echo "[arch/package] Syncing project sources to ${BUILD_ROOT}..."
 # Keep it simple: copy everything; adjust excludes if needed later.
@@ -57,8 +55,5 @@ if [[ -z "${pkg_path}" ]]; then
 fi
 
 pacman -U --noconfirm "${pkg_path}"
-
-echo "[arch/package] Cleanup build directory..."
-rm -rf "${BUILD_ROOT}"
 
 echo "[arch/package] Done."

@@ -16,7 +16,7 @@ from pkgmgr.actions.repository.guards.incoming import (
 from pkgmgr.core.git.commands import pull_args
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.prompt import confirmed
-from pkgmgr.core.repository.dir import resolve_repo_dir
+from pkgmgr.core.repository.dir import resolve_repo_dir, warn_not_cloned
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.repository.verify import verify_repository
 
@@ -148,7 +148,7 @@ def _present(
         if os.path.exists(rd):
             present.append((repo, ident, rd))
         else:
-            print(f"Repository directory '{rd}' not found for {ident}.")
+            warn_not_cloned(ident, rd)
     return present
 
 

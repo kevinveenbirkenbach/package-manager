@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import unittest
 
-from pkgmgr.core.git.urls import api_host, is_git_remote_url, parse_repo_from_git_url
+from pkgmgr.core.git.urls import (
+    api_host,
+    is_git_remote_url,
+    parse_repo_from_git_url,
+    same_repository,
+)
 
 
 class TestUrls(unittest.TestCase):
@@ -25,6 +30,17 @@ class TestUrls(unittest.TestCase):
         ):
             with self.subTest(url=url):
                 self.assertEqual(api_host(url), host)
+
+    def test_two_addresses_of_one_repository_are_recognised(self) -> None:
+        url = "https://git.example/group/team/repo.git"
+        for other, same in (
+            ("git@GIT.example:group/team/repo.git", True),
+            ("ssh://git@git.example:2201/group/team/repo", True),
+            ("git@git.example:group/team/other.git", False),
+            ("git@mirror.example:group/team/repo.git", False),
+        ):
+            with self.subTest(other=other):
+                self.assertEqual(same_repository(url, other), same)
 
     def test_parse_repo_from_git_url_ssh_url(self) -> None:
         host, owner, name = parse_repo_from_git_url(

@@ -1,7 +1,6 @@
 # src/pkgmgr/core/version/source.py
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 from collections.abc import Callable
@@ -21,6 +20,23 @@ def version_literal(name: str) -> re.Pattern[str]:
         version and the closing quote of `name = "X.Y.Z"`.
     """
     return re.compile(rf"""(?m)^(\s*{re.escape(name)}\s*=\s*["'])([^"']+)(["'])""")
+
+
+def _module_base(setuptools: dict, module: str) -> str:
+    """
+    Args:
+        setuptools: the [tool.setuptools] table.
+        module: a dotted module name.
+
+    Returns:
+        The path of the module below the project, without a suffix and with
+        package-dir applied.
+    """
+    dirs = setuptools.get("package-dir") or {}
+    first, *rest = module.split(".")
+    if first in dirs:
+        return os.path.join(dirs[first], *rest)
+    return os.path.join(dirs.get("", ""), first, *rest)
 
 
 def dynamic_version_source(
@@ -46,12 +62,7 @@ def dynamic_version_source(
     if not isinstance(attr, str) or "." not in attr:
         return None
     module, _, name = attr.rpartition(".")
-    parts = module.split(".")
-    dirs = setuptools.get("package-dir") or {}
-    if parts[0] in dirs:
-        base = os.path.join(dirs[parts[0]], *parts[1:])
-    else:
-        base = os.path.join(dirs.get("", ""), *parts)
+    base = _module_base(setuptools, module)
     root = os.path.dirname(os.path.abspath(pyproject_path))
     for candidate in (f"{base}.py", os.path.join(base, "__init__.py")):
         path = os.path.join(root, candidate)
@@ -141,31 +152,6 @@ def read_pyproject_project_name(repo_dir: str) -> str | None:
         return str(name).strip() if name else None
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return None
-
-
-def read_flake_version(repo_dir: str) -> str | None:
-    """
-    Read the version from flake.nix in repo_dir, if present.
-
-    Looks for:
-        version = "X.Y.Z";
-    """
-    paths = resolve_repo_paths(repo_dir)
-    path = paths.flake_nix
-    if not os.path.isfile(path):
-        return None
-
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except (OSError, UnicodeDecodeError):
-        return None
-
-    match = re.search(r'version\s*=\s*"([^"]+)"', text)
-    if not match:
-        return None
-
-    return match.group(1).strip() or None
 
 
 def read_pkgbuild_version(repo_dir: str) -> str | None:
@@ -275,6 +261,25 @@ def read_spec_version(repo_dir: str) -> str | None:
     return version or None
 
 
+def _yaml_mapping(path: str) -> dict:
+    """
+    Args:
+        path: a YAML file of a repository.
+
+    Returns:
+        Its content; empty when it is missing, broken or something else than a
+        mapping, such as a galaxy.yml that lists roles.
+    """
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def read_ansible_galaxy_version(repo_dir: str) -> str | None:
     """
     Read the version from Ansible Galaxy metadata.
@@ -283,33 +288,12 @@ def read_ansible_galaxy_version(repo_dir: str) -> str | None:
       - galaxy.yml
       - meta/main.yml (galaxy_info.version or version)
     """
-    galaxy_yml = os.path.join(repo_dir, "galaxy.yml")
-    if os.path.isfile(galaxy_yml):
-        with contextlib.suppress(OSError, UnicodeDecodeError, yaml.YAMLError):
-            with open(galaxy_yml, encoding="utf-8") as f:
-                data = yaml.safe_load(f) or {}
-            version = data.get("version")
-            if isinstance(version, str) and version.strip():
-                return version.strip()
-
-    meta_yml = os.path.join(repo_dir, "meta", "main.yml")
-    if os.path.isfile(meta_yml):
-        try:
-            with open(meta_yml, encoding="utf-8") as f:
-                data = yaml.safe_load(f) or {}
-
-            galaxy_info = data.get("galaxy_info") or {}
-            if isinstance(galaxy_info, dict):
-                version = galaxy_info.get("version")
-                if isinstance(version, str) and version.strip():
-                    return version.strip()
-
-            version = data.get("version")
-            if isinstance(version, str) and version.strip():
-                return version.strip()
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
-            return None
-
+    meta = _yaml_mapping(os.path.join(repo_dir, "meta", "main.yml"))
+    galaxy = _yaml_mapping(os.path.join(repo_dir, "galaxy.yml"))
+    for holder in (galaxy, meta.get("galaxy_info"), meta):
+        version = holder.get("version") if isinstance(holder, dict) else None
+        if isinstance(version, str) and version.strip():
+            return version.strip()
     return None
 
 

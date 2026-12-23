@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.support.programs import fake_programs
+
+SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
+INSTALLED = "/usr/lib/package-manager"
+
+RATE_LIMIT = (
+    "error: unable to download 'https://api.github.com/repos/NixOS/nixpkgs/commits/x': "
+    "HTTP error 403\n"
+    '       response body: {"message":"API rate limit exceeded for 192.0.2.1."}'
+)
+NO_SPACE = "error: writing to file: No space left on device"
+
+FAKE_NIX = """
+if [ "$FETCH_FAILURE" ] && [ ! -e "$FETCHED" ]; then
+  : > "$FETCHED"
+  echo "$FETCH_FAILURE" >&2
+  exit 7
+fi
+echo "building" >&2
+echo "$BUILT"
+"""
+FAKE_PKGMGR = """
+echo "$PKGMGR_ERROR" >&2
+read -r answer
+echo "answer: $answer"
+exit 22
+"""
+
+
+class LauncherTests(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        self.flake = root / "package-manager"
+        shutil.copytree(SCRIPTS / "nix", self.flake / "nix")
+        self.launcher = root / "pkgmgr"
+        self.launcher.write_text(
+            (SCRIPTS / "launcher.sh")
+            .read_text(encoding="utf-8")
+            .replace(INSTALLED, str(self.flake)),
+            encoding="utf-8",
+        )
+        self.fetched = root / "fetched"
+        flags = ["--no-link", "--print-out-paths"]
+        self.build = ["nix", "build", f"{self.flake}#pkgmgr^out", *flags]
+        path = os.environ["PATH"]
+        self.calls = fake_programs(
+            self, {"nix": FAKE_NIX, "pkgmgr": FAKE_PKGMGR, "sleep": ""}
+        )
+        self.built = str(Path(os.environ["PATH"]).parent)
+        self.path = f"{os.environ['PATH']}{os.pathsep}{path}"
+
+    def launch(
+        self, *args: str, fetch_failure: str = "", pkgmgr_error: str = "", **env: str
+    ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+        result = subprocess.run(
+            ["bash", str(self.launcher), *args],
+            env={
+                **os.environ,
+                "PATH": self.path,
+                "BUILT": self.built,
+                "FETCHED": str(self.fetched),
+                "FETCH_FAILURE": fetch_failure,
+                "PKGMGR_ERROR": pkgmgr_error,
+                **env,
+            },
+            input="yes\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result, self.calls()
+
+    def test_a_rate_limit_while_nix_fetches_is_waited_out(self) -> None:
+        result, calls = self.launch("list", fetch_failure=RATE_LIMIT)
+
+        self.assertEqual(
+            calls, [self.build, ["sleep", "10"], self.build, ["pkgmgr", "list"]]
+        )
+        self.assertEqual(result.returncode, 22)
+        self.assertEqual(result.stdout, "answer: yes\n")
+        self.assertEqual(result.stderr.count("API rate limit exceeded"), 1)
+
+    def test_another_failure_of_nix_ends_at_once_with_its_code_and_text(self) -> None:
+        result, calls = self.launch("list", fetch_failure=NO_SPACE)
+
+        self.assertEqual(calls, [self.build])
+        self.assertEqual(result.returncode, 7)
+        self.assertEqual(result.stderr, f"{NO_SPACE}\n")
+
+    def test_pkgmgr_starts_once_when_it_reports_a_rate_limit_itself(self) -> None:
+        result, calls = self.launch("release", "patch", pkgmgr_error=RATE_LIMIT)
+
+        self.assertEqual(calls, [self.build, ["pkgmgr", "release", "patch"]])
+        self.assertEqual(result.returncode, 22)
+        self.assertEqual(result.stderr, f"building\n{RATE_LIMIT}\n")
+
+    def test_a_full_disk_does_not_keep_pkgmgr_from_starting(self) -> None:
+        full = self.fetched.with_name("full")
+        mktemp = Path(self.built, "bin", "mktemp")
+        mktemp.write_text(
+            f"#!/bin/sh\nln -s /dev/full '{full}'\necho '{full}'\n", encoding="utf-8"
+        )
+        mktemp.chmod(0o700)
+
+        result, calls = self.launch("gc")
+
+        self.assertEqual(calls, [self.build, ["pkgmgr", "gc"]])
+        self.assertEqual(result.returncode, 22)
+
+    def test_without_a_folder_for_temporary_files_nix_still_decides(self) -> None:
+        missing = str(self.fetched.with_name("missing"))
+        for failure, code in (("", 22), (NO_SPACE, 7)):
+            with self.subTest(failure=failure):
+                result, _ = self.launch("gc", fetch_failure=failure, TMPDIR=missing)
+
+                self.assertEqual(result.returncode, code)
+                self.assertIn(failure, result.stderr)
+
+    def test_arguments_arrive_unchanged(self) -> None:
+        args = ("release", "-m", "two  words", "", "*", "--")
+
+        _, calls = self.launch(*args)
+
+        self.assertEqual(calls, [self.build, ["pkgmgr", *args]])
+
+
+if __name__ == "__main__":
+    unittest.main()

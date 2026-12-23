@@ -11,4 +11,5 @@ bash scripts/build/image.sh \
   --registry ghcr.io \
   --owner "${OWNER}" \
   --version "${VERSION}" \
-  --platform "${PLATFORM}"
+  --platform "${PLATFORM}" \
+  --newest-base

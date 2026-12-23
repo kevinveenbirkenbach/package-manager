@@ -58,17 +58,19 @@ def _default_branch(branch: str, cwd: str) -> str:
         cwd: any directory inside the repository.
 
     Returns:
-        The default branch of origin as the clone last saw it, else the given one.
+        The default branch of origin as the clone last saw it; the given one when
+        it saw none, that branch is gone, or git names no branch.
     """
     try:
         head = run(
-            ["rev-parse", "--abbrev-ref", "refs/remotes/origin/HEAD"],
+            ["rev-parse", "--symbolic-full-name", "refs/remotes/origin/HEAD"],
             cwd=cwd,
             scan=True,
         )
     except GitRunError:
         return branch
-    return head.removeprefix("origin/")
+    name = head.removeprefix("refs/remotes/origin/")
+    return branch if name in ("", "HEAD", head) else name
 
 
 def refuse_closed_main(branch: str, way: str, cwd: str) -> None:

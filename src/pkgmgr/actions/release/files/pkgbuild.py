@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import re
 
+from .textfile import write_text
+
 
 def update_pkgbuild_version(
     pkgbuild_path: str, new_version: str, preview: bool = False
@@ -35,7 +37,6 @@ def update_pkgbuild_version(
         print(f"[PREVIEW] Would update PKGBUILD to pkgver={new_version}, pkgrel=1")
         return
 
-    with open(pkgbuild_path, "w", encoding="utf-8") as f:
-        f.write(content)
+    write_text(pkgbuild_path, content)
 
     print(f"Updated PKGBUILD to pkgver={new_version}, pkgrel=1")
