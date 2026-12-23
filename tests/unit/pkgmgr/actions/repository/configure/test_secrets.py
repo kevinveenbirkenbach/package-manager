@@ -13,12 +13,12 @@ from unittest.mock import patch
 from pkgmgr.actions.repository.configure.declaration import DeclarationError
 from pkgmgr.actions.repository.configure.live import LiveError, gh_secret_set
 from pkgmgr.actions.repository.configure.secrets import (
+    Delivery,
     Rotation,
-    SecretWrite,
     check_rotation,
+    deliveries,
     one_stdin_reader,
     read_value,
-    secret_writes,
 )
 from pkgmgr.actions.repository.configure.sources import SourcePolicy
 
@@ -50,17 +50,17 @@ def _rotation(*selectors: str) -> Rotation:
     return Rotation(selectors, False)
 
 
-def _read_value(write: SecretWrite) -> str:
+def _read_value(write: Delivery) -> str:
     return read_value(write, ANYWHERE)
 
 
-class TestSecretWrites(unittest.TestCase):
+class TestDeliveries(unittest.TestCase):
     def _plan(
         self, declaration: dict, waiting: frozenset[str], **changes: Any
     ) -> tuple[list[tuple[str | None, str]], list[str]]:
         routes = {**ROUTES, **changes}
         with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
-            writes, held = secret_writes(declaration, "o/r", _rotation(), waiting)
+            writes, held = deliveries(declaration, "o/r", _rotation(), waiting)
         names = [(write.environment, write.item["name"]) for write in writes]
         return names, [part for part, _ in held]
 
@@ -69,7 +69,7 @@ class TestSecretWrites(unittest.TestCase):
     ) -> list[tuple[str | None, str]]:
         routes = {**ROUTES, **changes}
         with patch("subprocess.run", FakeGh(routes, GITHUB_ORIGIN)):
-            writes, _ = secret_writes(declaration, "o/r", rotation, frozenset())
+            writes, _ = deliveries(declaration, "o/r", rotation, frozenset())
         return [(write.environment, write.item["name"]) for write in writes]
 
     def test_unreadable_scope_holds_only_itself(self) -> None:
@@ -100,10 +100,10 @@ class TestSecretWrites(unittest.TestCase):
                 patch("subprocess.run", fake),
                 self.assertRaises(LiveError),
             ):
-                secret_writes(DECLARATION, "o/r", _rotation("updater:KEY"), waiting)
+                deliveries(DECLARATION, "o/r", _rotation("updater:KEY"), waiting)
 
     def test_only_one_kept_write_may_read_stdin(self) -> None:
-        first = SecretWrite(None, {"name": "A", "source": "stdin"})
+        first = Delivery(None, {"name": "A", "source": "stdin"})
         for second in (
             {"name": "B", "source": "stdin"},
             {"name": "B", "source": "file"},
@@ -112,7 +112,7 @@ class TestSecretWrites(unittest.TestCase):
                 self.subTest(second),
                 self.assertRaisesRegex(LiveError, "only one secret per run"),
             ):
-                one_stdin_reader([first, SecretWrite(None, second)])
+                one_stdin_reader([first, Delivery(None, second)])
 
     def test_secrets_present_by_name_are_not_sent_again(self) -> None:
         self.assertEqual(self._writes(DECLARATION, _rotation()), [])
@@ -150,8 +150,8 @@ class TestSecretWrites(unittest.TestCase):
 
 
 class TestReadValue(unittest.TestCase):
-    def _write(self, **item: Any) -> SecretWrite:
-        return SecretWrite(None, {"name": "S", **item})
+    def _write(self, **item: Any) -> Delivery:
+        return Delivery(None, {"name": "S", **item})
 
     def test_prompt_reads_hidden(self) -> None:
         with patch("getpass.getpass", return_value="v1") as prompt:

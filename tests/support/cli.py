@@ -1,12 +1,36 @@
 from __future__ import annotations
 
 import io
+import os
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
+
+
+def context_of(
+    repos: list[dict[str, Any]], base: str | Path, home: str | Path
+) -> CLIContext:
+    """
+    Args:
+        repos: the configured repositories.
+        base: the directory their checkouts live below.
+        home: the directory of the config file and of the folder for commands.
+
+    Returns:
+        The configuration that names these repositories and nothing else.
+    """
+    return CLIContext(
+        config_merged={"repositories": repos},
+        repositories_base_dir=str(base),
+        all_repositories=repos,
+        binaries_dir=os.path.join(home, "bin"),
+        user_config_path=os.path.join(home, "config.yaml"),
+    )
 
 
 def run_cli(argv: list[str], ctx: CLIContext, typed: str = "") -> tuple[int, str, str]:

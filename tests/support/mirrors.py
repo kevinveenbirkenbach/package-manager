@@ -6,10 +6,9 @@ from typing import Any
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.remote_provisioning.http.client import HttpClient, HttpResponse
 from pkgmgr.core.remote_provisioning.http.errors import HttpError
-from tests.support.cli import run_cli
+from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import git, isolated_root
 
 
@@ -102,11 +101,5 @@ class MirrorCase(unittest.TestCase):
         git(str(self.root), "init", "--bare", str(remote))
 
     def pkgmgr(self, *argv: str, typed: str = "") -> tuple[int, str, str]:
-        ctx = CLIContext(
-            config_merged={"repositories": self.repos},
-            repositories_base_dir=str(self.base),
-            all_repositories=self.repos,
-            binaries_dir=str(self.root / "bin"),
-            user_config_path=str(self.config),
-        )
+        ctx = context_of(self.repos, self.base, self.config.parent)
         return run_cli(list(argv), ctx, typed)

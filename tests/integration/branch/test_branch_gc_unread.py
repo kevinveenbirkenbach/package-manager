@@ -9,12 +9,12 @@ from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc
 from pkgmgr.actions.branch.gc_forge import ForgeFacts
-from pkgmgr.actions.branch.sweep import classify, probes
+from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.actions.branch.sweep.holds import losses
 from pkgmgr.actions.branch.sweep.probes import list_compose_containers
-from pkgmgr.core.git.errors import GitRunError
 from tests.integration.branch.test_branch_gc_losses import LossFixture
 from tests.support.git_sandbox import git
+from tests.support.time_limit import merge_check_times_out
 
 
 class TestUnread(LossFixture, unittest.TestCase):
@@ -72,14 +72,7 @@ class TestUnread(LossFixture, unittest.TestCase):
         self.assertFalse(os.path.exists(self.merged_wt))
 
     def test_only_a_chosen_item_counts(self) -> None:
-        real_git = classify._git
-
-        def timing_out(args: list[str], cwd: str) -> str:
-            if args[0] == "cherry" and self.squashed_sha in args:
-                raise GitRunError("git cherry timed out after 60 s")
-            return real_git(args, cwd)
-
-        with patch.object(classify, "_git", side_effect=timing_out):
+        with merge_check_times_out(self.squashed_sha):
             self.assertEqual(self._cleanup("merged"), 0)
             self.assertEqual(self._cleanup("squashed"), 1)
 

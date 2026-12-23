@@ -8,10 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.publish import PublishError
-from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
 from tests.integration.repository.test_push_mirror_leases import SignedRemotesCase, git
+from tests.support.cli import context_of
 
 PYPROJECT = '[project]\nname = "proj"\nversion = "0.0.0"\n'
 PYPI = "https://pypi.org/project/proj/"
@@ -64,13 +64,7 @@ class ReleaseCloseTests(SignedRemotesCase):
             "repository": "proj",
             "directory": self.repo,
         }
-        ctx = CLIContext(
-            config_merged={"repositories": [entry]},
-            repositories_base_dir=os.path.join(self.root, "base"),
-            all_repositories=[entry],
-            binaries_dir=os.path.join(self.root, "bin"),
-            user_config_path=os.path.join(self.root, "config.yaml"),
-        )
+        ctx = context_of([entry], os.path.join(self.root, "base"), self.root)
         args = create_parser("pkgmgr").parse_args(
             ["release", "patch", "-m", "Fix", *options]
         )

@@ -15,7 +15,7 @@ from .guided import Step
 from .live import LiveError, Unreadable, gh_get, gh_list
 from .merge import named_branches
 from .protection import PROTECTION_KEYS, protection_body
-from .secrets import Rotation, SecretWrite, one_stdin_reader, secret_writes
+from .secrets import Delivery, Rotation, deliveries, one_stdin_reader
 from .sources import SOURCES_KEY
 
 GENERAL_KEYS = ("enabled", "allowed_actions", "sha_pinning_required")
@@ -45,7 +45,7 @@ class Plan:
     """
     Attributes:
         calls: The writes that make the live repository match, in order.
-        secrets: The secrets to send after the calls, in order.
+        deliveries: The secrets to send after the calls, in order.
         archive: The archiving write, sent after every other write, or None.
         skipped: One line per declared part no write is planned for, and why.
         holding: Parts whose declared state this run cannot reach; archiving
@@ -54,15 +54,15 @@ class Plan:
     """
 
     calls: list[Call] = field(default_factory=list)
-    secrets: list[SecretWrite] = field(default_factory=list)
+    deliveries: list[Delivery] = field(default_factory=list)
     archive: Call | None = None
     skipped: list[str] = field(default_factory=list)
     holding: list[str] = field(default_factory=list)
     guided: list[Step] = field(default_factory=list)
 
-    def ordered(self) -> list[Call | SecretWrite]:
+    def ordered(self) -> list[Call | Delivery]:
         last = [] if self.archive is None else [self.archive]
-        return [*self.calls, *self.secrets, *last]
+        return [*self.calls, *self.deliveries, *last]
 
     def skip(self, line: str) -> None:
         if line not in self.skipped:
@@ -133,14 +133,14 @@ def _secrets(
     rotation: Rotation,
 ) -> None:
     waiting = _waiting(result, declaration)
-    writes, held = secret_writes(declaration, slug, rotation, waiting)
+    writes, held = deliveries(declaration, slug, rotation, waiting)
     for part, reason in held:
         result.hold(part, f"{part}: {reason}")
     if writes and _stays_archived(result, repo, slug):
         _hold_archived(result, writes, rotation)
     else:
         one_stdin_reader(writes)
-        result.secrets = writes
+        result.deliveries = writes
 
 
 def _waiting(result: Plan, declaration: dict[str, Any]) -> frozenset[str]:
@@ -155,7 +155,7 @@ def _stays_archived(result: Plan, repo: dict, slug: str) -> bool:
     return bool(repo.get("archived")) and unarchive not in result.calls
 
 
-def _hold_archived(result: Plan, writes: list[SecretWrite], rotation: Rotation) -> None:
+def _hold_archived(result: Plan, writes: list[Delivery], rotation: Rotation) -> None:
     if any(rotation.picks(w.environment, w.item["name"]) for w in writes):
         raise LiveError("--rotate: the repository is archived")
     for write in writes:

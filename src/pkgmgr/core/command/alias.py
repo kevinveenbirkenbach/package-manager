@@ -37,7 +37,7 @@ def generate_alias(repo, bin_dir, existing_aliases):
         return candidate2
 
     identity = f"{provider}/{account}/{repo_name}"
-    h = hashlib.md5(identity.encode("utf-8")).hexdigest()[:3]
+    h = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:3]
     hashed = candidate2[:9] + h
     candidate3 = hashed
     number = 2

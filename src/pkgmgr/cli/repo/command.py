@@ -20,8 +20,8 @@ from pkgmgr.actions.repository.configure.live import (
 )
 from pkgmgr.actions.repository.configure.plan import plan, require_pinned
 from pkgmgr.actions.repository.configure.secrets import (
+    Delivery,
     Rotation,
-    SecretWrite,
     check_rotation,
     check_sources,
     declared_secrets,
@@ -117,11 +117,11 @@ def _apply(
 ) -> None:
     pinned = policy.repository_id
     writes = plan(declaration, slug, rotation, pinned)
-    values = iter([read_value(secret, policy) for secret in writes.secrets])
+    values = iter([read_value(item, policy) for item in writes.deliveries])
     ordered = writes.ordered()
     checked = pinned is None
     for item in ordered:
-        if isinstance(item, SecretWrite):
+        if isinstance(item, Delivery):
             checked = checked or _recheck_pinned(slug, pinned)
             gh_secret_set(slug, item.environment, item.item["name"], next(values))
         else:

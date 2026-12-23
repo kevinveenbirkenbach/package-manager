@@ -368,17 +368,15 @@ def branch_purge(
 
     Args:
         repo_roots: main worktree roots of the repositories to scan.
-        include: only items whose branch or worktree path matches one of these.
-        exclude: drop items whose branch or worktree path matches one of these.
-        merged_into: integration lines (refs) that also count as merged.
+        include: as cleanup takes it.
+        exclude: as cleanup takes it.
+        merged_into: as cleanup takes it.
         sizes: measure each worktree's disk usage into the prompt line.
-        min_age: skip items younger than this many hours.
-        hooks: pinned hooks by managed repository root realpath, from the
-            CLI; a worktree-fini hook runs only for a root pinned there.
+        min_age: as cleanup takes it.
+        hooks: as cleanup takes them.
 
     Returns:
-        As _exit_code settles it; also 2 where this process cannot see the
-        programs of the host.
+        As cleanup returns it.
     """
     if not host_pid_namespace():
         print(REFUSAL, file=sys.stderr)

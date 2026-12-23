@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import errno
-import io
 import json
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.cli.dispatch import dispatch_command
-from pkgmgr.cli.parser import create_parser
+from tests.support.cli import run_cli
 
 
 class WorkspaceFixture(unittest.TestCase):
@@ -88,15 +85,7 @@ class WorkspaceFixture(unittest.TestCase):
         )
 
     def run_cli(self, *argv: str) -> tuple[int, str, str]:
-        args = create_parser("pkgmgr").parse_args(list(argv))
-        out, err = io.StringIO(), io.StringIO()
-        code = 0
-        with redirect_stdout(out), redirect_stderr(err):
-            try:
-                dispatch_command(args, self.ctx)
-            except SystemExit as exit_:
-                code = exit_.code
-        return code, out.getvalue(), err.getvalue()
+        return run_cli(list(argv), self.ctx)
 
     def add(self, *extra: str) -> tuple[int, str, str]:
         return self.run_cli(

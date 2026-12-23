@@ -5,8 +5,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from pkgmgr.cli.context import CLIContext
-from tests.support.cli import run_cli
+from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import AUTHOR, git, isolated_root
 
 
@@ -55,14 +54,7 @@ class CloneCommandTests(unittest.TestCase):
         return self.base / "github.com" / "me" / "proj"
 
     def _run(self, *argv: str, typed: str = "") -> tuple[int, str, str]:
-        ctx = CLIContext(
-            config_merged={"repositories": self.repos},
-            repositories_base_dir=str(self.base),
-            all_repositories=self.repos,
-            binaries_dir=str(self.root / "bin"),
-            user_config_path=str(self.root / "config.yaml"),
-        )
-        return run_cli(list(argv), ctx, typed)
+        return run_cli(list(argv), context_of(self.repos, self.base, self.root), typed)
 
     def test_a_clone_that_fails_fails_the_command_after_the_others(self) -> None:
         self._entry("two")

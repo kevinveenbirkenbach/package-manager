@@ -13,7 +13,8 @@ class GitHubProvider(RemoteProvider):
         h = host.lower()
         return h in ("github.com", "api.github.com") or h.endswith(".github.com")
 
-    def _api_base(self, host: str) -> str:
+    @staticmethod
+    def _api_base(host: str) -> str:
         """
         GitHub API base:
         - Public GitHub: https://api.github.com

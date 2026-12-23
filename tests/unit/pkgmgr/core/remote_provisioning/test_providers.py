@@ -98,6 +98,11 @@ class ForgeContract:
             }
         )
 
+    def _assert_create_fails(self, status: int) -> None:
+        with self.assertRaises(HttpError) as caught:
+            self.make().create_repo(TOKEN, self.spec())
+        self.assertEqual(caught.exception.status, status)
+
     def test_the_own_account_gets_the_only_create_request(self) -> None:
         for login in (OWNER, OWNER.upper()):
             with self.subTest(login=login):
@@ -125,18 +130,14 @@ class ForgeContract:
         for status in (0, 401, 403, 404, 500):
             with self.subTest(status=status):
                 forge = self.willing_forge(ANOTHER_ACCOUNT, status)
-                with self.assertRaises(HttpError) as caught:
-                    self.make().create_repo(TOKEN, self.spec())
-                self.assertEqual(caught.exception.status, status)
+                self._assert_create_fails(status)
                 self.assertEqual(forge.creates(), [CREATE_IN_ORG])
 
     def test_nothing_is_created_while_the_account_cannot_be_read(self) -> None:
         for status in (0, 404, 500, 503):
             with self.subTest(status=status):
                 forge = self.willing_forge(status, answer(201))
-                with self.assertRaises(HttpError) as caught:
-                    self.make().create_repo(TOKEN, self.spec())
-                self.assertEqual(caught.exception.status, status)
+                self._assert_create_fails(status)
                 self.assertEqual(forge.creates(), [])
 
     def test_only_a_201_counts_as_created(self) -> None:

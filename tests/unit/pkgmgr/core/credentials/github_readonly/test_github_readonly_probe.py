@@ -49,6 +49,12 @@ class TestFineGrainedProof(SetupProofCase):
         answer["body"].update(changes)
         self.state["https"][READ_REPO] = answer
 
+    def no_proof_line(self) -> str:
+        done = self.run_cli("check", "--repos", REPO)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        [line] = [line for line in self.fails(done) if "proves nothing" in line]
+        return line
+
     def test_every_write_probe_is_sent_once_with_an_invalid_body(self):
         done = self.setup_agent()
         self.assertEqual(done.returncode, 0, done.stdout)
@@ -144,9 +150,7 @@ class TestFineGrainedProof(SetupProofCase):
                 self.requests.unlink(missing_ok=True)
                 self.state["https"] = self.healthy_https()
                 self.repo_body(**changes)
-                done = self.run_cli("check", "--repos", REPO)
-                self.assertEqual(done.returncode, 1, done.stdout)
-                [line] = [line for line in self.fails(done) if "proves nothing" in line]
+                line = self.no_proof_line()
                 self.assertIn(f"the given probe repository {REPO} proves nothing", line)
                 self.assertIn(reason, line)
                 self.assertNotIn(USER_REPOS, self.http_routes())
@@ -157,10 +161,7 @@ class TestFineGrainedProof(SetupProofCase):
         location = {"Location": "https://api.github.com/repositories/7"}
         self.state["https"][READ_REPO] = {"status": 301, "headers": location}
         self.state["https"]["GET /repositories/7"] = administered(f"{OWNER}/renamed")
-        done = self.run_cli("check", "--repos", REPO)
-        self.assertEqual(done.returncode, 1, done.stdout)
-        [line] = [line for line in self.fails(done) if "proves nothing" in line]
-        self.assertIn(f"{OWNER}/renamed", line)
+        self.assertIn(f"{OWNER}/renamed", self.no_proof_line())
         self.assertEqual(self.writes(), [])
 
     def test_a_not_found_is_no_proof_and_is_refused(self):

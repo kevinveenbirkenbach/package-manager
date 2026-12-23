@@ -19,8 +19,9 @@ class GiteaProvider(RemoteProvider):
         h = host.lower()
         return not (h in ("github.com", "api.github.com") or h.endswith(".github.com"))
 
-    def _api_base(self, host: str) -> str:
-        return f"{super()._api_base(host)}/api/v1"
+    @staticmethod
+    def _api_base(host: str) -> str:
+        return f"{RemoteProvider._api_base(host)}/api/v1"
 
     def _headers(self, token: str) -> dict[str, str]:
         """

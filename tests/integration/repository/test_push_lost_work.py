@@ -83,12 +83,16 @@ class TestLostWork(RemoteWorkCase):
         git(self.repo, "switch", "-q", "feature")
         git(self.other, "fetch", "-q", "origin")
 
-    def test_a_conflict_solved_on_the_remote_stops_the_push(self) -> None:
-        self._conflict()
+    def _solve_on_both_sides(self) -> str:
         git(self.other, "switch", "-q", "feature")
         solved = self._merge(self.other, "origin/main", "port = 8443\n")
         git(self.other, "push", "-q", "origin", "feature")
         self._merge(self.repo, "main", "port = 8080\n")
+        return solved
+
+    def test_a_conflict_solved_on_the_remote_stops_the_push(self) -> None:
+        self._conflict()
+        solved = self._solve_on_both_sides()
 
         self._assert_refused("feature", solved)
 
@@ -153,10 +157,7 @@ class TestLostWork(RemoteWorkCase):
         self._conflict()
         with self.gitconfig.open("a") as fh:
             fh.write("[color]\n\tui = always\n[diff]\n\tnoprefix = true\n")
-        git(self.other, "switch", "-q", "feature")
-        solved = self._merge(self.other, "origin/main", "port = 8443\n")
-        git(self.other, "push", "-q", "origin", "feature")
-        self._merge(self.repo, "main", "port = 8080\n")
+        solved = self._solve_on_both_sides()
 
         self._assert_refused("feature", solved)
 

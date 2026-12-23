@@ -165,7 +165,7 @@ class TokenResolver:
         except KeyringUnavailableError as exc:
             self._warn_keyring_unavailable(exc)
         except KeyringOperationError:
-            pass
+            return None
         return None
 
     def get_token(

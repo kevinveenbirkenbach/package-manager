@@ -36,7 +36,7 @@ def entries(html: str, section: str) -> list[tuple[str, str, list[str]]]:
 class TestReviewIndex(ReviewRepoCase):
     def _script(self, name: str, content: bytes) -> None:
         write(self._path(name), content)
-        os.chmod(self._path(name), 0o755)
+        os.chmod(self._path(name), 0o700)
 
     def _gitlink(self, name: str, revision: str) -> None:
         commit = git(self.repo, "rev-parse", revision)
@@ -71,8 +71,8 @@ class TestReviewIndex(ReviewRepoCase):
 
         os.remove(self._path("gone.sh"))
         self._script("kept.sh", b"#!/bin/sh\necho changed\n")
-        os.chmod(self._path("less.sh"), 0o644)
-        os.chmod(self._path("more.sh"), 0o755)
+        os.chmod(self._path("less.sh"), 0o600)
+        os.chmod(self._path("more.sh"), 0o700)
         os.remove(self._path("text.txt"))
         os.symlink("/etc/passwd", self._path("text.txt"))
         os.rename(self._path("link"), self._path('moved "ü"'))
@@ -111,7 +111,7 @@ class TestReviewIndex(ReviewRepoCase):
         self.assertCountEqual(entries(committed, "commit-1"), expected)
 
     def test_unstaged_mode_is_named(self) -> None:
-        os.chmod(self._path("lib.py"), 0o755)
+        os.chmod(self._path("lib.py"), 0o700)
 
         html = self._render(None, [])
 

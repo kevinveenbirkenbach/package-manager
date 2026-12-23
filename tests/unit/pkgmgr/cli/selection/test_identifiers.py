@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-import io
 import json
 import os
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
-from pkgmgr.cli.context import CLIContext
-from pkgmgr.cli.dispatch import dispatch_command
-from pkgmgr.cli.parser import create_parser
+from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import isolated_root
 
 COMMANDS_WITH_IDENTIFIERS = (
@@ -50,24 +46,10 @@ class IdentifierTests(unittest.TestCase):
             "repository": "tool",
         }
         os.makedirs(os.path.join(self.base, "github.com", "acme", "tool"))
-        self.ctx = CLIContext(
-            config_merged={"repositories": [self.tool]},
-            repositories_base_dir=self.base,
-            all_repositories=[self.tool],
-            binaries_dir=os.path.join(self.root, "bin"),
-            user_config_path=os.path.join(self.root, "config.yaml"),
-        )
+        self.ctx = context_of([self.tool], self.base, self.root)
 
     def _run(self, *argv: str) -> tuple[int, str, str]:
-        args = create_parser("pkgmgr").parse_args(list(argv))
-        out, err = io.StringIO(), io.StringIO()
-        code = 0
-        with redirect_stdout(out), redirect_stderr(err):
-            try:
-                dispatch_command(args, self.ctx)
-            except SystemExit as exc:
-                code = exc.code
-        return code, out.getvalue(), err.getvalue()
+        return run_cli(list(argv), self.ctx)
 
     def test_a_mistyped_repository_stops_every_command_before_it_acts(self) -> None:
         for command in COMMANDS_WITH_IDENTIFIERS:

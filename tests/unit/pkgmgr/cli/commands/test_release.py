@@ -23,9 +23,8 @@ from unittest.mock import ANY, call, patch
 from pkgmgr.actions.mirror.io import MirrorsFileError
 from pkgmgr.actions.publish import PublishError
 from pkgmgr.actions.release import ReleaseCancelledError, ReleaseOptions
-from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.git.errors import GitRunError
-from tests.support.cli import run_cli
+from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import isolated_root
 
 
@@ -273,13 +272,7 @@ class ReleaseOutcomeTests(unittest.TestCase):
         self.published.append(repo["repository"])
 
     def _run(self, *argv: str) -> tuple[int, str, str]:
-        ctx = CLIContext(
-            config_merged={"repositories": self.repos},
-            repositories_base_dir=self.root,
-            all_repositories=self.repos,
-            binaries_dir=os.path.join(self.root, "bin"),
-            user_config_path=os.path.join(self.root, "config.yaml"),
-        )
+        ctx = context_of(self.repos, self.root, self.root)
         return run_cli(["release", *argv], ctx)
 
     def test_a_declined_or_failed_release_stops_only_its_own_repository(self) -> None:

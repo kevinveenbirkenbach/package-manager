@@ -232,9 +232,9 @@ def _loss_below(tree: str, start: str, disposable: list[str]) -> str | None:
             return f"{place} is a git checkout"
         if os.path.basename(top) in REBUILT_DIRS or REBUILT_MARKS.intersection(files):
             rebuilt.append(top)
-        secret = None if _within(top, rebuilt) else _secret_in(top, names)
-        if secret:
-            return f"{os.path.join(place, secret)} looks like a secret"
+        name = None if _within(top, rebuilt) else _irreplaceable_in(top, names)
+        if name:
+            return f"{os.path.join(place, name)} looks like a secret"
     if unread:
         return f"{os.path.relpath(unread[0].filename, tree)} cannot be read"
     return None
@@ -244,7 +244,7 @@ def _within(path: str, roots: list[str]) -> bool:
     return any(_inside(path, root) for root in roots)
 
 
-def _secret_in(top: str, names: list[str]) -> str | None:
+def _irreplaceable_in(top: str, names: list[str]) -> str | None:
     found = (
         name
         for name in sorted(names)

@@ -4,8 +4,7 @@ import os
 import unittest
 from pathlib import Path
 
-from pkgmgr.cli.context import CLIContext
-from tests.support.cli import run_cli
+from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import AUTHOR, git, isolated_root, origin_and_repo
 
 
@@ -33,15 +32,9 @@ class CurrentCheckoutTests(unittest.TestCase):
             "repository": "repo",
             "directory": str(self.main),
         }
-        ctx = CLIContext(
-            config_merged={"repositories": [entry]},
-            repositories_base_dir=os.path.join(self.root, "base"),
-            all_repositories=[entry],
-            binaries_dir=os.path.join(self.root, "bin"),
-            user_config_path=os.path.join(self.root, "config.yaml"),
-        )
+        base = os.path.join(self.root, "base")
         os.chdir(cwd)
-        return run_cli(list(argv), ctx)
+        return run_cli(list(argv), context_of([entry], base, self.root))
 
     def test_reset_never_leaves_the_checkout_it_was_started_in(self) -> None:
         for checkout in (self.worktree, self.clone):

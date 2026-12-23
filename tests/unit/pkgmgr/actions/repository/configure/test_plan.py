@@ -42,7 +42,7 @@ class TestPlan(unittest.TestCase):
 
     def test_matching_repository_plans_no_write(self) -> None:
         result = self._plan(DECLARATION)
-        self.assertEqual((result.calls, result.secrets), ([], []))
+        self.assertEqual((result.calls, result.deliveries), ([], []))
 
     def test_declared_policies_become_a_guided_step(self) -> None:
         result = self._plan(DECLARATION)
@@ -116,14 +116,14 @@ class TestPlan(unittest.TestCase):
             ],
         )
         self.assertEqual(result.calls[0].body, {"has_wiki": False})
-        self.assertEqual(result.ordered()[-2:], [*result.secrets, result.archive])
+        self.assertEqual(result.ordered()[-2:], [*result.deliveries, result.archive])
         self.assertEqual(result.archive.body, {"archived": True})
 
     def test_secrets_wait_while_the_repository_stays_archived(self) -> None:
         declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
         live = {"id": 42, "archived": True}
         result = self._plan(declaration, **{"repos/o/r": live})
-        self.assertEqual((result.calls, result.secrets), ([], []))
+        self.assertEqual((result.calls, result.deliveries), ([], []))
         self.assertEqual(result.holding, ["secrets"])
         self.assertEqual(
             [line.split(":")[0] for line in result.skipped], ["secrets.NEW"]
@@ -133,7 +133,7 @@ class TestPlan(unittest.TestCase):
         readers = [{"name": n, "source": "stdin"} for n in ("A", "B")]
         declaration = {"repository": {"archived": True}, "secrets": readers}
         result = self._plan(declaration, **{"repos/o/r": {"id": 42, "archived": True}})
-        self.assertEqual((result.secrets, result.holding), ([], ["secrets"]))
+        self.assertEqual((result.deliveries, result.holding), ([], ["secrets"]))
 
     def test_rotating_on_an_archived_repository_is_a_live_error(self) -> None:
         declaration = {"repository": {"archived": True}, "secrets": [NEW_SECRET]}
@@ -148,7 +148,7 @@ class TestPlan(unittest.TestCase):
     def test_secrets_follow_an_unarchiving_write(self) -> None:
         result = self._archive_plan(False, {}, secrets=[NEW_SECRET])
         self.assertEqual(result.calls[0].body, {"archived": False})
-        self.assertEqual(len(result.secrets), 1)
+        self.assertEqual(len(result.deliveries), 1)
 
     def test_unarchiving_is_the_first_write(self) -> None:
         calls = self._archive_plan(False, {}).calls
@@ -208,7 +208,7 @@ class TestPlan(unittest.TestCase):
             secrets=[{"name": "token", "source": "prompt"}],
         )
         self.assertEqual(result.archive.body, {"archived": True})
-        self.assertEqual(result.secrets, [])
+        self.assertEqual(result.deliveries, [])
         self.assertEqual(result.holding, [])
         self.assertEqual(
             sorted(str(step) for step in result.guided),

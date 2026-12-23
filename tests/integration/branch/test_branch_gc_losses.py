@@ -81,7 +81,8 @@ class TestIgnoredFiles(LossFixture, unittest.TestCase):
                     self.assertIn(path, item.skip or "")
                     self.assertFalse(item.eligible)
             top = os.path.join(tree, path.split("/")[0])
-            shutil.rmtree(top) if os.path.isdir(top) else os.unlink(top)
+            remove = shutil.rmtree if os.path.isdir(top) else os.unlink
+            remove(top)
 
         self.assertTrue(self._merged().eligible)
 

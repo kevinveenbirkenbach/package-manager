@@ -1,4 +1,3 @@
-import os
 import shutil
 import unittest
 from pathlib import Path
@@ -6,8 +5,7 @@ from unittest.mock import patch
 
 from pkgmgr.actions.publish import PublishError
 from pkgmgr.cli.commands.publish import handle_publish
-from pkgmgr.cli.context import CLIContext
-from tests.support.cli import run_cli
+from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import AUTHOR, git, isolated_root
 
 
@@ -42,13 +40,7 @@ class PublishOutcomeTests(unittest.TestCase):
         return Path(self.root, "github.com", "acme", name)
 
     def _publish(self, *argv):
-        ctx = CLIContext(
-            config_merged={"repositories": self.repos},
-            repositories_base_dir=self.root,
-            all_repositories=self.repos,
-            binaries_dir=os.path.join(self.root, "bin"),
-            user_config_path=os.path.join(self.root, "config.yaml"),
-        )
+        ctx = context_of(self.repos, self.root, self.root)
         return run_cli(["publish", *argv], ctx)
 
     def test_an_unusable_mirrors_file_fails_and_the_next_one_goes_on(self):
