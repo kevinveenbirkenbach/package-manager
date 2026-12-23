@@ -96,6 +96,14 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
         required=True,
     )
     add_github_readonly_subparser(credentials_sub)
+    _add_rotate_parser(credentials_sub)
+
+
+def _add_rotate_parser(credentials_sub: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        credentials_sub: the subparsers of ``credentials`` that get rotate.
+    """
     rotate = credentials_sub.add_parser(
         "rotate",
         help=(
@@ -124,6 +132,18 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
         metavar="<subcommand>",
         required=True,
     )
+    _add_list_parser(actions)
+    parent = _credential_parent()
+    _add_start_parser(actions, parent)
+    _add_verify_parser(actions, parent)
+    _add_complete_parser(actions, parent)
+
+
+def _add_list_parser(actions: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        actions: the subparsers of ``rotate`` that get list.
+    """
     list_summary = (
         "List the credentials with their last rotation and any pending one. Reads only."
     )
@@ -134,8 +154,15 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
         "--json", action="store_true", help="Print the rows as JSON."
     )
 
-    parent = _credential_parent()
-    _add_start_parser(actions, parent)
+
+def _add_verify_parser(
+    actions: argparse._SubParsersAction, parent: argparse.ArgumentParser
+) -> None:
+    """
+    Args:
+        actions: the subparsers of ``rotate`` that get verify.
+        parent: the parser with the arguments every rotation step shares.
+    """
     actions.add_parser(
         "verify",
         parents=[parent],
@@ -153,6 +180,16 @@ def add_credentials_subparser(subparsers: argparse._SubParsersAction) -> None:
             "check, and a failed check withdraws an earlier pass."
         ),
     )
+
+
+def _add_complete_parser(
+    actions: argparse._SubParsersAction, parent: argparse.ArgumentParser
+) -> None:
+    """
+    Args:
+        actions: the subparsers of ``rotate`` that get complete.
+        parent: the parser with the arguments every rotation step shares.
+    """
     actions.add_parser(
         "complete",
         parents=[parent],
