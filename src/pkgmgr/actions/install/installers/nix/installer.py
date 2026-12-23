@@ -72,6 +72,25 @@ class NixFlakeInstaller(BaseInstaller):
             else:
                 self._install_only(ctx, output, allow_failure)
 
+    def _own_names(
+        self, ctx: RepoContext, outputs: list[tuple[str, bool]]
+    ) -> dict[str, list[str]]:
+        """
+        Args:
+          ctx: the repository being updated.
+          outputs: the flake outputs, each with whether its failure is
+            tolerated.
+
+        Returns:
+          Per output that the profile holds under a name, the names of its
+          entries.
+        """
+        found = {
+            output: self._profile.find_names_for_output(ctx, self._runner, output)
+            for output, _ in outputs
+        }
+        return {output: names for output, names in found.items() if names}
+
     def _upgrade_installed(
         self, ctx: RepoContext, outputs: list[tuple[str, bool]]
     ) -> set[str]:
@@ -90,22 +109,18 @@ class NixFlakeInstaller(BaseInstaller):
         Raises:
           SystemExit: the upgrade failed and one of these outputs is required.
         """
-        names = {
-            output: self._profile.find_names_for_output(ctx, self._runner, output)
-            for output, _ in outputs
-        }
-        found = {output for output in names if names[output]}
-        if not found:
-            return found
-        quoted = " ".join(shlex.quote(n) for output in found for n in names[output])
+        names = self._own_names(ctx, outputs)
+        if not names:
+            return set()
+        quoted = shlex.join(name for own in names.values() for name in own)
         res = self._retry.run_with_retry(
             ctx, self._runner, f"nix profile upgrade --refresh {quoted}"
         )
-        required = any(output in found and not allow for output, allow in outputs)
-        if res.returncode != 0 and required:
+        tolerated = all(allow for output, allow in outputs if output in names)
+        if res.returncode != 0 and not tolerated:
             print(f"[ERROR] Failed to upgrade {quoted} (exit {res.returncode})")
             raise SystemExit(res.returncode)
-        return found
+        return set(names)
 
     def _installable(self, ctx: RepoContext, output: str) -> str:
         return f"{ctx.repo_dir}#{output}"

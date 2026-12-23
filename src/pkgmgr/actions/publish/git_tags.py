@@ -11,7 +11,7 @@ def head_semver_tags(cwd: str = ".") -> list[str]:
     return sorted(tags, key=SemVer.parse)
 
 
-def tracked_changes(cwd: str = ".") -> str:
+def tracked_changes(cwd: str) -> str:
     """
     Args:
       cwd: the repository directory.
