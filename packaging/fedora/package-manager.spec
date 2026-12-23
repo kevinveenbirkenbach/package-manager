@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.18.0
+Version:        2.19.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,81 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Wed Dec 23 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.19.0-1
+- Added:
+
+- - Cleanup: *worktree-disposable* pins ignored paths that a cleanup may remove
+- - Verify: the public keys of the default repositories ship with pkgmgr
+- - Publish: *pkgmgr publish* repeats an upload that failed after a release
+- - Docs: requirement 002 lists what a cleanup keeps and why
+
+- Changed:
+
+- - Cleanup: a running stack, an ignored secret or a mount keeps its worktree
+- - Cleanup: volumes go only with a merged branch that alone can own them
+- - Cleanup: *archive/* and *--merged-into* branches are never removed
+- - Cleanup: *branch purge* names every commit and volume that would be lost
+- - Cleanup: *--apply* exits 1 when it could not read something
+- - Delete: a working copy with unsaved work, git notes included, is refused
+- - Deinstall: one question names every link and *make deinstall*
+- - Archive: works only in the current repository and through no link
+- - Push: tags stay local; only your own unpublished commits get signed
+- - Push: an unsigned commit of somebody else stops it, except with *--no-sign*
+- - Push: commits that exist only on the remote stop it
+- - Verify: only a good signature by a pinned key or its subkey counts
+- - Verify: *--silent* skips an unverified repository and asks nothing
+- - Mirror: *MIRRORS* adds or replaces an address only after your yes
+- - Mirror: *setup* removes a push address that no mirror declares
+- - Mirror: *check* and *provision* exit 1 when a mirror does not answer
+- - Mirror: new repositories are private unless *private: false* is set
+- - Release: *--close* merges the branch after publishing and asks once
+- - Tokens: a variable without a host counts for github.com and pypi.org only
+- - CLI: unknown or ambiguous repository names exit 2 before anything happens
+- - CLI: a no or a closed input at a question exits 1, also in *release*
+- - CLI: *pull*, *make* and *release* fail when a clone you named is missing
+- - CLI: *release* without a type and *publish* without a match exit 1
+- - CLI: *config delete* and *config ignore* without a name exit 2
+- - CLI: *list* without a name shows every repository, wherever you are
+- - CLI: text behind *-a* and *shell -c* reaches the program as typed
+- - Configure: *--check* exits 2 when a declared setting cannot be read
+
+- Fixed:
+
+- - Cleanup: *branch close* and *drop* lose no commit that only origin has
+- - Cleanup: the history of a removed submodule is kept and named
+- - Pull: exactly the checked commit is merged
+- - Tokens: a redirect to another server gets no token
+- - Rotation: a replaced start keeps its repositories and folders
+- - Rotation: a linked *.env* is checked and rewritten where it leads
+- - Install: a file name of a repository is never read as a command
+- - Install: an RPM build installs only the packages it wrote itself
+- - Release: a server that refuses the branch gets no version tag either
+- - Publish: a package of another PyPI project is not uploaded
+- - Config: saving keeps the order of the mirrors
+- - Config: *show* hides the password of an address
+- - CLI: *--list* and *--preview* change nothing and start nothing
+- - CLI: expected failures end with one message, no traceback
+- - Review: invisible characters, file modes and shallow history are marked
+
+- Upgrade notes:
+
+- - Gitea tokens: name the host, such as *PKGMGR_GITEA_TOKEN_GIT_EXAMPLE_ORG*
+- - There a dash is two underscores, a port follows after three
+- - An owner in the name of a variable counts for github.com only
+- - An https mirror with its own port asks once more for its token
+- - *PKGMGR_TOKEN* counts for github.com only, no longer for PyPI
+- - TestPyPI needs *PKGMGR_PYPI_TOKEN_TEST_PYPI_ORG*
+- - Import the public key of every pin of your own: *gpg --import KEY.asc*
+- - Pin a generated *.env* as *worktree-disposable*, or its worktree stays
+- - List data folders of other users in *.gitignore*; a cleanup misses them else
+- - Run *pkgmgr mirror merge file config NAME* once to answer for *MIRRORS*
+- - *pkgmgr make* takes names and options behind *install* or *deinstall*
+- - Configure: *automerge-ci* names no App; add your own under *apps*
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): CLI, Cleanup, Mirror, Release
+
 * Tue Dec 22 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.18.0-1
 - Added:
 
