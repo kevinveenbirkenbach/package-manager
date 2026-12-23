@@ -24,20 +24,23 @@ updates, installs, releases and mirrors the repositories listed in its
 config.
 
 start here:
-  pkgmgr list --all        show every repository and its state
+  pkgmgr config add        add a repository to the user config
+  pkgmgr list --all        show the repositories and their state
   pkgmgr install NAME      clone a repository and install its command
-  pkgmgr update --all      pull every repository and install it again
+  pkgmgr update NAME       pull a repository and install it again
   pkgmgr push              sign and push the current branch to all mirrors
   pkgmgr release patch     bump the version, tag, push and publish
 
 A repository is named by its identifier: provider/account/repository, its
 name when that is unique in the config, or its alias. Without an identifier
 a command acts on the repository that holds the current directory; --all
-selects every repository.
+selects every repository that is not marked ignore. The config holds a
+default list of repositories from the start, and --all selects them too.
 
 Before a command changes something, look at its dry run. Most commands take
 --preview, some take --dry-run, and the cleanup commands only print a plan
-until --apply. The help of each command names its option.
+until --apply. The help of each command names its option. `pkgmgr delete`
+removes the whole directory of a repository, not only a link.
 
 Run "pkgmgr <command> --help" for the options and examples of a command.
 The user config is ~/.config/pkgmgr/config.yaml. The documentation is at
