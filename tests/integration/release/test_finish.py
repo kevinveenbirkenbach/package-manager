@@ -54,7 +54,9 @@ class FinishTests(PullRequestCase):
         merge = self.merge()
         git(self.repo, "switch", "-q", "feat")
         self._commit("later", None, "-S")
-        self.merge()
+        later = self.merge()
+        git(self.repo, "fetch", "-q", "origin")
+        git(self.repo, "tag", "-a", "-m", "only here", "v9.0.0", later)
         git(self.repo, "config", "log.diffMerges", "off")
 
         code, out = self.finish("--expect-tree", self._tree(merge))
@@ -225,6 +227,21 @@ class FinishTests(PullRequestCase):
         self.assertEqual((code, self.uploads), (0, ["main"]), out)
         for server, ref in ((self.mirror, TAGGED), (self.canonical, LATEST)):
             self.assertEqual(self._tip(server, ref), merge)
+
+    def test_a_mirror_that_refuses_latest_gets_it_with_the_commands(self) -> None:
+        merge = self.merge_prepared()
+        hook = self.refuse("refs/tags/latest", self.mirror)
+
+        code, out = self.finish()
+
+        self.assertEqual((code, self.uploads), (0, ["main"]), out)
+        self.assertEqual(self._tip(self.mirror, LATEST), "")
+
+        hook.unlink()
+        git(self.repo, "tag", "-d", "latest")
+
+        self.assertEqual(self.run_printed(out), 0)
+        self.assertEqual(self._tip(self.mirror, LATEST), merge)
 
     def test_a_tag_that_is_only_here_is_not_moved(self) -> None:
         self.merge_prepared()

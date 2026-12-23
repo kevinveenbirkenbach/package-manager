@@ -105,6 +105,31 @@ class PrepareTests(PullRequestCase):
         for name in ("CHANGELOG.md", "packaging/arch/PKGBUILD"):
             self.assertIn(name, out)
 
+    def test_a_link_that_leads_nowhere_is_not_followed(self) -> None:
+        self.changelog.unlink()
+        self.changelog.symlink_to("missing.md")
+        git(self.repo, "add", "CHANGELOG.md")
+        self.commit()
+
+        code, out = self.prepare()
+
+        self.assertEqual((code, git(self.repo, "status", "--porcelain")), (1, ""), out)
+        self.assertIn("lead to these: CHANGELOG.md", out)
+
+    def test_a_deleted_changelog_is_not_written_anew(self) -> None:
+        self.changelog.unlink()
+
+        code, out = self.prepare()
+
+        self.assertEqual((code, self._staged()), (1, []), out)
+        self.assertFalse(self.changelog.exists())
+
+        git(self.repo, "rm", "-q", "CHANGELOG.md")
+        code, out = self.prepare()
+
+        self.assertEqual(code, 0, out)
+        self.assertIn("## [0.0.1]", self.changelog.read_text())
+
     def test_unfinished_edits_are_not_staged(self) -> None:
         self._write({"pyproject.toml": f"{PYPROJECT}keywords = []\n"})
 

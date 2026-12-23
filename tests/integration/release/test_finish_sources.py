@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 from pathlib import Path
 
@@ -116,18 +117,39 @@ class FinishSourcesTests(PullRequestCase):
 
     def test_every_file_that_names_a_version_has_to_agree(self) -> None:
         self.assertEqual(self.prepare()[0], 0)
-        old = {"Cargo.toml": CARGO.format("0.0.0"), "flake.nix": FLAKE.format("0.0.0")}
-        self._merge_files(old)
+        self._merge_files(
+            {
+                "Cargo.toml": CARGO.format("0.0.1-rc.1"),
+                "flake.nix": FLAKE.format("0.0.0"),
+            }
+        )
 
         code, out = self.finish()
 
         self.assertEqual(code, 1, out)
-        for named in ("Cargo.toml 0.0.0", "flake.nix 0.0.0"):
+        for named in ("Cargo.toml 0.0.1-rc.1", "flake.nix 0.0.0"):
             self.assertIn(named, out)
         self.assert_not_released()
 
         new = {"Cargo.toml": CARGO.format("0.0.1"), "flake.nix": FLAKE.format("0.0.1")}
         corrected = self._merge_files(new)
+        code, out = self.finish()
+
+        tagged = self._tip(self.canonical, TAGGED)
+        self.assertEqual((code, tagged), (0, corrected), out)
+
+    def test_a_packaging_file_counts_where_it_was_in_that_commit(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        git(self.repo, "config", "core.quotePath", "false")
+        latin = os.fsdecode(b"f\xfcr.txt")
+        self._merge_files({"PKGBUILD": "pkgver=0.0.0\npkgrel=1\n", latin: "all"})
+        git(self.repo, "switch", "-q", "feat")
+        Path(self.repo, "packaging", "arch").mkdir(parents=True)
+        moved = "packaging/arch/PKGBUILD"
+        git(self.repo, "mv", "PKGBUILD", moved)
+        corrected = self._merge_files({moved: "pkgver=0.0.1\npkgrel=1\n"})
+        git(self.repo, "pull", "-q", "--ff-only")
+
         code, out = self.finish()
 
         tagged = self._tip(self.canonical, TAGGED)

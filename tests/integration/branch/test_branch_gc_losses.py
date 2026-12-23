@@ -112,6 +112,12 @@ class TestIgnoredFiles(LossFixture, unittest.TestCase):
         self.assertFalse(item.eligible)
         self.assertEqual((item.worktree_state, item.untracked), ("changed", 1))
 
+        self._ignore("data/pg/")
+
+        self.assertIn("data/pg", self._merged().skip or "")
+        pins = self._pinned(DISPOSABLE, ["data/pg"])
+        self.assertTrue(self._merged(hooks=pins).eligible)
+
     def test_caches_dependencies_and_links_do_not_keep_it(self) -> None:
         self._ignore("node_modules/", ".venv/", ".cache/", "__pycache__/", "*.pyc")
         self._ignore("build/", "shared.env")

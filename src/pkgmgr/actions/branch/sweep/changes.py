@@ -108,6 +108,31 @@ def _listed(tree: str, listing: list[str]) -> list[str]:
     return [record[2:] for record in _git(listing, tree).split("\0") if record]
 
 
+def _ignored(tree: str, paths: list[str]) -> set[str]:
+    """
+    Args:
+        tree: the worktree root.
+        paths: directories in it.
+
+    Returns:
+        Those that git ignores; none when it cannot be asked about a name.
+    """
+    try:
+        listed = run(
+            ["check-ignore", "-z", "--stdin"],
+            cwd=tree,
+            scan=True,
+            input_text="".join(f"{path}\0" for path in paths),
+        )
+    except UnicodeEncodeError:
+        return set()
+    except GitRunError as exc:
+        if exc.returncode == 1:
+            return set()
+        raise
+    return set(listed.split("\0"))
+
+
 def _closed(tree: str) -> list[str]:
     """
     Args:
@@ -116,13 +141,24 @@ def _closed(tree: str) -> list[str]:
     Returns:
         The untracked directories nobody but their owner can open. git warns
         about them and lists nothing, so without this they look like no file.
+        An ignored one belongs to the ignored files, which are read apart.
     """
-    closed: list[OSError] = []
-    for path in _listed(tree, [*UNTRACKED, "--directory"]):
-        if path.endswith("/"):
-            for _ in os.walk(os.path.join(tree, path), onerror=closed.append):
-                pass
-    return [os.path.relpath(error.filename, tree) for error in closed]
+    listed = _listed(tree, [*UNTRACKED, "--directory"])
+    folders = [path.rstrip("/") for path in listed if path.endswith("/")]
+    closed: list[str] = []
+    while folders:
+        folder = folders.pop()
+        try:
+            with os.scandir(os.path.join(tree, folder)) as entries:
+                folders += [
+                    os.path.join(folder, entry.name)
+                    for entry in entries
+                    if entry.is_dir(follow_symlinks=False)
+                ]
+        except OSError:
+            closed.append(folder)
+    ignored = _ignored(tree, closed) if closed else set()
+    return sorted(set(closed) - ignored)
 
 
 def _untracked(tree: str) -> list[str]:

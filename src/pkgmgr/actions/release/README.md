@@ -96,7 +96,8 @@ What to expect:
   tag marks the one with the version. Write the version last, or name the tree
   you tested with `--expect-tree`: then the commit with that tree gets the tag
 - After a failed push, run `--finish` again: it sends the same tag, also to a
-  mirror that failed, moves `latest` and publishes
+  mirror that failed, moves `latest` and publishes. When only `latest` cannot
+  be moved, the release is done, and the output names the two commands that do it
 - A release goes to `origin`. Where main follows a remote of another name, as in
   a fork, `--finish` stops; release in a clone of the repository itself
 - When `.github/repository.yml` closes the main branch for everybody, the

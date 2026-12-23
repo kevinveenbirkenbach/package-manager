@@ -9,6 +9,7 @@ from pkgmgr.actions.repository.configure.declaration import (
     load,
 )
 from pkgmgr.actions.repository.configure.merge import named_branches
+from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.queries import get_repo_root
 from pkgmgr.core.text import visible
 
@@ -50,6 +51,26 @@ def _declaration(cwd: str) -> dict[str, Any]:
         return {}
 
 
+def _default_branch(branch: str, cwd: str) -> str:
+    """
+    Args:
+        branch: the main branch that a command is about to push.
+        cwd: any directory inside the repository.
+
+    Returns:
+        The default branch of origin as the clone last saw it, else the given one.
+    """
+    try:
+        head = run(
+            ["rev-parse", "--abbrev-ref", "refs/remotes/origin/HEAD"],
+            cwd=cwd,
+            scan=True,
+        )
+    except GitRunError:
+        return branch
+    return head.removeprefix("origin/")
+
+
 def refuse_closed_main(branch: str, way: str, cwd: str) -> None:
     """
     Args:
@@ -62,8 +83,9 @@ def refuse_closed_main(branch: str, way: str, cwd: str) -> None:
             the server would refuse it after everything else was done.
     """
     declared = _declaration(cwd)
-    settings = {"default_branch": branch, **(declared.get("repository") or {})}
-    rules = named_branches(declared.get("branches", []), settings["default_branch"])
+    settings = declared.get("repository") or {}
+    default = settings.get("default_branch") or _default_branch(branch, cwd)
+    rules = named_branches(declared.get("branches", []), default)
     for item in rules:
         if item["name"] == branch and _takes_no_push(item.get("protection") or {}):
             raise RuntimeError(

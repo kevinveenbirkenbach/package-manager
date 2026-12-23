@@ -68,7 +68,7 @@ def ensure_inputs_tracked(expected: str | None, files: list[str]) -> None:
     """
     Args:
       expected: the audited tree sha, or None to skip the check.
-      files: existing files the release writes or stages.
+      files: files the release writes or stages.
 
     Raises:
       RuntimeError: one of the files is not tracked, so its content is
@@ -87,11 +87,12 @@ def ensure_inputs_tracked(expected: str | None, files: list[str]) -> None:
 def ensure_no_edits(files: list[str]) -> None:
     """
     Args:
-      files: existing files the release writes and stages.
+      files: files the release writes and stages, also missing ones.
 
     Raises:
-      RuntimeError: one of them has changes that are not staged; they would be
-        staged with the version, or they are left from a try that failed.
+      RuntimeError: one of them has changes that are not staged or was deleted;
+        that would be staged with the version, or it is left from a try that
+        failed.
     """
     edited = run(["diff", "--name-only", "--", *files]) if files else ""
     if edited:
@@ -105,7 +106,7 @@ def ensure_no_edits(files: list[str]) -> None:
 def ensure_no_links(files: list[str]) -> None:
     """
     Args:
-      files: existing files a prepared release writes and stages.
+      files: files a prepared release writes and stages, also missing ones.
 
     Raises:
       RuntimeError: one of them is a symbolic link or lies behind one; git would
@@ -227,4 +228,8 @@ def move_latest(tag: str, *, only_highest: bool, preview: bool) -> None:
             print(f"[INFO] Skipping 'latest' update (tag {tag} is not the highest).")
     except GitRunError as exc:
         print(f"[WARN] Failed to update floating 'latest' tag for {tag}: {exc}")
-        print("'latest' tag was not updated.")
+        print(
+            "The release itself is done. Once that is solved, move the tag with:\n"
+            f"  git tag -f -a -m latest latest '{tag}^{{}}' &&\n"
+            "  git push --force origin refs/tags/latest"
+        )

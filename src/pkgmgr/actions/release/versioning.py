@@ -33,23 +33,42 @@ FILE_SOURCES = {
     "debian/changelog": read_debian_changelog_version,
     "Cargo.toml": read_cargo_version,
 }
+WITH_REVISION = ("PKGBUILD", "RPM spec", "debian/changelog")
 _CORE_VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)")
 
 
-def file_versions(repo_dir: str) -> dict[str, SemVer]:
+def declared_versions(repo_dir: str) -> dict[str, str]:
     """
     Args:
         repo_dir: a repository root, or a folder with some of its version files.
 
     Returns:
-        The version that each of these files names, by the name of the file.
+        The version that each of these files names, by the name of the file: with
+        a suffix like -rc.1, but without the revision of a distribution package.
     """
-    versions: dict[str, SemVer] = {}
+    versions: dict[str, str] = {}
     for source, read in FILE_SOURCES.items():
-        match = _CORE_VERSION.match(read(repo_dir) or "")
-        if match:
-            versions[source] = SemVer.parse(match.group(1))
+        found = read(repo_dir) or ""
+        if _CORE_VERSION.match(found):
+            version = found.split()[0].removeprefix("v")
+            if source in WITH_REVISION and "-" in version:
+                version = version.rpartition("-")[0]
+            versions[source] = version
     return versions
+
+
+def file_versions(repo_dir: str) -> dict[str, SemVer]:
+    """
+    Args:
+        repo_dir: a repository root.
+
+    Returns:
+        The version that each of its version files names, without any suffix.
+    """
+    return {
+        source: SemVer.parse(_CORE_VERSION.findall(version)[0])
+        for source, version in declared_versions(repo_dir).items()
+    }
 
 
 def determine_current_version(repo_dir: str) -> SemVer:

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import subprocess
 import unittest
 from pathlib import Path
 
@@ -55,6 +54,30 @@ class DeclaredClosedMainTests(ReleaseCase):
                 self.assertEqual(self._tip(self.canonical), self.init)
                 self.assertEqual(self._tip(self.canonical, TAG), "")
 
+    def test_a_rule_that_comes_with_the_pull_closes_main_too(self) -> None:
+        git(self.canonical, "update-ref", "refs/heads/main", "refs/heads/feat")
+        git(self.repo, "switch", "-q", "main")
+
+        code, out = self.pkgmgr("release", "patch", "-m", "Fix", "--force")
+
+        self.assertEqual((code, git(self.repo, "tag", "--list")), (1, ""), out)
+        self.assertIn("only through a pull request", out)
+        pulled = self._tip(self.canonical)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), pulled)
+
+    def test_a_branch_beside_the_default_one_takes_a_merge(self) -> None:
+        git(self.repo, "push", "-q", "origin", "main:refs/heads/develop")
+        git(self.repo, "branch", "develop", "main")
+        git(self.repo, "fetch", "-q", "origin")
+        git(self.repo, "remote", "set-head", "origin", "main")
+
+        code, out = self.pkgmgr(
+            "branch", "close", "feat", "--base", "develop", "--force"
+        )
+
+        self.assertEqual((code, self._tip(self.canonical)), (0, self.init), out)
+        self.assertEqual(self._tip(self.canonical, "refs/heads/feat"), "")
+
     def test_a_branch_is_still_released_in_one_step(self) -> None:
         code, out = self.pkgmgr("release", "patch", "-m", "Fix", "--force")
 
@@ -106,18 +129,16 @@ class RefusedMainTests(PullRequestCase):
 
         self.assert_not_released()
 
-        printed = [line for line in out.splitlines() if line.startswith("  git ")]
-        script = ["sh", "-c", "\n".join(printed)]
+        printed = out
         released = ("rev-parse", "HEAD", "v0.0.1^{commit}")
         before = git(self.repo, *released)
         git(self.canonical, "update-ref", "refs/heads/release", self.init)
-        blocked = subprocess.run(script, capture_output=True, check=False)
 
-        self.assertNotEqual(blocked.returncode, 0)
+        self.assertNotEqual(self.run_printed(printed), 0)
         self.assertEqual(git(self.repo, *released), before)
 
         git(self.canonical, "update-ref", "-d", "refs/heads/release")
-        subprocess.run(script, capture_output=True, check=True)
+        self.assertEqual(self.run_printed(printed), 0)
         squashed = self.land("release/v0.0.1", "main")
         code, out = self.finish()
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -87,6 +88,18 @@ class ReleaseCase(SignedRemotesCase):
         code, out, err = run_cli(list(argv), ctx, Terminal(typed) if typed else "")
         return code, out + err
 
+    def run_printed(self, out: str) -> int:
+        """
+        Args:
+            out: what pkgmgr printed.
+
+        Returns:
+            The exit code of the git commands in it, run as one script.
+        """
+        printed = [line for line in out.splitlines() if line.startswith("  git ")]
+        script = ["sh", "-c", "\n".join(printed)]
+        return subprocess.run(script, capture_output=True, check=False).returncode
+
     def fail_on_main(self) -> str:
         """
         Returns:
@@ -100,8 +113,6 @@ class ReleaseCase(SignedRemotesCase):
 
 
 class PullRequestCase(ReleaseCase):
-    """The canonical server takes no push to main and lands branches itself."""
-
     def setUp(self) -> None:
         super().setUp()
         self.refuse("refs/heads/main", self.canonical)

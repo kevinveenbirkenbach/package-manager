@@ -1,5 +1,3 @@
-"""Release a version that came to the main branch through a pull request."""
-
 from __future__ import annotations
 
 import os
@@ -16,7 +14,6 @@ from pkgmgr.core.git.queries import (
     get_tags,
     get_upstream_remote,
 )
-from pkgmgr.core.repository.paths import resolve_repo_paths
 from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import SemVer, find_latest_version
 from pkgmgr.core.version.source import pyproject_version
@@ -30,10 +27,14 @@ from .git_ops import (
     server_refs,
 )
 from .options import ReleaseOptions
-from .versioning import file_versions
+from .versioning import declared_versions
 
 PREPARE_FIRST = (
     "Write the next version with 'pkgmgr release <type> --prepare' and merge it first."
+)
+PACKAGING = re.compile(
+    r"Cargo\.toml|flake\.nix|(packaging/arch/)?PKGBUILD"
+    r"|(packaging/)?debian/changelog|(packaging/fedora/)?[^/]+\.spec"
 )
 
 
@@ -215,39 +216,33 @@ def _tagged_commit(tags: dict[str, str], version: SemVer) -> str | None:
     return tagged
 
 
-def _packaged_versions(commit: str, root: str) -> dict[str, SemVer]:
+def _packaged_versions(commit: str) -> dict[str, str]:
     """
     Args:
         commit: a commit of the main branch.
-        root: the checkout, which says where the packaging files are.
 
     Returns:
         The version that each packaging file of that commit names. One that is no
-        UTF-8 text is left out, as when a release writes them.
+        UTF-8 text is left out, as when a release writes them, and so is a spec
+        file whose name is not plain ASCII.
     """
-    paths = resolve_repo_paths(root)
-    listed = (
-        os.path.join(root, "Cargo.toml"),
-        paths.flake_nix,
-        paths.arch_pkgbuild,
-        paths.rpm_spec,
-        paths.debian_changelog,
-    )
+    # Exception: a name that is no UTF-8 stops the command unless git quotes it.
+    listing = ["-c", "core.quotePath=true", "ls-tree", "-r", "--name-only", commit]
     with tempfile.TemporaryDirectory() as copy:
-        for path in filter(None, listed):
+        for path in filter(PACKAGING.fullmatch, run(listing).split("\n")):
             try:
                 text = _text_at(commit, path)
             except RuntimeError:
                 continue
             if text:
-                target = Path(copy, os.path.relpath(path, root))
+                target = Path(copy, path)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text, encoding="utf-8")
-        return file_versions(copy)
+        return declared_versions(copy)
 
 
 def _refuse_other_versions(
-    commit: str, version: SemVer, options: ReleaseOptions, packaged: dict[str, SemVer]
+    commit: str, version: SemVer, options: ReleaseOptions, packaged: dict[str, str]
 ) -> None:
     """
     Args:
@@ -266,7 +261,7 @@ def _refuse_other_versions(
         )
     except ValueError as exc:
         raise RuntimeError(f"pyproject.toml is not valid: {exc}.") from exc
-    named = {name: str(found) for name, found in packaged.items()}
+    named = dict(packaged)
     if declared is not None:
         named["pyproject.toml"] = declared
     others = [
@@ -309,9 +304,8 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
         f"No commit that has the entry of version {version} as it is now has the "
         f"expected tree {expected}; refusing to release an unaudited tree"
     )
-    root = os.path.dirname(os.path.abspath(options.pyproject_path))
     for commit in commits:
-        packaged = _packaged_versions(commit, root)
+        packaged = _packaged_versions(commit)
         try:
             _refuse_other_versions(commit, version, options, packaged)
         except RuntimeError as exc:

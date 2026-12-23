@@ -118,8 +118,10 @@ def _require_version_here(repo_dir: str) -> None:
       PublishError: its package goes to PyPI, but the main branch has moved on
         since that version, so the checkout would build another one.
     """
-    if pypi_target(repo_dir) and not head_semver_tags(cwd=repo_dir):
-        tag = SemVer.parse(str(read_changelog_version(repo_dir))).to_tag()
+    if not pypi_target(repo_dir):
+        return
+    tag = SemVer.parse(str(read_changelog_version(repo_dir))).to_tag()
+    if tag not in head_semver_tags(cwd=repo_dir):
         raise PublishError(
             "the main branch has moved on since that version. Check it out before: "
             f"git switch --detach {tag}"

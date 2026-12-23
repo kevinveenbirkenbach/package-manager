@@ -133,7 +133,7 @@ class TestReleaseExpectTree(unittest.TestCase):
         ):
             _release_impl(options)
 
-        mock_run.assert_called_with(["ls-files", "--others", "--", pyproject, flake])
+        self.assertIn(flake, mock_run.call_args.args[0])
         mock_write.assert_not_called()
         self.assertIn("flake.nix", str(cm.exception))
 

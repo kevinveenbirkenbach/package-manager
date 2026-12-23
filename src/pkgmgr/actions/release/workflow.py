@@ -84,25 +84,30 @@ def _current_branch() -> str:
         return "main"
 
 
-def _existing(files: list[str | None]) -> list[str]:
-    return [p for p in files if isinstance(p, str) and p and os.path.exists(p)]
-
-
 def _release_files(
     options: ReleaseOptions, paths: RepoPaths, extra: list[str]
 ) -> list[str]:
-    return _existing(
-        [
-            options.pyproject_path,
-            version_module(options.pyproject_path),
-            options.changelog_path,
-            paths.flake_nix,
-            paths.arch_pkgbuild,
-            paths.rpm_spec,
-            paths.debian_changelog,
-            *extra,
-        ]
+    """
+    Args:
+      options: the release to run.
+      paths: the packaging files of the repository.
+      extra: further files the release writes.
+
+    Returns:
+      Every file a release writes when the repository has it. One can be missing:
+      deleted, never there, or a link that leads nowhere.
+    """
+    files = (
+        options.pyproject_path,
+        version_module(options.pyproject_path),
+        options.changelog_path,
+        paths.flake_nix,
+        paths.arch_pkgbuild,
+        paths.rpm_spec,
+        paths.debian_changelog,
+        *extra,
     )
+    return [name for name in files if name]
 
 
 def _next_version(options: ReleaseOptions, repo_root: str):
@@ -226,11 +231,12 @@ def _prepare(options: ReleaseOptions) -> _Prepared:
     if not options.preview:
         _rehearse(options, repo_root, paths, version)
     message, cargo_files = _update_files(options, repo_root, paths, version)
+    written = _release_files(options, paths, cargo_files)
     return _Prepared(
         version=version,
         tag=new_ver.to_tag(with_prefix=True),
         tag_message=message or f"Release version {version}",
-        files=without_ignored(_release_files(options, paths, cargo_files)),
+        files=without_ignored([p for p in written if os.path.exists(p)]),
     )
 
 
@@ -342,6 +348,8 @@ def _release_impl(options: ReleaseOptions) -> None:
     refuse_unsafe_config(".")
     _refuse_closed_main(branch, options)
     ensure_clean_and_synced(preview=options.preview)
+    # Exception: the pull can bring the rule that closes main, so ask once more.
+    _refuse_closed_main(branch, options)
     ensure_tree("HEAD", options.expect_tree)
 
     prepared = _prepare(options)
