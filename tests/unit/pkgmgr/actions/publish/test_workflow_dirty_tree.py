@@ -1,48 +1,34 @@
 from __future__ import annotations
 
 import io
-import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from pkgmgr.actions.publish.workflow import publish
+from tests.support.git_sandbox import git, isolated_root
 
-GIT = shutil.which("git")
 MODULE = "pkgmgr.actions.publish.workflow"
 
 
-@unittest.skipUnless(GIT, "git builds the repository under test")
+@unittest.skipUnless(shutil.which("git"), "git builds the repository under test")
 class TestPublishDirtyTree(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.repo = Path(os.path.realpath(tmp.name))
-        identity = {
-            f"GIT_{role}_{field}": value
-            for role in ("AUTHOR", "COMMITTER")
-            for field, value in (("NAME", "t"), ("EMAIL", "t@example.org"))
-        }
-        scrubbed = patch.dict(
-            os.environ,
-            {**identity, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
-        )
-        scrubbed.start()
-        self.addCleanup(scrubbed.stop)
-        self._git("init", "-q", "-b", "main")
+        root = isolated_root(self, {"GIT_CONFIG_NOSYSTEM": "1"})
+        self.repo = Path(root, "repo")
+        git(root, "init", "-q", "-b", "main", "repo")
         (self.repo / "module.py").write_text("VALUE = 1\n")
         self._git("add", "module.py")
-        self._git("commit", "-q", "--no-gpg-sign", "-m", "init")
+        self._git("commit", "-q", "-m", "init")
         self._git("tag", "--no-sign", "-a", "v1.0.0", "-m", "v1.0.0")
         (self.repo / "MIRRORS").write_text("https://pypi.org/project/example/\n")
 
     def _git(self, *argv: str) -> None:
-        subprocess.run([GIT, *argv], cwd=self.repo, check=True, capture_output=True)
+        git(str(self.repo), *argv)
 
     def _built(self) -> bool:
         """
@@ -86,8 +72,7 @@ class TestPublishDirtyTree(unittest.TestCase):
           The file that exists once git has run the program which the
           repository's own configuration names as monitor and as filter.
         """
-        marker = self.repo.parent / f"{self.repo.name}.ran"
-        self.addCleanup(marker.unlink, missing_ok=True)
+        marker = self.repo.parent / "ran"
         program = self.repo / ".git" / "program.sh"
         program.write_text(f"#!/bin/sh\ntouch {marker}\ncat\n")
         program.chmod(0o755)
