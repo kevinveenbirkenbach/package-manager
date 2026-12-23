@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.20.0] - 2026-12-23
+
+Added:
+
+- Release: *--prepare* writes the next version into your pull request
+- Release: *--finish* tags and publishes it after the merge
+- Docs: requirement 005 explains a release through a pull request
+
+Changed:
+
+- Release: a main that *.github/repository.yml* closes stops the one-step way
+- Release: *--close* and *branch close* stop there too, before any change
+- Release: lines that start with *#* stay in the text of the tag
+
+Fixed:
+
+- Cleanup: a worktree with a folder that git cannot open is kept
+- Cleanup: a secret that the *worktree-fini* hook writes keeps the worktree
+- Release: a refused text or version file leaves nothing half written
+- CLI: a preview shows control characters as text
+- Release: a refused push to main prints commands that lose no commit
+
+Upgrade notes:
+
+- A changelog needs a tag for its newest version before *--prepare* works
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Release, Cleanup
+
 ## [2.19.0] - 2026-12-23
 
 Added:

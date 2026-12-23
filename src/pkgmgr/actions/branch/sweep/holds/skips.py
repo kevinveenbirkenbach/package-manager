@@ -106,6 +106,20 @@ def _ignored_loss(repo: Repo, tree: str) -> str | None:
     return f"ignored {found[0]}{more}"
 
 
+def new_loss(repo: Repo, item: Item) -> str | None:
+    """
+    Args:
+        repo: the planned repository.
+        item: an item whose clean-up hook has just run.
+
+    Returns:
+        The mount or ignored file of its worktree that would be lost and that
+        the plan did not name, else None.
+    """
+    loss = losses.mounted(item.worktree) or _ignored_loss(repo, item.worktree)
+    return loss if loss and loss not in item.reason else None
+
+
 def _submodule_loss(item: Item) -> str | None:
     if SUBMODULES in item.reason:
         return None

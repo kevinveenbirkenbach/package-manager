@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+from collections.abc import Callable
 
 import yaml
 
@@ -22,11 +23,14 @@ def version_literal(name: str) -> re.Pattern[str]:
     return re.compile(rf"""(?m)^(\s*{re.escape(name)}\s*=\s*["'])([^"']+)(["'])""")
 
 
-def dynamic_version_source(pyproject_path: str, data: dict) -> tuple[str, str] | None:
+def dynamic_version_source(
+    pyproject_path: str, data: dict, exists: Callable[[str], bool]
+) -> tuple[str, str] | None:
     """
     Args:
         pyproject_path: the pyproject.toml file.
         data: its parsed content.
+        exists: tells whether the checkout or commit that is read has a file.
 
     Returns:
         (module file, attribute name) that setuptools reads the version from
@@ -51,43 +55,64 @@ def dynamic_version_source(pyproject_path: str, data: dict) -> tuple[str, str] |
     root = os.path.dirname(os.path.abspath(pyproject_path))
     for candidate in (f"{base}.py", os.path.join(base, "__init__.py")):
         path = os.path.join(root, candidate)
-        if os.path.isfile(path):
+        if exists(path):
             return path, name
     return None
 
 
-def read_pyproject_version(repo_dir: str) -> str | None:
+def pyproject_version(path: str, read: Callable[[str], str]) -> str | None:
     """
-    Read the version from pyproject.toml in repo_dir, if present.
+    Args:
+        path: the pyproject.toml file.
+        read: returns the text of a file of the checkout or of a commit, empty
+            when it is not there.
 
-    Expects a PEP 621-style [project] table with a 'version' field, or a
-    dynamic version that setuptools reads from a module attribute
-    (dynamic_version_source()).
+    Returns:
+        The version of the PEP 621-style [project] table, or the dynamic one
+        that setuptools reads from a module attribute
+        (dynamic_version_source()); None without either.
+
+    Raises:
+        ValueError: the file is not TOML.
     """
-    paths = resolve_repo_paths(repo_dir)
-    path = paths.pyproject_toml
-    if not os.path.isfile(path):
-        return None
-
     try:
-        import tomllib  # Python 3.11+
+        import tomllib
     except ImportError:
         import tomli as tomllib  # type: ignore
 
+    data = tomllib.loads(read(path))
+    version = (data.get("project") or {}).get("version")
+    if version:
+        return str(version).strip()
+    source = dynamic_version_source(path, data, lambda name: bool(read(name)))
+    if source is None:
+        return None
+    match = version_literal(source[1]).search(read(source[0]))
+    return match.group(2).strip() if match else None
+
+
+def read_pyproject_version(repo_dir: str) -> str | None:
+    """
+    Args:
+        repo_dir: the checkout.
+
+    Returns:
+        The version its pyproject.toml declares; None when it declares none, or
+        when a file cannot be read.
+    """
+    path = resolve_repo_paths(repo_dir).pyproject_toml
+    if not os.path.isfile(path):
+        return None
+
+    def read(name: str) -> str:
+        if not os.path.isfile(name):
+            return ""
+        with open(name, encoding="utf-8") as f:
+            return f.read()
+
     try:
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
-        project = data.get("project") or {}
-        version = project.get("version")
-        if version:
-            return str(version).strip()
-        source = dynamic_version_source(path, data)
-        if source is None:
-            return None
-        with open(source[0], encoding="utf-8") as f:
-            match = version_literal(source[1]).search(f.read())
-        return match.group(2).strip() if match else None
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return pyproject_version(path, read)
+    except (OSError, ValueError):
         return None
 
 

@@ -15,6 +15,7 @@ from ..held import _common_dir, _held_branches, foreign_hold, holds_or_error
 from ..nofollow import remove_tree
 from . import probes
 from .classify import _snapshot
+from .holds.skips import new_loss
 from .keeps import _config_keeps, _local_upstreams, _opted_out
 from .model import CLEANUP_IMAGE, NOT_LINKED, REMOTE_BRANCH, VOLUMES, Item, Repo
 from .probes import _busy, _describe, _git
@@ -234,7 +235,7 @@ def _teardown(repo: Repo, item: Item, notes: list[str]) -> str | None:
     """
     if f"hook:{FINI_HOOK}" in item.actions:
         _run_fini_hook(repo, item.worktree)
-        changed = _changed_by_hook(repo, item)
+        changed = _changed_by_hook(repo, item) or new_loss(repo, item)
         if changed:
             return f"skipped: changed during {FINI_HOOK} ({changed})"
     for project in item.compose_projects:

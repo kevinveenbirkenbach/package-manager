@@ -62,6 +62,11 @@ class LossFixture(WorktreeFixture):
 
 
 class TestIgnoredFiles(LossFixture, unittest.TestCase):
+    def _lock_data_directory(self) -> None:
+        locked = os.path.dirname(self._write(self.merged_wt, "data", "pg", "base"))
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o700)
+
     def test_what_nothing_brings_back_keeps_the_worktree(self) -> None:
         self._ignore(".env", ".state/", "data/", "bare/")
         tree = self.merged_wt
@@ -89,13 +94,29 @@ class TestIgnoredFiles(LossFixture, unittest.TestCase):
     @unittest.skipIf(os.geteuid() == 0, "root reads a mode 0 directory")
     def test_an_unreadable_ignored_directory_keeps_the_worktree(self) -> None:
         self._ignore("data/")
-        locked = os.path.dirname(self._write(self.merged_wt, "data", "pg", "base"))
-        os.chmod(locked, 0)
-        self.addCleanup(os.chmod, locked, 0o700)
+        self._lock_data_directory()
 
         item = self._merged()
 
         self.assertIn("data/pg", item.skip or "")
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a mode 0 directory")
+    def test_an_unreadable_untracked_directory_keeps_the_worktree(self) -> None:
+        os.makedirs(os.path.join(self.merged_wt, "empty"))
+        self.assertTrue(self._merged().eligible)
+
+        self._lock_data_directory()
+
+        item = self._merged()
+
+        self.assertFalse(item.eligible)
+        self.assertEqual((item.worktree_state, item.untracked), ("changed", 1))
+
+        self._ignore("data/pg/")
+
+        self.assertIn("data/pg", self._merged().skip or "")
+        pins = self._pinned(DISPOSABLE, ["data/pg"])
+        self.assertTrue(self._merged(hooks=pins).eligible)
 
     def test_caches_dependencies_and_links_do_not_keep_it(self) -> None:
         self._ignore("node_modules/", ".venv/", ".cache/", "__pycache__/", "*.pyc")
@@ -166,6 +187,15 @@ class TestIgnoredFiles(LossFixture, unittest.TestCase):
 
         self._purge("dirty", "y")
         self.assertFalse(os.path.exists(self.dirty_wt))
+
+    def test_control_characters_of_a_file_name_are_printed_escaped(self) -> None:
+        self._ignore("data/")
+        self._write(self.dirty_wt, "data", "\x1b[2J", ".env")
+
+        said = self._purge("dirty", "n")
+
+        self.assertIn("\\x1b[2J", said)
+        self.assertNotIn("\x1b", said)
 
     def test_a_mount_below_the_worktree_keeps_it_even_in_a_purge(self) -> None:
         points = [os.path.join(tree, "m") for tree in (self.merged_wt, self.dirty_wt)]

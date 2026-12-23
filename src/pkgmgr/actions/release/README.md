@@ -36,7 +36,7 @@ All steps support **preview (dry-run)** mode.
 
 If present, the following files are updated automatically:
 
-- `pyproject.toml`
+- `pyproject.toml`, or the module it names for the version
 - `CHANGELOG.md`
 - `flake.nix`
 - `PKGBUILD`
@@ -57,6 +57,55 @@ The release workflow enforces strict Git safety guarantees:
   none of them: a server that refuses the branch gets no tag either
 - `git push --tags` is intentionally **not** used
 - The floating `latest` tag is force-pushed only when required
+
+---
+
+## Releasing Through a Pull Request (`--prepare`, `--finish`)
+
+Where the main branch changes only through pull requests, a release takes two
+steps and never pushes to main:
+
+1. On the branch of the pull request, `pkgmgr release minor --prepare` writes
+   the version and its changelog entry and stages them. Commit them together
+   with the change. Nothing is committed, tagged or pushed for you.
+2. After the merge, `pkgmgr release --finish` on the main branch pulls, puts
+   the version tag on the commit that brought the newest entry of
+   `CHANGELOG.md`, moves `latest` and publishes. Version and text come from that
+   entry.
+
+What to expect:
+
+- `--prepare` stops before its first change when one of the files it writes has
+  changes that are not staged or is reached through a symbolic link, when
+  `pyproject.toml` or `Cargo.toml` declares a version it cannot replace, or when
+  the server has no tag for the newest version in `CHANGELOG.md` yet
+- `--finish` stops without a tag when the server has the version already, when
+  your main is not the main of the server, or when `pyproject.toml` or a
+  packaging file names another version. Correct that through a second pull
+  request: the tag then marks the first commit whose files agree
+- When two pull requests each brought an entry, `--finish` names both versions
+  and tags neither, also when they are the same. Join the entries under the
+  higher version; the tag then marks the merge that did it. Two entries that are
+  equal word for word become one in the merge, so give each a text of its own
+- When main has moved on since the merge, the tag still marks the merge. The
+  package is not uploaded then, because the checkout would build something else;
+  the output names the two commands that do it
+- A later pull request that changes the text of the entry moves the tag to its
+  own merge, with everything that was merged in between
+- When GitHub rebases a pull request, its commits reach main one by one, and the
+  tag marks the one with the version. Write the version last, or name the tree
+  you tested with `--expect-tree`: then the commit with that tree gets the tag
+- After a failed push, run `--finish` again: it sends the same tag, also to a
+  mirror that failed, moves `latest` and publishes. When only `latest` cannot
+  be moved, the release is done, and the output names the two commands that do it
+- A release goes to `origin`. Where main follows a remote of another name, as in
+  a fork, `--finish` stops; release in a clone of the repository itself
+- When `.github/repository.yml` closes the main branch for everybody, the
+  one-step release, `--close` and `pkgmgr branch close` stop there before they
+  change anything. Where it exempts somebody, the server decides
+- When only the server refuses main, the one-step release leaves its commit and
+  tag in your checkout and prints the commands that bring them through a pull
+  request
 
 ---
 
@@ -152,6 +201,7 @@ Pins the release to an audited tree:
   files) that exists but is untracked is not part of the audited tree,
   so it aborts the release the same way
 - With `--retry` the check runs before anything is pushed
+- With `--finish` it is the tree of the commit that gets the tag
 
 ---
 

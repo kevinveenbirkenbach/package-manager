@@ -39,6 +39,24 @@ def update_module_version(
     print(f"Updated {name} in {path} to {new_version}")
 
 
+def version_module(pyproject_path: str) -> str | None:
+    """
+    Args:
+        pyproject_path: the pyproject.toml of a repository.
+
+    Returns:
+        The module file that holds the version when pyproject.toml reads it
+        from there, else None.
+    """
+    try:
+        with open(pyproject_path, "rb") as f:
+            data = tomllib.load(f)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+    source = dynamic_version_source(pyproject_path, data, os.path.isfile)
+    return source[0] if source else None
+
+
 def update_pyproject_version(
     pyproject_path: str, new_version: str, preview: bool = False
 ) -> None:
@@ -55,7 +73,7 @@ def update_pyproject_version(
 
     data = tomllib.loads(content)
     project = data.get("project")
-    source = dynamic_version_source(pyproject_path, data)
+    source = dynamic_version_source(pyproject_path, data, os.path.isfile)
     if source is not None:
         update_module_version(*source, new_version, preview)
         return

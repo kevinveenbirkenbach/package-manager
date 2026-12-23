@@ -4,6 +4,8 @@ import fnmatch
 import os
 import re
 
+from pkgmgr.core.text import visible
+
 from ..model import MOUNTS_UNREADABLE
 from ..probes import _git, _inside
 
@@ -205,7 +207,7 @@ def ignored(tree: str, disposable: list[str]) -> list[str]:
     records = _git(list(IGNORED), tree).split("\0")
     paths = sorted(record[2:].rstrip("/") for record in records if record)
     found = (_loss(tree, path, disposable) for path in paths if path not in disposable)
-    return [loss for loss in found if loss]
+    return [visible(loss) for loss in found if loss]
 
 
 def _loss(tree: str, relative: str, disposable: list[str]) -> str | None:

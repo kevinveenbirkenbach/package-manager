@@ -339,6 +339,27 @@ class ReleaseOutcomeTests(unittest.TestCase):
 
         self.assertEqual(self.released, [])
 
+    def test_a_prepared_version_needs_no_type(self) -> None:
+        self.assertEqual(self._run("--finish", "--string", "one")[0], 0)
+        code, out, _ = self._run("patch", "one", "--finish")
+
+        self.assertEqual((code, self.released), (0, ["one", "one"]))
+        self.assertIn("Ignoring release_type 'patch'", out)
+
+    def test_options_that_do_not_fit_together_release_nothing(self) -> None:
+        for options in (
+            "--prepare --close",
+            "--prepare --expect-tree 0",
+            "--prepare --finish",
+            "--finish --close",
+            "--finish --message Fix",
+            "--finish --retry",
+        ):
+            with self.subTest(options=options):
+                self.assertEqual(self._run("patch", "one", *options.split())[0], 2)
+
+        self.assertEqual(self.released, [])
+
 
 if __name__ == "__main__":
     unittest.main()

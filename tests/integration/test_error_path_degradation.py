@@ -576,12 +576,11 @@ class TestCliRepoDirDegradation(unittest.TestCase):
     def test_release_skips_unresolvable_directory(self) -> None:
         import pkgmgr.cli.commands.release as mod
 
+        args = SimpleNamespace(list=False, release_type="patch", message=None)
         buf = io.StringIO()
-        with (
-            patch.object(mod, "get_repo_identifier", return_value="demo"),
-            patch("sys.stdout", buf),
-        ):
-            mod.handle_release(SimpleNamespace(list=False), self._ctx(), ["demo"])
+        named = patch.object(mod, "get_repo_identifier", return_value="demo")
+        with named, patch("sys.stdout", buf):
+            mod.handle_release(args, self._ctx(), ["demo"])
         self.assertIn("failed to resolve directory", buf.getvalue())
 
     def test_repos_path_reports_unresolvable_directory(self) -> None:

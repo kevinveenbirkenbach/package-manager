@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pkgmgr.core.git import run
+import os
+
+from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.commands import (
     fetch,
     ff_to_upstream,
@@ -8,6 +10,8 @@ from pkgmgr.core.git.commands import (
     tag_force_annotated,
 )
 from pkgmgr.core.git.queries import get_upstream_remote, list_tags
+
+MAIN_BRANCHES = ("main", "master")
 
 
 def ensure_clean_and_synced(*, preview: bool = False) -> None:
@@ -36,13 +40,26 @@ def ensure_clean_and_synced(*, preview: bool = False) -> None:
     ff_to_upstream(cwd=".", preview=preview)
 
 
-def ensure_head_tree(expected: str | None) -> None:
+def server_refs(*patterns: str) -> dict[str, str]:
+    """
+    Args:
+      patterns: the refs to ask origin for.
+
+    Returns:
+      Each of them that is there with its commit, also behind an annotated tag.
+    """
+    listed = run(["ls-remote", "origin", *patterns])
+    pairs = (line.partition("\t") for line in listed.split("\n") if line)
+    return {ref.removesuffix("^{}"): commit for commit, _, ref in pairs}
+
+
+def ensure_tree(commit: str, expected: str | None) -> None:
     if expected is None:
         return
-    actual = run(["rev-parse", "HEAD^{tree}"])
+    actual = run(["rev-parse", f"{commit}^{{tree}}"])
     if actual != expected:
         raise RuntimeError(
-            f"HEAD tree {actual} is not the expected tree {expected}; "
+            f"{commit} tree {actual} is not the expected tree {expected}; "
             "refusing to release an unaudited tree"
         )
 
@@ -51,7 +68,7 @@ def ensure_inputs_tracked(expected: str | None, files: list[str]) -> None:
     """
     Args:
       expected: the audited tree sha, or None to skip the check.
-      files: existing files the release writes or stages.
+      files: files the release writes or stages.
 
     Raises:
       RuntimeError: one of the files is not tracked, so its content is
@@ -65,6 +82,56 @@ def ensure_inputs_tracked(expected: str | None, files: list[str]) -> None:
             f"Release inputs not in the audited tree {expected}:\n{untracked}\n"
             "refusing to release unaudited content"
         )
+
+
+def ensure_no_edits(files: list[str]) -> None:
+    """
+    Args:
+      files: files the release writes and stages, also missing ones.
+
+    Raises:
+      RuntimeError: one of them has changes that are not staged or was deleted;
+        that would be staged with the version, or it is left from a try that
+        failed.
+    """
+    edited = run(["diff", "--name-only", "--", *files]) if files else ""
+    if edited:
+        raise RuntimeError(
+            "The version is written into these files, and they have changes that are "
+            f"not staged:\n{edited}\nStage those changes or take them back, then "
+            "repeat."
+        )
+
+
+def ensure_no_links(files: list[str]) -> None:
+    """
+    Args:
+      files: files a prepared release writes and stages, also missing ones.
+
+    Raises:
+      RuntimeError: one of them is a symbolic link or lies behind one; git would
+        not stage the version in the file it leads to.
+    """
+    links = [name for name in files if os.path.realpath(name) != os.path.abspath(name)]
+    if links:
+        raise RuntimeError(
+            "A pull request can bring the version only in files, and symbolic links "
+            f"lead to these: {', '.join(links)}. Put the files themselves there, then "
+            "repeat."
+        )
+
+
+def without_ignored(files: list[str]) -> list[str]:
+    """
+    Args:
+      files: files the release has written.
+
+    Returns:
+      Those that git may stage; the Cargo.lock of a library is often ignored.
+    """
+    listing = ["ls-files", "--others", "--ignored", "--exclude-standard", "--", *files]
+    ignored = run(listing).splitlines() if files else []
+    return [name for name in files if os.path.relpath(name) not in ignored]
 
 
 def _parse_v_tag(tag: str) -> tuple[int, ...] | None:
@@ -144,3 +211,25 @@ def update_latest_tag(new_tag: str, *, preview: bool = False) -> None:
         preview=preview,
     )
     push("origin", "latest", force=True, preview=preview)
+
+
+def move_latest(tag: str, *, only_highest: bool, preview: bool) -> None:
+    """
+    Args:
+        tag: the version tag that was just released.
+        only_highest: leave `latest` where it is when the checkout has a higher
+            version tag; not needed after a comparison with those of the server.
+        preview: only print the commands.
+    """
+    try:
+        if not only_highest or is_highest_version_tag(tag):
+            update_latest_tag(tag, preview=preview)
+        else:
+            print(f"[INFO] Skipping 'latest' update (tag {tag} is not the highest).")
+    except GitRunError as exc:
+        print(f"[WARN] Failed to update floating 'latest' tag for {tag}: {exc}")
+        print(
+            "The release itself is done. Once that is solved, move the tag with:\n"
+            f"  git tag -f -a -m latest latest '{tag}^{{}}' &&\n"
+            "  git push --force origin refs/tags/latest"
+        )

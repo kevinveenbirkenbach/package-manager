@@ -5,6 +5,8 @@ import re
 import sys
 from datetime import datetime
 
+from pkgmgr.core.version.semver import SemVer
+
 from .changelog_lint import (
     ChangelogLintError,
     lint_changelog_context,
@@ -15,6 +17,34 @@ from .editor import _open_editor_for_changelog
 
 H1_RE = re.compile(r"^#\s+\S", re.MULTILINE)
 H2_RE = re.compile(r"^##\s+\S", re.MULTILINE)
+RELEASE_RE = re.compile(
+    r"^##\s+\[(v?\d+\.\d+\.\d+)\][^\n]*(.*?)(?=^##\s|\Z)", re.MULTILINE | re.DOTALL
+)
+
+
+def newest_entry(changelog: str) -> tuple[SemVer, str] | None:
+    """
+    Args:
+        changelog: the text of a Markdown changelog.
+
+    Returns:
+        The version of its newest release and the text of that entry, or None
+        when it names no release.
+    """
+    found = RELEASE_RE.search(changelog)
+    return (SemVer.parse(found.group(1)), found.group(2).strip()) if found else None
+
+
+def named_versions(changelog: str) -> list[SemVer]:
+    """
+    Args:
+        changelog: the text of a Markdown changelog.
+
+    Returns:
+        The version of every entry, in the order of the file; one that has two
+        entries stands there twice.
+    """
+    return [SemVer.parse(entry.group(1)) for entry in RELEASE_RE.finditer(changelog)]
 
 
 def _at_end_of_file(entry: str) -> str:

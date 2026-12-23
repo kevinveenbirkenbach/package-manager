@@ -383,6 +383,13 @@ to merge the branch into the main branch and delete it here and on origin.
 stays done and the exit code is 1. When the upload to PyPI fails, the release
 stays done too, and `pkgmgr publish` repeats only the upload.
 
+Where the main branch changes only through pull requests, release in two steps.
+`pkgmgr release minor --prepare` writes the version and its changelog entry into
+your branch, so they are reviewed and tested with the change. After the merge,
+`pkgmgr release --finish` on the main branch sets the version tag and publishes,
+without a push to main. The [release documentation](src/pkgmgr/actions/release/README.md)
+says what happens when main has moved on or the server refuses something.
+
 ---
 
 ### Verified repositories

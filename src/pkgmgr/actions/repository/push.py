@@ -65,7 +65,8 @@ def _lost(target: Target, plan: _Push, url: str, old: str) -> set[str]:
 def _refuse_lost(target: Target, plan: _Push, url: str, old: str) -> None:
     lost = _lost(target, plan, url, old)
     if lost:
-        rewrite_helps = not _lost(target, replace(plan, rewrite=True), url, old)
+        rewritten = replace(plan, rewrite=True)
+        rewrite_helps = not plan.refs and not _lost(target, rewritten, url, old)
         raise PushRefusedError(
             f"{redact_urls(url)}: {len(lost)} commit(s) exist only there, "
             "not overwritten: "
@@ -89,7 +90,8 @@ def push_branch(
       extra_args: flags appended to every `git push`.
       sign: refuse an unpushed, unsigned HEAD; False pushes it as it is.
       refs: extra refs (e.g. a release tag) pushed to every URL, together
-        with the branch or not at all.
+        with the branch or not at all; when the first URL refuses them, no other
+        gets them.
       rewrite: replace commits of the old canonical tip; the fetch URL skips
         the check for lost commits, mirrors only refuse commits the old tip
         never had.
@@ -112,6 +114,8 @@ def push_branch(
         for index, url in enumerate(ordered):
             if not _push_url(target, plan, index, url):
                 failed.append(url)
+                if refs and index == 0:
+                    break
     if failed:
         raise PushRefusedError(
             f"{repo_dir}: push failed for {redact_urls(', '.join(failed))}"

@@ -260,17 +260,24 @@ class TestCleanupScopes(WorktreeFixture, unittest.TestCase):
         self.assertTrue(os.path.isdir(path))
 
     def test_fini_hook_output_keeps_the_worktree(self) -> None:
-        path = self._pushed_worktree("dumps", None)
-        pins = self._fini_pins(["touch", "{path}/dump.sql"])
-        plan = self._plan(host_ns=True, cwds={}, scope="worktree", hooks=pins)
-        item = self._items(plan)["dumps"]
+        with open(os.path.join(self.repo, ".git", "info", "exclude"), "a") as fh:
+            fh.write(".env\n")
+        for branch, written, reason in (
+            ("dumps", "dump.sql", "dirty: 1 paths"),
+            ("leaves", ".env", "ignored .env looks like a secret"),
+        ):
+            with self.subTest(written=written):
+                path = self._pushed_worktree(branch, None)
+                pins = self._fini_pins(["touch", f"{{path}}/{written}"])
+                plan = self._plan(host_ns=True, cwds={}, scope="worktree", hooks=pins)
+                item = self._items(plan)[branch]
 
-        self._execute(plan, item)
+                self._execute(plan, item)
 
-        self.assertEqual(
-            item.result, "skipped: changed during worktree-fini (dirty: 1 paths)"
-        )
-        self.assertTrue(os.path.isfile(os.path.join(path, "dump.sql")))
+                self.assertEqual(
+                    item.result, f"skipped: changed during worktree-fini ({reason})"
+                )
+                self.assertTrue(os.path.isfile(os.path.join(path, written)))
 
     @unittest.skipUnless(shutil.which("make"), "make is not available")
     def test_makefile_hooks_never_run_unpinned(self) -> None:
