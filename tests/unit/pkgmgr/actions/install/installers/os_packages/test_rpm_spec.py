@@ -71,22 +71,25 @@ class RpmBuildTests(unittest.TestCase):
         root = Path(isolated_root(self, {}))
         self.repo = root / "demo"
         self.repo.mkdir()
-        self.packages = root / "home" / "rpmbuild" / "RPMS" / "noarch"
+        self.home = root / "home"
+        self.packages = self.home / "rpmbuild" / "RPMS" / "noarch"
         self.packages.mkdir(parents=True)
         for name in (BUILT, "demo-0.9-1.noarch.rpm", "sibling-1.0-1.noarch.rpm"):
             earlier = self.packages / name
             earlier.touch()
             os.utime(earlier, (0, 0))
 
-    def _install(self, spec: str) -> list[list[str]]:
+    def _install(self, spec: str, name: str) -> list[list[str]]:
         """
         Args:
             spec: the name of the repository's .spec file.
+            name: the package name that file holds.
 
         Returns:
             The programs that were called; the build writes BUILT.
         """
-        (self.repo / spec).write_text("Name: demo\nVersion: 1.0\n", encoding="utf-8")
+        text = f"Name: {name}\nVersion: 1.0\n"
+        (self.repo / spec).write_text(text, encoding="utf-8")
         build = f"echo built > '{self.packages / BUILT}'"
         calls = fake_programs(self, {"sudo": "", "dnf": "", "rpmbuild": build})
         with redirect_stdout(io.StringIO()):
@@ -97,7 +100,7 @@ class RpmBuildTests(unittest.TestCase):
 
     def test_only_the_packages_of_this_build_are_installed(self) -> None:
         self.assertEqual(
-            self._install("demo.spec"),
+            self._install("demo.spec", "demo"),
             [
                 ["sudo", "dnf", "builddep", "-y", "./demo.spec"],
                 ["rpmbuild", "-ba", "./demo.spec"],
@@ -108,8 +111,23 @@ class RpmBuildTests(unittest.TestCase):
     def test_a_file_name_is_never_taken_for_a_command(self) -> None:
         spec = "a;:>injected;$(:>injected).spec"
 
-        self.assertIn(["rpmbuild", "-ba", f"./{spec}"], self._install(spec))
+        self.assertIn(["rpmbuild", "-ba", f"./{spec}"], self._install(spec, "demo"))
         self.assertFalse((self.repo / "injected").exists())
+
+    def test_the_sources_are_packed_under_a_plain_name(self) -> None:
+        self._install("demo.spec", "demo")
+
+        packed = self.home / "rpmbuild" / "SOURCES" / "demo-1.0.tar.gz"
+        self.assertTrue(packed.is_file())
+
+    def test_a_package_name_with_a_path_replaces_no_other_folder(self) -> None:
+        kept = self.home / "kept-1.0" / "notes"
+        kept.parent.mkdir()
+        kept.touch()
+
+        self._install("demo.spec", "../../kept")
+
+        self.assertTrue(kept.exists())
 
 
 if __name__ == "__main__":

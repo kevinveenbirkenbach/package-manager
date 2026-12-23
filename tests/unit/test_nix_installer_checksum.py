@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import hashlib
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+LIB = Path(__file__).resolve().parents[2] / "scripts" / "nix" / "lib"
+BOOTSTRAP = (
+    "set -euo pipefail; NIX_INSTALL_URL=$2; "
+    'source "$1/bootstrap_config.sh"; source "$1/install.sh"; '
+    '[[ -z "$3" ]] || NIX_INSTALL_SHA256=$3; install_nix_with_retry no-daemon'
+)
+INSTALLER = "echo the installer ran with $1\n"
+
+
+class NixInstallerChecksumTests(unittest.TestCase):
+    def _install(self, checksum: str) -> subprocess.CompletedProcess[str]:
+        """
+        Args:
+            checksum: the expected SHA-256 of the installer; empty for the one of
+                the release that the scripts name.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            installer = Path(tmp, "install")
+            installer.write_text(INSTALLER, encoding="utf-8")
+            return subprocess.run(
+                ["bash", "-c", BOOTSTRAP, "bash", LIB, installer.as_uri(), checksum],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_the_expected_installer_runs(self) -> None:
+        result = self._install(hashlib.sha256(INSTALLER.encode()).hexdigest())
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("the installer ran with --no-daemon", result.stdout)
+
+    def test_another_installer_is_not_run(self) -> None:
+        for checksum in ("0" * 64, "no checksum", ""):
+            with self.subTest(checksum=checksum):
+                result = self._install(checksum)
+
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("the installer ran", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from pkgmgr.actions.publish import PublishError
 from pkgmgr.cli.commands.publish import handle_publish
-from tests.support.cli import context_of, run_cli
+from tests.support.cli import context_of, repositories_of, run_cli
 from tests.support.git_sandbox import AUTHOR, git, isolated_root
 
 
@@ -22,10 +22,7 @@ class TestHandlePublish(unittest.TestCase):
 class PublishOutcomeTests(unittest.TestCase):
     def setUp(self):
         self.root = isolated_root(self, AUTHOR)
-        self.repos = [
-            {"provider": "github.com", "account": "acme", "repository": name}
-            for name in ("one", "two")
-        ]
+        self.repos = repositories_of("acme", "one", "two")
         for name in ("one", "two"):
             repo = self._path(name)
             repo.mkdir(parents=True)

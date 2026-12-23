@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import os
+import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -10,11 +11,27 @@ from unittest.mock import patch
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
+from tests.support.git_sandbox import isolated_root
 
 
 class Terminal(io.StringIO):
     def isatty(self) -> bool:
         return True
+
+
+def repositories_of(account: str, *names: str) -> list[dict[str, Any]]:
+    """
+    Args:
+        account: the owner on github.com.
+        names: the repositories of this owner.
+
+    Returns:
+        One config entry per name.
+    """
+    return [
+        {"provider": "github.com", "account": account, "repository": name}
+        for name in names
+    ]
 
 
 def context_of(
@@ -63,3 +80,20 @@ def run_cli(
         except SystemExit as exc:
             code = exc.code
     return code, out.getvalue(), err.getvalue()
+
+
+class CheckoutCase(unittest.TestCase):
+    """
+    Attributes:
+        root: a directory of its own, also the current directory.
+        checkout: the empty checkout of the only repository, `alice/demo`.
+    """
+
+    def setUp(self) -> None:
+        self.root = isolated_root(self, {})
+        self.checkout = os.path.join(self.root, "github.com", "alice", "demo")
+        os.makedirs(self.checkout)
+
+    def _run(self, *argv: str) -> tuple[int, str, str]:
+        repositories = repositories_of("alice", "demo")
+        return run_cli([*argv], context_of(repositories, self.root, self.root))

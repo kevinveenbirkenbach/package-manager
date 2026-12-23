@@ -11,7 +11,9 @@ VERSION="${GITHUB_REF#refs/tags/}"
 echo "Current version tag: ${VERSION}"
 
 echo "Collecting all version tags..."
-ALL_V_TAGS="$(git tag --list 'v*' || true)"
+STABLE_BEFORE="$(git ls-remote origin refs/tags/stable | cut -f1)"
+git fetch --force --tags origin
+ALL_V_TAGS="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
 
 if [[ -z "${ALL_V_TAGS}" ]]; then
   echo "No version tags found. Skipping stable update."
@@ -34,10 +36,12 @@ fi
 echo "Current version ${VERSION} IS the highest version."
 echo "Updating 'stable' tag..."
 
-git tag -d stable 2>/dev/null || true
-git push origin :refs/tags/stable || true
-
-git tag stable "$GITHUB_SHA"
-git push origin stable
+if ! git push --force-with-lease="refs/tags/stable:${STABLE_BEFORE}" origin "${GITHUB_SHA}:refs/tags/stable"; then
+  if [[ "$(git ls-remote origin refs/tags/stable | cut -f1)" == "${STABLE_BEFORE}" ]]; then
+    exit 1
+  fi
+  echo "Another release moved 'stable' meanwhile. Checking again..."
+  exec bash "$0"
+fi
 
 echo "Stable tag updated to ${VERSION}."

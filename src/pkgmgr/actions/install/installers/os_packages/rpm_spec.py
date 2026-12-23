@@ -11,16 +11,20 @@ This installer:
 
 It targets RPM-based systems (Fedora / RHEL / CentOS / Rocky / Alma, etc.).
 """
+
 from __future__ import annotations
 
 import glob
 import os
+import re
 import shutil
 import tarfile
 
 from pkgmgr.actions.install.context import RepoContext
 from pkgmgr.actions.install.installers.base import BaseInstaller
 from pkgmgr.core.command.run import run_command
+
+PLAIN_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+~^-]*")
 
 
 class RpmSpecInstaller(BaseInstaller):
@@ -134,11 +138,23 @@ class RpmSpecInstaller(BaseInstaller):
         Prepare a source tarball in <HOME>/rpmbuild/SOURCES that matches
         the Name/Version in the .spec file.
         """
+        if ctx.preview:
+            print(
+                f"[Preview] Would prepare an RPM source tarball from '{ctx.repo_dir}'."
+            )
+            return
+
         parsed = self._parse_name_version(spec_path)
         if parsed is None:
             return
 
         name, version = parsed
+        if not all(PLAIN_VALUE.fullmatch(value) for value in parsed):
+            print(
+                f"[Warning] '{spec_path}' names {name!r} in version {version!r}, "
+                "which is no plain file name. Skipping RPM source tarball preparation."
+            )
+            return
         topdir = self._rpmbuild_topdir()
         self._ensure_rpmbuild_tree(topdir)
 
@@ -200,7 +216,9 @@ class RpmSpecInstaller(BaseInstaller):
         """
         if shutil.which("dnf") is not None:
             cmd = ["sudo", "dnf", "builddep", "-y", spec]
-        elif shutil.which("yum-builddep") is not None or shutil.which("yum") is not None:
+        elif (
+            shutil.which("yum-builddep") is not None or shutil.which("yum") is not None
+        ):
             cmd = ["sudo", "yum-builddep", "-y", spec]
         else:
             print(

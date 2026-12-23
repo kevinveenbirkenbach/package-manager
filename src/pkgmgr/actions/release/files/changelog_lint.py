@@ -62,7 +62,9 @@ def lint_changelog_entry(reference_path: str, entry: str) -> list[str]:
     return _builtin_lint(document)
 
 
-def lint_changelog_context(reference_path: str, existing: str, merged: str) -> list[str]:
+def lint_changelog_context(
+    reference_path: str, existing: str, merged: str
+) -> list[str]:
     """Return the findings *merged* has beyond those *existing* already has.
 
     Args:
@@ -79,7 +81,9 @@ def lint_changelog_context(reference_path: str, existing: str, merged: str) -> l
         return []
     known = Counter(
         _LOCATION.sub("", finding)
-        for finding in (_markdownlint(reference_path, existing) if existing.strip() else [])
+        for finding in (
+            _markdownlint(reference_path, existing) if existing.strip() else []
+        )
     )
     new: list[str] = []
     for finding in _markdownlint(reference_path, merged):

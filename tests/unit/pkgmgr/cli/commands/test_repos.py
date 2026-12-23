@@ -1,171 +1,99 @@
-"""
-Unit tests for pkgmgr.cli.commands.repos
-
-We focus on the behaviour of handle_repos_command(...) for the "path" and
-"shell" commands.
-
-Goals:
-
-  * "path" should:
-      - print repo["directory"] if present, with "~" expanded
-      - print the path below the repositories base directory otherwise
-      - handle "no selected repos" gracefully
-
-  * "shell" should:
-      - call run_command(...) with cwd set to the same directory
-"""
-
 from __future__ import annotations
 
-import io
 import os
 import unittest
-from contextlib import redirect_stdout
-from types import SimpleNamespace
-from typing import Any
 from unittest.mock import patch
 
-from pkgmgr.cli.commands.repos import handle_repos_command
-from pkgmgr.cli.context import CLIContext
-
-Repository = dict[str, Any]
+from tests.support.cli import context_of, repositories_of, run_cli
+from tests.support.git_sandbox import isolated_root
 
 
-class TestReposCommand(unittest.TestCase):
-    def _make_ctx(self, repositories: list[Repository]) -> CLIContext:
-        """
-        Helper to build a minimal CLIContext for tests.
-        """
-        return CLIContext(
-            config_merged={},
-            repositories_base_dir="/base/dir",
-            all_repositories=repositories,
-            binaries_dir="/bin/dir",
-            user_config_path="~/.config/pkgmgr/config.yaml",
-        )
+class ReposCommandCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = isolated_root(self, {})
+        self.repos = repositories_of("acme", "one", "two")
 
-    # ------------------------------------------------------------------
-    # "path" command tests
-    # ------------------------------------------------------------------
+    def _path(self, name: str) -> str:
+        return os.path.join(self.root, "github.com", "acme", name)
 
-    def _printed_path(self, **settings: str) -> str:
-        repo = {
-            "provider": "github.com",
-            "account": "kevinveenbirkenbach",
-            "repository": "package-manager",
-            **settings,
-        }
-        args = SimpleNamespace(
-            command="path",
-            preview=False,
-            list=False,
-            system=False,
-            extra_args=[],
-        )
+    def _run(self, *argv: str) -> tuple[int, str, str]:
+        return run_cli([*argv], context_of(self.repos, self.root, self.root))
 
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            handle_repos_command(args, self._make_ctx([repo]), selected=[repo])
-        return buf.getvalue().rstrip("\n")
 
-    def test_path_uses_explicit_directory_if_present(self) -> None:
-        self.assertEqual(
-            self._printed_path(directory="/custom/path/pkgmgr"), "/custom/path/pkgmgr"
-        )
+class PathTests(ReposCommandCase):
+    def test_path_lies_below_the_base_directory_unless_the_entry_names_one(self):
+        self.repos[1]["directory"] = "~/work/two"
 
-    def test_path_expands_the_home_directory(self) -> None:
-        with patch.dict(os.environ, {"HOME": "/home/me"}):
-            self.assertEqual(
-                self._printed_path(directory="~/work/pkgmgr"), "/home/me/work/pkgmgr"
-            )
+        code, out, _ = self._run("path", "one", "two")
 
-    def test_path_lies_below_the_base_directory_if_directory_is_missing(self) -> None:
-        self.assertEqual(
-            self._printed_path(),
-            "/base/dir/github.com/kevinveenbirkenbach/package-manager",
-        )
+        home = os.path.join(self.root, "home", "work", "two")
+        self.assertEqual((code, out.splitlines()), (0, [self._path("one"), home]))
 
-    def test_path_with_no_selected_repos_prints_message(self) -> None:
-        """
-        When 'selected' is empty, the 'path' command should print a friendly
-        message and not raise.
-        """
-        ctx = self._make_ctx(repositories=[])
-        args = SimpleNamespace(
-            command="path",
-            preview=False,
-            list=False,
-            system=False,
-            extra_args=[],
-        )
 
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            handle_repos_command(args, ctx, selected=[])
+class ShellTests(ReposCommandCase):
+    def test_shell_runs_in_the_directory_of_each_repository(self):
+        for name in ("one", "two"):
+            os.makedirs(self._path(name))
 
-        output = buf.getvalue()
-        self.assertIn("No repositories selected for path", output)
+        code, _, _ = self._run("shell", "one", "two", "-c", "touch", "ran")
 
-    # ------------------------------------------------------------------
-    # "shell" command tests
-    # ------------------------------------------------------------------
+        self.assertEqual(code, 0)
+        for name in ("one", "two"):
+            self.assertTrue(os.path.exists(os.path.join(self._path(name), "ran")))
 
-    def test_shell_resolves_directory_and_calls_run_command(self) -> None:
-        """
-        'shell' should resolve the repository directory and pass it as cwd
-        to run_command(), along with the full shell command string.
-        """
-        repos: list[Repository] = [
-            {
-                "provider": "github.com",
-                "account": "kevinveenbirkenbach",
-                "repository": "package-manager",
-            }
-        ]
-        ctx = self._make_ctx(repos)
+    def test_shell_in_a_missing_directory_fails_and_runs_nothing(self):
+        os.makedirs(self._path("two"))
 
-        args = SimpleNamespace(
-            command="shell",
-            preview=False,
-            shell_command=["echo", "hello"],
-        )
+        code, out, err = self._run("shell", "one", "two", "-c", "touch", "ran")
 
-        with patch("pkgmgr.cli.commands.repos.run_command") as mock_run_command:
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                handle_repos_command(args, ctx, selected=repos)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn(self._path("one"), err)
+        self.assertEqual(os.listdir(self._path("two")), [])
 
-        # run_command should be invoked with cwd set to the resolved path
-        mock_run_command.assert_called_once()
-        called_args, called_kwargs = mock_run_command.call_args
+    def test_shell_without_a_command_is_a_usage_error(self):
+        code, out, err = self._run("shell", "one")
 
-        self.assertEqual(["/bin/sh", "-c", "echo hello"], called_args[0])
-        self.assertEqual(
-            "/base/dir/github.com/kevinveenbirkenbach/package-manager",
-            called_kwargs["cwd"],
-        )
-        self.assertFalse(called_kwargs["preview"])
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("-c", err)
 
-    def test_shell_without_command_exits_with_error(self) -> None:
-        """
-        'shell' without -c/--command should print an error and exit with code 2.
-        """
-        repos: list[Repository] = []
-        ctx = self._make_ctx(repos)
 
-        args = SimpleNamespace(
-            command="shell",
-            preview=False,
-            shell_command=[],
-        )
+class EmptySelectionTests(ReposCommandCase):
+    def test_outside_every_repository_nothing_is_done(self):
+        for command in ("deinstall", "delete", "path", "shell -c true"):
+            with self.subTest(command=command):
+                code, out, err = self._run(*command.split())
 
-        buf = io.StringIO()
-        with redirect_stdout(buf), self.assertRaises(SystemExit) as cm:
-            handle_repos_command(args, ctx, selected=repos)
+                self.assertEqual(out, "")
+                self.assertIn(self.root, err)
+                self.assertEqual(code, int(command.startswith(("path", "shell"))))
 
-        self.assertEqual(cm.exception.code, 2)
-        output = buf.getvalue()
-        self.assertIn("'shell' requires a command via -c/--command", output)
+    def test_a_filter_that_matches_nothing_fails(self):
+        for command in ("install", "deinstall", "delete", "path", "shell"):
+            with self.subTest(command=command):
+                words = ["-c", "true"] if command == "shell" else []
+
+                code, out, err = self._run(command, "--string", "nope", *words)
+
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("the selection", err)
+
+    def test_an_unknown_name_fails_before_anything_happens(self):
+        own = ("install", "deinstall", "delete", "path")
+        passed_on = ("status", "pull", "push", "clone", "up")
+        for command in (*own, *passed_on):
+            with self.subTest(command=command):
+                code, out, err = self._run(command, "nope")
+
+                self.assertEqual((code, out), (2, ""))
+                self.assertIn("nope", err)
+
+    def test_the_setup_scripts_can_install_outside_every_repository(self):
+        with patch("pkgmgr.cli.commands.repos.install_repos") as install:
+            code, _, err = self._run("install")
+
+        self.assertEqual(code, 0)
+        self.assertIn(self.root, err)
+        install.assert_not_called()
 
 
 if __name__ == "__main__":

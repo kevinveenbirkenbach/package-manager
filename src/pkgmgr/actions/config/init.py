@@ -118,7 +118,7 @@ def config_init(
                 print(f"[ADD]      {provider}/{account}/{repo_name}")
 
                 # Determine commit hash via git query
-                verified_commit = get_latest_commit(repo_path) or ""
+                verified_commit = get_latest_commit(repo_path)
                 if verified_commit:
                     print(f"[INFO]       Latest commit: {verified_commit}")
                 else:
@@ -130,7 +130,7 @@ def config_init(
                     "provider": provider,
                     "account": account,
                     "repository": repo_name,
-                    "verified": {"commit": verified_commit},
+                    "verified": {"commit": verified_commit} if verified_commit else {},
                     "ignore": True,
                 }
 

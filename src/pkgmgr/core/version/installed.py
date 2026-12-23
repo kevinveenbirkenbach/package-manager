@@ -5,9 +5,11 @@ import json
 import re
 import shutil
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from functools import cache
 
+NixRunner = Callable[[tuple[str, ...]], tuple[int, str, str]]
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 STORE_VERSION = re.compile(
     r"[0-9][A-Za-z0-9+._]*(?:(?:-[A-Za-z+._]+)*-[A-Za-z+._]*[0-9][A-Za-z0-9+._]*)*"
@@ -25,7 +27,7 @@ class InstalledVersion:
     version: str
 
 
-def _normalize(name: str) -> str:
+def canonical_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", (name or "").strip()).lower()
 
 
@@ -35,7 +37,7 @@ def _unique_candidates(names: Iterable[str]) -> list[str]:
     for n in names:
         if not n:
             continue
-        key = _normalize(n)
+        key = canonical_name(n)
         if key in seen:
             continue
         seen.add(key)
@@ -57,7 +59,7 @@ def get_installed_python_version(*candidates: str) -> InstalledVersion | None:
 
     expanded: list[str] = []
     for c in candidates:
-        n = _normalize(c)
+        n = canonical_name(c)
         expanded.extend([c, n, n.replace("-", "_"), n.replace("-", ".")])
     expanded = _unique_candidates(expanded)
 
@@ -71,7 +73,7 @@ def get_installed_python_version(*candidates: str) -> InstalledVersion | None:
     return None
 
 
-def _run_nix(args: list[str]) -> tuple[int, str, str]:
+def _run_nix(args: Sequence[str]) -> tuple[int, str, str]:
     p = subprocess.run(
         args,
         capture_output=True,
@@ -79,6 +81,15 @@ def _run_nix(args: list[str]) -> tuple[int, str, str]:
         check=False,
     )
     return p.returncode, p.stdout or "", p.stderr or ""
+
+
+def remembering_nix() -> NixRunner:
+    """
+    Returns:
+        Runs a nix command line and gives (exit code, stdout, stderr); the same
+        line runs only once.
+    """
+    return cache(_run_nix)
 
 
 def _extract_version_from_store_path(path: str) -> str | None:
@@ -93,13 +104,22 @@ def _extract_version_from_store_path(path: str) -> str | None:
     return None
 
 
-def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | None:
+def get_installed_nix_profile_version(
+    *candidates: str, run_nix: NixRunner | None = None
+) -> InstalledVersion | None:
     """
     Detect installed version from the current Nix profile.
 
     Strategy:
       1) JSON output (exact normalized match)
       2) Text fallback (substring)
+
+    Args:
+        candidates: package names to look for.
+        run_nix: runs the nix commands; None runs each of them anew.
+
+    Returns:
+        The first match, or None.
     """
     if shutil.which("nix") is None:
         return None
@@ -108,29 +128,28 @@ def get_installed_nix_profile_version(*candidates: str) -> InstalledVersion | No
     if not candidates:
         return None
 
-    norm_candidates = {_normalize(c) for c in candidates}
+    norm_candidates = {canonical_name(c) for c in candidates}
+    run_nix = run_nix or _run_nix
 
-    rc, out, _ = _run_nix(["nix", "profile", "list", "--json"])
+    rc, out, _ = run_nix(("nix", "profile", "list", "--json"))
     if rc == 0 and out.strip():
         with contextlib.suppress(json.JSONDecodeError, AttributeError):
             found = _from_profile_json(out, norm_candidates)
             if found:
                 return found
 
-    rc, out, _ = _run_nix(["nix", "profile", "list"])
+    rc, out, _ = run_nix(("nix", "profile", "list"))
     if rc != 0:
         return None
-    for line in ANSI_ESCAPE.sub("", out).splitlines():
-        found = _from_profile_line(line, norm_candidates)
-        if found:
-            return found
-    return None
+    lines = ANSI_ESCAPE.sub("", out).splitlines()
+    found_in = (_from_profile_line(line, norm_candidates) for line in lines)
+    return next(filter(None, found_in), None)
 
 
 def _version_after(path: str, name: str) -> str | None:
     rest = path.rstrip("/").rsplit("/", 1)[-1].partition("-")[2]
     for index, char in enumerate(rest):
-        if char != "-" or _normalize(rest[:index]) != _normalize(name):
+        if char != "-" or canonical_name(rest[:index]) != canonical_name(name):
             continue
         version = rest[index + 1 :]
         for guess in (version, OUTPUT_SUFFIX.sub("", version)):
@@ -165,7 +184,7 @@ def _from_profile_json(out: str, wanted: set[str]) -> InstalledVersion | None:
         if not isinstance(elem, dict):
             continue
         name = _element_name(key, elem)
-        found = _element_version(name, elem) if _normalize(name) in wanted else None
+        found = _element_version(name, elem) if canonical_name(name) in wanted else None
         if found:
             return found
     return None

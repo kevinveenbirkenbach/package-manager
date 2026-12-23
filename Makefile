@@ -15,12 +15,6 @@ export PKGMGR_DISTRO
 NIX_CONFIG ?=
 export NIX_CONFIG
 
-# ------------------------------------------------------------
-# Base images
-# ------------------------------------------------------------
-BASE_IMAGES_TAG ?= latest
-export BASE_IMAGES_TAG
-
 # PYthon Unittest Pattern
 TEST_PATTERN	:= test_*.py
 export TEST_PATTERN

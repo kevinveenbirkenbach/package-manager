@@ -608,6 +608,30 @@ repositories:
       - 44D8F11FD62F878E
       - B5690EEEBB952194
 
+- account: kevinveenbirkenbach
+  alias: doli
+  provider: github.com
+  description: Persists and synchronizes configuration across systems by linking local config paths to chezmoi or a Nextcloud folder.
+  homepage: https://github.com/kevinveenbirkenbach/dotlinker
+  repository: dotlinker
+  verified:
+    gpg_keys:
+      - 44D8F11FD62F878E
+      - B5690EEEBB952194
+
+- account: kevinveenbirkenbach
+  alias: infinito-presentation
+  provider: github.com
+  description: Reveal.js presentation of Infinito.Nexus with a deck each for users, investors, customers and developers.
+  homepage: https://github.com/kevinveenbirkenbach/infinito-presentation
+  repository: infinito-presentation
+  # Exception: its make install needs docker-compose, so --all has to skip it.
+  ignore: true
+  verified:
+    gpg_keys:
+      - 44D8F11FD62F878E
+      - B5690EEEBB952194
+
 # This a draft not implemented yet
 #- account: kevinveenbirkenbach
 #  alias: detaxall

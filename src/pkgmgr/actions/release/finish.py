@@ -23,6 +23,7 @@ from .git_ops import (
     MAIN_BRANCHES,
     ensure_clean_and_synced,
     ensure_tree,
+    listed_files,
     move_latest,
     server_refs,
 )
@@ -33,8 +34,8 @@ PREPARE_FIRST = (
     "Write the next version with 'pkgmgr release <type> --prepare' and merge it first."
 )
 PACKAGING = re.compile(
-    r"Cargo\.toml|flake\.nix|(packaging/arch/)?PKGBUILD"
-    r"|(packaging/)?debian/changelog|(packaging/fedora/)?[^/]+\.spec"
+    r"pyproject\.toml|Cargo\.toml|flake\.nix|(packaging/arch/)?PKGBUILD"
+    r"|(packaging/)?debian/(changelog|control)|(packaging/fedora/)?[^/]+\.spec"
 )
 
 
@@ -222,14 +223,16 @@ def _packaged_versions(commit: str) -> dict[str, str]:
         commit: a commit of the main branch.
 
     Returns:
-        The version that each packaging file of that commit names. One that is no
-        UTF-8 text is left out, as when a release writes them, and so is a spec
-        file whose name is not plain ASCII.
+        The version that each packaging file of that commit gives the project,
+        without the number of the package that some add. One that is no UTF-8
+        text is left out, as when a release writes them, and so is a spec file
+        whose name is no UTF-8. pyproject.toml, which holds the name of the
+        project, is not among them.
     """
-    # Exception: a name that is no UTF-8 stops the command unless git quotes it.
-    listing = ["-c", "core.quotePath=true", "ls-tree", "-r", "--name-only", commit]
-    with tempfile.TemporaryDirectory() as copy:
-        for path in filter(PACKAGING.fullmatch, run(listing).split("\n")):
+    files = listed_files("ls-tree", "-r", "--name-only", commit)
+    with tempfile.TemporaryDirectory() as folder:
+        copy = os.path.join(folder, os.path.basename(os.getcwd()))
+        for path in filter(PACKAGING.fullmatch, files):
             try:
                 text = _text_at(commit, path)
             except RuntimeError:
@@ -238,7 +241,9 @@ def _packaged_versions(commit: str) -> dict[str, str]:
                 target = Path(copy, path)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text, encoding="utf-8")
-        return declared_versions(copy)
+        named = declared_versions(copy)
+        named.pop("pyproject.toml", None)
+        return named
 
 
 def _refuse_other_versions(
@@ -323,9 +328,16 @@ def _check_tagged(commit: str, version: SemVer, options: ReleaseOptions) -> None
         options: the files and the audited tree.
 
     Raises:
-        RuntimeError: it is not the audited one, or its changelog or its
-            pyproject.toml names another version.
+        RuntimeError: it is not here or not the audited one, or its changelog or
+            its pyproject.toml names another version.
     """
+    try:
+        run(["cat-file", "-e", f"{commit}^{{commit}}"])
+    except GitRunError as exc:
+        raise RuntimeError(
+            f"The commit that {version.to_tag()} marks on the server is not here yet. "
+            "Run 'git fetch --tags' and repeat."
+        ) from exc
     ensure_tree(commit, options.expect_tree)
     wrong = f"{version.to_tag()} marks the wrong commit on the server, {commit[:10]}"
     entry = newest_entry(_text_at(commit, options.changelog_path))
@@ -388,6 +400,7 @@ def finish_release(options: ReleaseOptions) -> None:
     except RuntimeError as exc:
         raise RuntimeError(
             f"{exc}\nRepeat 'pkgmgr release --finish' when that is solved, it sends "
-            f"the same {tag}."
+            f"the same {tag}. Once the next version is merged, a mirror that misses "
+            f"this one gets it with 'git push <address of the mirror> {tag}'."
         ) from exc
-    move_latest(tag, only_highest=False, preview=options.preview)
+    move_latest(tag, by_server=True, preview=options.preview)

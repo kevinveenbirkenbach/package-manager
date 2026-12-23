@@ -128,6 +128,21 @@ def _host_and_path(text: str) -> tuple[str, str]:
     return host, path
 
 
+def same_repository(url: str, other: str) -> bool:
+    """
+    Args:
+        url: git URL of a repository.
+        other: another one.
+
+    Returns:
+        Whether both name the same path on the same host, whatever the protocol,
+        the user and the port are.
+    """
+    (host, path), (other_host, other_path) = map(_host_and_path, (url, other))
+    names = {_strip_dot_git(name.strip("/")) for name in (path, other_path)}
+    return host.lower() == other_host.lower() and len(names) == 1
+
+
 def parse_repo_from_git_url(url: str) -> tuple[str, str | None, str | None]:
     """
     Parse (host, owner, repo_name) from common Git remote URLs.

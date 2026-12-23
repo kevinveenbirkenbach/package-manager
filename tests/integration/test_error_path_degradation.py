@@ -70,7 +70,7 @@ class TestVersionSourceDegradation(unittest.TestCase):
             self.assertIsNone(read_pyproject_version(self.dir))
 
     def test_undecodable_flake_returns_none(self) -> None:
-        from pkgmgr.core.version.source import read_flake_version
+        from pkgmgr.core.version.flake import read_flake_version
 
         _write(os.path.join(self.dir, "flake.nix"), BAD_UTF8)
         self.assertIsNone(read_flake_version(self.dir))
@@ -99,6 +99,21 @@ class TestVersionSourceDegradation(unittest.TestCase):
 
         _write(os.path.join(self.dir, "galaxy.yml"), "::: not: valid: yaml:::\n  - [")
         self.assertIsNone(read_ansible_galaxy_version(self.dir))
+
+    def test_a_galaxy_file_that_is_a_list_leaves_the_role_version(self) -> None:
+        from pkgmgr.core.version.source import read_ansible_galaxy_version
+
+        _write(os.path.join(self.dir, "galaxy.yml"), "- src: demo\n")
+        os.makedirs(os.path.join(self.dir, "meta"))
+        meta = os.path.join(self.dir, "meta", "main.yml")
+        for text, version in (
+            ("galaxy_info:\n  version: 1.2.3\n", "1.2.3"),
+            ("galaxy_info: []\nversion: 1.2.4\n", "1.2.4"),
+            ("- demo\n", None),
+        ):
+            with self.subTest(text=text):
+                _write(meta, text)
+                self.assertEqual(read_ansible_galaxy_version(self.dir), version)
 
     def test_broken_meta_main_yaml_returns_none(self) -> None:
         from pkgmgr.core.version.source import read_ansible_galaxy_version
@@ -172,15 +187,6 @@ class TestInstalledVersionDegradation(unittest.TestCase):
 
 class TestNixProfileParsingDegradation(unittest.TestCase):
     """nix profile normalizer and list reader"""
-
-    def test_coerce_index_rejects_oversized_digit_strings(self) -> None:
-        from pkgmgr.actions.install.installers.nix.profile.normalizer import (
-            coerce_index,
-        )
-
-        # str.isdigit() accepts characters int() refuses, e.g. superscripts.
-        self.assertIsNone(coerce_index("²³", {}))
-        self.assertIsNone(coerce_index("name-x", {"index": "²"}))
 
     def test_profile_list_skips_unparsable_index(self) -> None:
         from pkgmgr.actions.install.installers.nix.profile_list import (
@@ -441,33 +447,6 @@ class TestCliDirectoryResolutionDegradation(unittest.TestCase):
         self.assertEqual(mod._select_repo_for_current_directory(ctx), [])
 
 
-class TestGitTagQueryDegradation(unittest.TestCase):
-    """changelog and version CLI reading git tags outside a repository"""
-
-    def test_changelog_reports_unreadable_tags(self) -> None:
-        import pkgmgr.cli.commands.changelog as mod
-        from pkgmgr.core.git import GitRunError
-
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx = SimpleNamespace(
-                all_repositories=[],
-                repositories_base_dir=tmp,
-                config_merged={},
-            )
-            repo = {"directory": tmp, "repository": "demo"}
-            buf = io.StringIO()
-            with (
-                patch.object(
-                    mod, "get_tags", side_effect=GitRunError("not a git repo")
-                ),
-                patch.object(mod, "get_repo_identifier", return_value="demo"),
-                patch.object(mod, "generate_changelog", return_value=""),
-                patch("sys.stdout", buf),
-            ):
-                mod.handle_changelog(SimpleNamespace(identifiers=[]), ctx, [repo])
-            self.assertIn("Could not read git tags", buf.getvalue())
-
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -489,14 +468,14 @@ class TestReleaseFileWriteDegradation(unittest.TestCase):
             update_changelog(path, "2.0.0", message="Fix things", preview=True)
         self.assertIn("Could not read existing CHANGELOG.md", buf.getvalue())
 
-    def test_undecodable_debian_changelog_is_reported(self) -> None:
+    def test_undecodable_debian_changelog_keeps_its_bytes(self) -> None:
         from pkgmgr.actions.release.files.debian import update_debian_changelog
 
         path = _write(os.path.join(self.dir, "changelog"), BAD_UTF8)
-        buf = io.StringIO()
-        with patch("sys.stdout", buf):
+        with patch("sys.stdout", io.StringIO()):
             update_debian_changelog(path, "demo", "2.0.0", message="Fix", preview=False)
-        self.assertIn("Could not read debian/changelog", buf.getvalue())
+        with open(path, "rb") as handle:
+            self.assertTrue(handle.read().endswith(BAD_UTF8))
 
     def test_undecodable_spec_changelog_is_reported(self) -> None:
         from pkgmgr.actions.release.files.rpm_changelog import update_spec_changelog
@@ -586,31 +565,15 @@ class TestCliRepoDirDegradation(unittest.TestCase):
     def test_repos_path_reports_unresolvable_directory(self) -> None:
         import pkgmgr.cli.commands.repos as mod
 
-        buf = io.StringIO()
+        out, err = io.StringIO(), io.StringIO()
         with (
             patch.object(mod, "resolve_repository_path", side_effect=ValueError("bad")),
-            patch("sys.stdout", buf),
+            patch.multiple("sys", stdout=out, stderr=err),
         ):
             mod.handle_repos_command(
                 SimpleNamespace(command="path"), self._ctx(), [{"repository": "demo"}]
             )
-        self.assertIn("Could not resolve directory", buf.getvalue())
-
-    def test_version_reports_unreadable_tags(self) -> None:
-        import pkgmgr.cli.commands.version as mod
-        from pkgmgr.core.git import GitRunError
-
-        with tempfile.TemporaryDirectory() as tmp:
-            buf = io.StringIO()
-            with (
-                patch.object(mod, "get_tags", side_effect=GitRunError("no repo")),
-                patch.object(mod, "get_repo_identifier", return_value="demo"),
-                patch("sys.stdout", buf),
-            ):
-                mod.handle_version(
-                    SimpleNamespace(json=False), self._ctx(), [{"directory": tmp}]
-                )
-            self.assertIn("Could not read git tags", buf.getvalue())
+        self.assertEqual((out.getvalue(), "demo" in err.getvalue()), ("", True))
 
 
 class TestInkAliasDegradation(unittest.TestCase):
@@ -651,15 +614,6 @@ class TestInkAliasDegradation(unittest.TestCase):
 
 class TestNixIndexParsingDegradation(unittest.TestCase):
     """remaining int() guards in the nix profile helpers"""
-
-    def test_coerce_index_rejects_oversized_trailing_number(self) -> None:
-        from pkgmgr.actions.install.installers.nix.profile.normalizer import (
-            coerce_index,
-        )
-
-        # Matches the "<name>-<digits>" branch, but int() refuses digit strings
-        # longer than sys.get_int_max_str_digits().
-        self.assertIsNone(coerce_index("pkg-" + "9" * 5000, {}))
 
     def test_profile_list_skips_oversized_index(self) -> None:
         from pkgmgr.actions.install.installers.nix.profile_list import (

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BASE = "--build-arg BASE_IMAGE=ghcr.io/kevinveenbirkenbach/base-{distro}:latest ."
+BASE = "--build-arg PKGMGR_DISTRO={distro} ."
 STAMP = "1767225600"
 DIGEST = "{{json .Manifest.Digest}}"
 
@@ -61,9 +61,7 @@ class TestBuildImagePublish(unittest.TestCase):
         date = tmp / "date"
         date.write_text(f"#!/usr/bin/env bash\necho {STAMP}\n")
         date.chmod(0o755)
-        self.env = {
-            k: v for k, v in os.environ.items() if not k.startswith("BASE_IMAGES_")
-        }
+        self.env = {k: v for k, v in os.environ.items() if k != "BASE_IMAGE"}
         self.env["PATH"] = f"{tmp}{os.pathsep}{self.env['PATH']}"
         self.env["FAKE_DOCKER_LOG"] = str(self.log)
         self.env["FAKE_BUILT_SET"] = "built"
@@ -212,6 +210,34 @@ class TestBuildImagePublish(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(calls[-1].startswith("buildx build --push"), calls)
+
+    def test_a_published_image_builds_on_the_newest_image_behind_the_pin(self) -> None:
+        result, calls = self._run(
+            "../github/publish-containers/publish-container-images.sh",
+            "debian",
+            OWNER="o",
+            VERSION="2.1.2",
+            PLATFORM="linux/arm64",
+        )
+
+        tag = "ghcr.io/kevinveenbirkenbach/base-debian:latest"
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            calls[0],
+            f"buildx imagetools inspect --format {{{{.Manifest.Digest}}}} {tag}",
+        )
+        self.assertIn(f"BASE_IMAGE = {tag}@new\n", result.stdout)
+        context = f"--build-context debian=docker-image://{tag}@new ."
+        builds = [c for c in calls if c.startswith("buildx build ")]
+        self.assertEqual([c.endswith(context) for c in builds], [True, True])
+
+    def test_newest_base_and_base_image_exclude_each_other(self) -> None:
+        result, calls = self._run(
+            "image.sh", "debian", "--newest-base", BASE_IMAGE="local/base"
+        )
+
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(calls, [])
 
     def test_merge_of_the_newest_release_tags_latest_and_its_prefixes(self) -> None:
         result, calls = self._publish(

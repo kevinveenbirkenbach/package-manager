@@ -20,6 +20,7 @@ VERSION=""           # X.Y.Z (required for --publish)
 ALIASES=""           # moving tags besides <version>, e.g. "latest 2 2.4 stable"
 ALIASES_SET=0        # 1 once --aliases was given, also when empty
 PLATFORM=""          # e.g. linux/arm64 -> build and push only this platform
+NEWEST_BASE=0
 MERGE=0              # if 1 -> join the per-platform tags of --version under the publish tags
 DEFAULT_DISTRO="arch"
 
@@ -33,6 +34,7 @@ Build options:
   --missing             Build only if the image does not already exist (local build only)
   --no-cache            Build with --no-cache
   --tag <image>         Override the output image tag (default: ${default_tag})
+  --newest-base         Build on the newest image behind the tag of the pinned base image
 
 Publish options:
   --push                Push the built image (uses docker buildx build --push)
@@ -55,6 +57,8 @@ Notes:
 - --publish without --platform requires --aliases.
 - --platform requires --push; --merge requires --publish and builds nothing.
 - Local build (no --push) uses "docker build" and creates a local image like "pkgmgr-arch".
+- Every build starts from the base image the Dockerfile pins for the distro;
+  BASE_IMAGE=<image> in the environment replaces it for one local build.
 EOF
 }
 
@@ -62,6 +66,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-cache) NO_CACHE=1; shift ;;
     --missing)  MISSING_ONLY=1; shift ;;
+    --newest-base) NEWEST_BASE=1; shift ;;
     --tag)
       IMAGE_TAG="${2:-}"
       [[ -n "${IMAGE_TAG}" ]] || { echo "ERROR: --tag requires a value"; exit 2; }
@@ -115,7 +120,7 @@ if [[ -z "${IMAGE_TAG}" ]]; then
   IMAGE_TAG="${REPO_PREFIX}-${PKGMGR_DISTRO}"
 fi
 
-BASE_IMAGE="$(resolve_base_image "$PKGMGR_DISTRO")"
+PINNED_IMAGE="$(pinned_image "$PKGMGR_DISTRO")"
 
 # Local-only "missing" shortcut
 if [[ "${MISSING_ONLY}" == "1" ]]; then
@@ -149,6 +154,19 @@ if [[ "${MERGE}" == "1" ]]; then
   [[ -z "${PLATFORM}" ]]    || { echo "ERROR: --merge and --platform exclude each other"; exit 2; }
 fi
 
+if [[ -z "${BASE_IMAGE:-}" ]]; then
+  BASE_IMAGE="${PINNED_IMAGE}"
+elif [[ "${PUSH}" == "1" ]]; then
+  echo "ERROR: BASE_IMAGE is only supported for local builds (without --push/--publish)" >&2
+  exit 2
+fi
+
+if [[ "${NEWEST_BASE}" == "1" ]]; then
+  [[ "${BASE_IMAGE}" == "${PINNED_IMAGE}" ]] || { echo "ERROR: --newest-base and BASE_IMAGE exclude each other"; exit 2; }
+  base_tag="${PINNED_IMAGE%@*}"
+  BASE_IMAGE="${base_tag}@$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "${base_tag}")"
+fi
+
 DISTRO_TAG_BASE="${REGISTRY}/${OWNER}/${REPO_PREFIX}-${PKGMGR_DISTRO}"
 STAMP="$(date -u +%s)"
 
@@ -164,7 +182,7 @@ echo
 echo "------------------------------------------------------------"
 echo "[build] Building image"
 echo "distro     = ${PKGMGR_DISTRO}"
-echo "BASE_IMAGE = ${BASE_IMAGE}"
+if [[ "${MERGE}" != "1" ]]; then echo "BASE_IMAGE = ${BASE_IMAGE}"; fi
 echo "platforms = ${PLATFORM:-$(resolve_platforms "$PKGMGR_DISTRO")}"
 if [[ "${NO_CACHE}" == "1" ]]; then echo "cache     = disabled"; fi
 if [[ "${PUSH}" == "1" ]]; then echo "push      = enabled"; fi
@@ -179,7 +197,11 @@ fi
 echo "------------------------------------------------------------"
 
 # Common build args
-build_args=(--build-arg "BASE_IMAGE=${BASE_IMAGE}")
+build_args=(--build-arg "PKGMGR_DISTRO=${PKGMGR_DISTRO}")
+
+if [[ "${BASE_IMAGE}" != "${PINNED_IMAGE}" ]]; then
+  build_args+=(--build-context "${PKGMGR_DISTRO}=docker-image://${BASE_IMAGE}")
+fi
 
 if [[ "${NO_CACHE}" == "1" ]]; then
   build_args+=(--no-cache)

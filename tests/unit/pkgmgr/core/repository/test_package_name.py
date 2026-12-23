@@ -1,4 +1,4 @@
-"""Unit tests for `pkgmgr.actions.release.package_name.resolve_package_name`.
+"""Unit tests for `pkgmgr.core.repository.package_name.resolve_package_name`.
 
 The resolver must prefer the explicit name from existing packaging files
 over the repository folder name so that renaming the folder does not
@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pkgmgr.actions.release.package_name import resolve_package_name
+from pkgmgr.core.repository.package_name import resolve_package_name
 from pkgmgr.core.repository.paths import RepoPaths
 
 
@@ -92,6 +92,16 @@ class TestResolvePackageName(unittest.TestCase):
                         rpm_spec=str(spec),
                     )
                 ),
+                "deb-name",
+            )
+
+    def test_a_name_beside_text_that_is_no_utf_8_still_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as repo:
+            control = Path(repo) / "control"
+            text = "Maintainer: Ren\u00e9\nPackage: deb-name\n"
+            control.write_text(text, encoding="latin-1")
+            self.assertEqual(
+                resolve_package_name(_paths(repo, debian_control=str(control))),
                 "deb-name",
             )
 

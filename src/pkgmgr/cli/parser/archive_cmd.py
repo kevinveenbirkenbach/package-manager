@@ -2,29 +2,31 @@ from __future__ import annotations
 
 import argparse
 
+from pkgmgr.cli.output.helptext import add_command, examples
+
 
 def add_archive_subparser(subparsers: argparse._SubParsersAction) -> None:
     """Register the archive subcommand.
 
     Walks a directory of numbered ``NNN-topic.md`` files, promotes every
-    file without an open ``[ ]`` task item into the directorys
-    README ``## Archive`` section, then deletes the source file.
+    file without an open ``[ ]`` task item into the ``## Archive``
+    section of the README there, then deletes the source file.
     """
-    parser = subparsers.add_parser(
+    parser = add_command(
+        subparsers,
         "archive",
-        help=(
-            "Archive fully-checked Markdown spec files (NNN-topic.md) "
-            "into the directorys README and delete them."
-        ),
+        "Add finished requirement files (NNN-topic.md) to the archive list of the "
+        "README and delete them. Takes --dry-run.",
         description=(
-            "Walk DIR for files that match the numbered "
-            "NNN-topic.md naming, promote every file without an open "
-            "`[ ]` task item into READMEs ## Archive section, "
-            "then delete the source file. Files with open items, also in "
-            "ordered lists and quotes, are skipped. DIR must be a real "
-            "directory in the git repository of the current directory. Use "
-            "--dry-run to preview without writing."
+            "Read the Markdown files named NNN-topic.md in the directory, add the "
+            "title of every file without an open `[ ]` item to the ## Archive "
+            "section of the README, and delete the file. A file with an open item, "
+            "also in a numbered list or a quote, stays, and so does one without a "
+            "# heading. The directory must be a "
+            "real one in the git repository of the current directory. --dry-run "
+            "prints the changes and writes nothing."
         ),
+        epilog=examples("pkgmgr archive --dry-run", "pkgmgr archive"),
     )
     parser.add_argument(
         "directory",

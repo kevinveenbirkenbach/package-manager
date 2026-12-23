@@ -24,11 +24,11 @@ foundation.
    image would silently get the tag of another).
 3. **One grouped pull request a day** for all distributions, merged only when
    the images of every distribution build and pass.
-4. **Tests build on the pin, the daily rebuild on the tag behind it**: the
-   rebuild exists to bring the newest security updates into published
-   releases, so it must not wait for a pull request. Open until the operator
-   confirms it: the alternative is a rebuild on the pin as well, which is
-   reproducible but late by one merge.
+4. **Tests build on the pin, published images on the tag behind it**: on the
+   day of a release and in the daily rebuild, the newest security updates must
+   not wait for a pull request. Rejected: publishing on the pin as well
+   (reproducible, but late by one merge, and the publish after a release could
+   replace the image of the last night by one with older packages).
 5. **An unpublished base stays testable**: *BASE_IMAGE=\<image>* replaces the
    pinned stage for one local build.
 
@@ -56,11 +56,18 @@ flowchart TD
 
 ### Build
 
-- [ ] Every image the Dockerfile starts from is named with *@sha256:*.
-- [ ] *docker build .* without a distribution fails and tags nothing.
-- [ ] A build with *BASE_IMAGE* set starts from exactly that image.
-- [ ] The daily rebuild starts from the source that decision 4 names, and its
-      log shows the digest it used.
+- [x] Every image the Dockerfile starts from is named with *@sha256:*
+      (*test_every_distro_is_pinned_by_digest*).
+- [x] *docker build .* without a distribution fails and tags nothing: the
+      empty stage has no shell, so the build ends with *exec: "/bin/bash":
+      stat /bin/bash: no such file or directory* and leaves no image.
+- [x] A build with *BASE_IMAGE* set starts from exactly that image
+      (*test_base_image_replaces_the_pinned_stage*; the build log names it in
+      *[context \<distribution>] \<image>*).
+- [x] A published image starts from the source that decision 4 names, and the
+      log shows the digest it used. Releases before this change are rebuilt by
+      their own scripts: on the same tag, without the digest in the log
+      (*test_a_published_image_builds_on_the_newest_image_behind_the_pin*).
 
 ### Renewal
 

@@ -10,7 +10,9 @@ from contextlib import redirect_stderr
 from pkgmgr.actions.branch import tree
 from pkgmgr.cli.tools.vscode import _create_workspace_file
 from pkgmgr.core.lock import locked
-from tests.unit.pkgmgr.cli.commands.test_workspace import WorkspaceFixture
+from tests.unit.pkgmgr.cli.commands.workspace.test_workspace import (
+    WorkspaceFixture,
+)
 
 
 class TestWorkspaceLock(WorkspaceFixture):

@@ -2,64 +2,183 @@ from __future__ import annotations
 
 import argparse
 
+from pkgmgr.cli.output.helptext import add_command, examples
+
+from .common import SortedSubParsersAction
+
+
+def _add_open_parser(branch_subparsers: argparse._SubParsersAction) -> None:
+    branch_open = add_command(
+        branch_subparsers,
+        "open",
+        "Create a branch on top of a base branch and push it. Has no dry run.",
+        description=(
+            "Fetch origin, check out the base branch, pull it, create the new "
+            "branch and push it to origin as its upstream. Has no dry run."
+        ),
+    )
+    branch_open.add_argument(
+        "name",
+        nargs="?",
+        help="Name of the new branch. Without one the command asks for it.",
+    )
+    branch_open.add_argument(
+        "--base",
+        default="main",
+        help=(
+            "Branch the new one starts from; it must exist. Default: main, or "
+            "master when there is no main."
+        ),
+    )
+
 
 def _add_close_parser(branch_subparsers: argparse._SubParsersAction) -> None:
-    branch_close = branch_subparsers.add_parser(
+    branch_close = add_command(
+        branch_subparsers,
         "close",
-        help=(
-            "Merge a branch into the base branch, push the base and delete the "
-            "branch here and on origin; refused while origin has commits of it "
-            "that are missing here"
+        "Merge a branch into the base branch, push the base and delete the "
+        "branch here and on origin, after a question. Has no dry run.",
+        description=(
+            "Merge a branch into the base branch with a merge commit, push the "
+            "base and delete the branch here and on origin. Asks first; has no "
+            "dry run. Nothing is changed while origin has commits of the branch "
+            "that are missing here, or when .github/repository.yml closes the "
+            "base for every push."
         ),
     )
     branch_close.add_argument(
         "name",
         nargs="?",
-        help=(
-            "Name of the branch to close (optional; current branch is used if omitted)"
-        ),
+        help="Branch to close. Default: the current one.",
     )
     branch_close.add_argument(
         "--base",
         default="main",
-        help="Branch to merge into (default: main; master when there is no main)",
+        help=(
+            "Branch to merge into; it must exist. Default: main, or master when "
+            "there is no main."
+        ),
     )
     branch_close.add_argument(
         "-f",
         "--force",
         action="store_true",
-        help="Skip confirmation prompt and close the branch directly",
+        help="Close the branch without the question. Every check stays.",
     )
 
 
 def _add_drop_parser(branch_subparsers: argparse._SubParsersAction) -> None:
-    branch_drop = branch_subparsers.add_parser(
+    branch_drop = add_command(
+        branch_subparsers,
         "drop",
-        help=(
-            "Delete a branch here and on origin without merging it; refused while "
-            "it has commits that exist only on this computer"
+        "Delete a branch here and on origin without merging it, after a "
+        "question. Has no dry run.",
+        description=(
+            "Delete a branch here and on origin without merging it. Asks first "
+            "and says how many commits are on no other branch or tag; has no dry "
+            "run. Nothing is changed while the branch has commits that no remote, "
+            "no other branch and no tag holds, or while origin has commits of it "
+            "that are missing here."
         ),
     )
     branch_drop.add_argument(
         "name",
         nargs="?",
-        help=(
-            "Name of the branch to drop (optional; current branch is used if omitted)"
-        ),
+        help="Branch to drop. Default: the current one.",
     )
     branch_drop.add_argument(
         "--base",
         default="main",
         help=(
             "Branch that is never dropped, and that is checked out when the "
-            "dropped one was current (default: main; master when there is no main)"
+            "dropped one was current; it must exist. Default: main, or master "
+            "when there is no main."
         ),
     )
     branch_drop.add_argument(
         "-f",
         "--force",
         action="store_true",
-        help="Skip confirmation prompt and drop the branch directly",
+        help="Drop the branch without the question. Every check stays.",
+    )
+
+
+def _add_cleanup_parser(branch_subparsers: argparse._SubParsersAction) -> None:
+    branch_cleanup = add_command(
+        branch_subparsers,
+        "cleanup",
+        "Delete merged branches that no worktree holds, here and on the "
+        "remotes. Only prints the plan until --apply.",
+        description=(
+            "Fetch every remote, then plan the merged branches that no worktree "
+            "holds. With --apply they are deleted here and on the remotes, each "
+            "after it was read again. The default branch, a protected one, one "
+            "below archive/, a --merged-into REF and a branch with an open pull "
+            "request stay.\n\n"
+            "Exit codes: 0 when nothing failed, items that were left out included, "
+            "or when only the plan was printed; 1 when --apply failed on an item or "
+            "could not read one; 2 when a repository was refused or a --branch "
+            "matches nothing."
+        ),
+        epilog=examples(
+            "pkgmgr branch cleanup",
+            "pkgmgr branch cleanup --apply",
+            "pkgmgr branch cleanup --all --json",
+        ),
+    )
+    add_apply_options(branch_cleanup)
+    branch_cleanup.add_argument(
+        "--local",
+        action="store_true",
+        help=(
+            "Delete only local branches, and only those whose tip is an ancestor "
+            "of the remote-tracking default branch or of a --merged-into REF. "
+            "Reads no forge token and runs no hook; never fetches, pushes or "
+            "touches a remote branch, a worktree or docker. A repository in which "
+            "git cannot tell what holds a branch is refused. The page "
+            "docs/commands/branches/branch.md lists every rule."
+        ),
+    )
+    add_scan_options(branch_cleanup)
+    add_min_age_option(branch_cleanup)
+
+
+def _add_purge_parser(branch_subparsers: argparse._SubParsersAction) -> None:
+    branch_purge = add_command(
+        branch_subparsers,
+        "purge",
+        "Delete unmerged or dirty branches with their worktrees, here and on "
+        "the remotes, after a question per item that names what is lost.",
+        description=(
+            "Delete unmerged or dirty branches with their worktrees, here and on "
+            "the remotes. Every item has its own question, which names what is "
+            "lost: commits, changed files, ignored files that look like a secret "
+            "and the volumes of a stopped compose stack. Without a yes the item "
+            "stays. Has no dry run."
+        ),
+        epilog=examples("pkgmgr branch purge --branch feature/old"),
+    )
+    add_scan_options(branch_purge)
+    add_min_age_option(branch_purge)
+
+
+def _add_tree_parser(branch_subparsers: argparse._SubParsersAction) -> None:
+    branch_tree = add_command(
+        branch_subparsers,
+        "tree",
+        "Print the branches and worktrees of every managed repository with "
+        "their cleanup state. Fetches nothing.",
+    )
+    branch_tree.add_argument(
+        "--format",
+        choices=("json", "yaml"),
+        default="json",
+        help="Output format. Default: json.",
+    )
+    branch_tree.add_argument(
+        "--output",
+        metavar="FILE",
+        help="Replace FILE in one step instead of printing.",
     )
 
 
@@ -69,113 +188,32 @@ def add_branch_subparsers(
     """
     Register branch command and its subcommands.
     """
-    branch_parser = subparsers.add_parser(
+    branch_parser = add_command(
+        subparsers,
         "branch",
-        help="Branch-related utilities (e.g. open/close/drop feature branches)",
+        "Create, merge and delete branches of the current repository, here and "
+        "on the remotes: open, close, drop, cleanup, purge, tree.",
+        description=(
+            "Create, merge and delete branches of the repository that holds the "
+            "current directory, here and on its remotes. close, drop and purge "
+            "ask before they delete, cleanup only prints its plan until --apply, "
+            "and tree only reads. cleanup and purge take --all for every managed "
+            "repository; tree always reads all of them."
+        ),
     )
     branch_subparsers = branch_parser.add_subparsers(
         dest="subcommand",
-        help="Branch subcommands",
+        title="subcommands",
+        metavar="<subcommand>",
         required=True,
+        action=SortedSubParsersAction,
     )
-
-    # -----------------------------------------------------------------------
-    # branch open
-    # -----------------------------------------------------------------------
-    branch_open = branch_subparsers.add_parser(
-        "open",
-        help="Create and push a new branch on top of a base branch",
-    )
-    branch_open.add_argument(
-        "name",
-        nargs="?",
-        help=(
-            "Name of the new branch (optional; will be asked interactively if omitted)"
-        ),
-    )
-    branch_open.add_argument(
-        "--base",
-        default="main",
-        help="Base branch to create the new branch from (default: main)",
-    )
-
+    _add_open_parser(branch_subparsers)
     _add_close_parser(branch_subparsers)
     _add_drop_parser(branch_subparsers)
-
-    branch_cleanup = branch_subparsers.add_parser(
-        "cleanup",
-        help=(
-            "Remove merged branches that no worktree holds, locally and on the "
-            "remotes; a branch below archive/ is kept (dry-run unless --apply)"
-        ),
-    )
-    add_apply_options(branch_cleanup)
-    branch_cleanup.add_argument(
-        "--local",
-        action="store_true",
-        help=(
-            "Delete only local branches whose tip is an ancestor of origin's "
-            "remote-tracking default (else the only remote's) or a --merged-into "
-            "REF, against the planned sha; refuse a repository without such a "
-            "default, one git fails on, one whose holds cannot be read, one "
-            "whose git dir is neither its common dir nor directly under "
-            "<common>/worktrees/ and one with a symlink in or below refs, "
-            "packed-refs, reftable or logs/refs, and still print the plan; skip "
-            "a symbolic branch, a branch any symbolic ref of any worktree names, "
-            "a branch a worktree, worktree registration, rebase or bisect holds, "
-            "a --merged-into target, a branch with branch.<name>.deleteMerged "
-            "false in any worktree's or the system config and the local "
-            "upstream of a branch that stays, also of one --branch or --exclude "
-            "leaves out; "
-            "run git without inherited GIT_* variables but "
-            "GIT_CEILING_DIRECTORIES; the keep config reads run once with the "
-            "caller's GIT_CONFIG_* variables and once with the default system "
-            "and passwd-home config, and either read's keep counts; read no "
-            "forge token; "
-            "never fetch, push, delete a remote branch, run docker or hooks, or "
-            "refresh the branch tree file; exit 1 when an item failed, else 2 "
-            "when a repository was refused, else 0; exit 2 without a plan when, "
-            "without --all, the current directory is in no git repository, its "
-            "git dir is neither its common dir nor directly under "
-            "<common>/worktrees/, its main worktree belongs to another "
-            "repository or its path or git output is not UTF-8, on --apply "
-            "outside the host PID namespace, on a --merged-into REF that is not "
-            "exactly one branch or remote-tracking ref (X~0, X^0, X@{0}, a sha), "
-            "and on a --branch "
-            "that matches nothing; meant for working clones"
-        ),
-    )
-
-    branch_purge = branch_subparsers.add_parser(
-        "purge",
-        help=(
-            "Delete unmerged or dirty branches with their worktrees after a "
-            "question per item that names what is lost"
-        ),
-    )
-
-    for sub in (branch_cleanup, branch_purge):
-        add_scan_options(sub)
-        add_min_age_option(sub)
-
-    branch_tree = branch_subparsers.add_parser(
-        "tree",
-        help=(
-            "Print the branches and worktrees of every pkgmgr-managed repository "
-            "with their cleanup state, without fetching"
-        ),
-    )
-    branch_tree.add_argument(
-        "--format",
-        choices=("json", "yaml"),
-        default="json",
-        help="Output format (default: json)",
-    )
-    branch_tree.add_argument(
-        "--output",
-        metavar="FILE",
-        help="Write atomically to FILE instead of stdout",
-    )
+    _add_cleanup_parser(branch_subparsers)
+    _add_purge_parser(branch_subparsers)
+    _add_tree_parser(branch_subparsers)
 
 
 def add_apply_options(sub: argparse.ArgumentParser) -> None:

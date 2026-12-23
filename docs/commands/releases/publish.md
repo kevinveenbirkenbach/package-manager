@@ -1,0 +1,44 @@
+# publish
+
+`pkgmgr publish` uploads the version tagged on HEAD to PyPI.
+
+```bash
+pkgmgr publish --preview
+pkgmgr publish mytool
+PKGMGR_PYPI_TOKEN=... pkgmgr publish mytool --non-interactive
+```
+
+A repository is published when both hold:
+
+- its `MIRRORS` file names a project page on `pypi.org` or
+  `test.pypi.org`. A mirror in the config alone does not count.
+- HEAD carries a version tag such as `v1.2.3`
+
+Otherwise the repository is skipped with a note. A `MIRRORS` file that names
+several PyPI projects is an error.
+
+pkgmgr builds the tagged commit in a fresh copy with `python -m build`. So a
+changed, untracked or ignored file of your working copy never gets into the
+package. It uploads with `twine`, and only packages of the project that
+`MIRRORS` names. Both tools must be installed.
+
+PyPI never lets a version be uploaded twice, so an upload cannot be undone.
+`--preview` prints what would be built and uploaded.
+
+A failure stops only its own repository. pkgmgr then exits 1, as it does when
+a repository you named is not cloned.
+
+## The token
+
+The API token comes from an environment variable or from the keyring. Without
+one pkgmgr asks for it and stores the answer in the keyring.
+
+| Host | Variables, the first one set counts |
+| --- | --- |
+| `pypi.org` | `PKGMGR_PYPI_TOKEN_PYPI_ORG`, `PKGMGR_PYPI_TOKEN` |
+| `test.pypi.org` | `PKGMGR_PYPI_TOKEN_TEST_PYPI_ORG` |
+
+`--non-interactive` never asks. It fails when the environment and the
+keyring hold no token. Use it in CI.
+
+[`pkgmgr release`](release.md) runs `publish` after the push.

@@ -118,11 +118,10 @@ class TestPullWithVerification(unittest.TestCase):
 
         options = PullOptions([], False, preview=False, jobs=1)
         buf = io.StringIO()
-        with patch("sys.stdout", new=buf):
+        with patch("sys.stderr", new=buf):
             pull_with_verification([repo], "/fake/base", [repo], options)
 
-        output = buf.getvalue()
-        self.assertIn("not found", output)
+        self.assertIn("has no directory", buf.getvalue())
 
         mock_input.assert_not_called()
         mock_pull_args.assert_not_called()

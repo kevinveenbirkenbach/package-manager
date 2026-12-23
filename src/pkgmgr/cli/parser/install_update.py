@@ -1,15 +1,101 @@
+from __future__ import annotations
+
 import argparse
 
+from pkgmgr.cli.output.helptext import add_command, examples
 from pkgmgr.cli.parser.common import (
     add_identifier_arguments,
     add_install_update_arguments,
 )
 
 
+def _add_install_parser(subparsers: argparse._SubParsersAction) -> None:
+    install_parser = add_command(
+        subparsers,
+        "install",
+        "Clone each selected repository when it is missing, install it and link "
+        "its command. --preview prints the steps.",
+        description=(
+            "Clone each selected repository when its directory is missing, compare "
+            "it with the `verified` entry of its config, install it and link its "
+            "command. These are tried in this order until one does not fail: "
+            "Makefile, Arch PKGBUILD, Debian control, RPM spec, Nix flake, Python. "
+            "A Makefile without an install target ends the search, and nothing is "
+            "installed. The distribution packages are installed with sudo.\n\n"
+            "A repository that fails does not stop the others; pkgmgr then exits "
+            "with 1. --preview changes nothing, but it can show the steps of an "
+            "installer only for a repository that is cloned."
+        ),
+        epilog=examples(
+            "pkgmgr install mytool --preview",
+            "pkgmgr install mytool",
+            "pkgmgr install --all",
+        ),
+    )
+    add_install_update_arguments(install_parser)
+    install_parser.add_argument(
+        "--update",
+        action="store_true",
+        help="Run the installers again although the command is installed already.",
+    )
+
+
+def _add_update_parser(subparsers: argparse._SubParsersAction) -> None:
+    update_parser = add_command(
+        subparsers,
+        "update",
+        "Pull each selected repository and install it again; clones one that is "
+        "missing. --preview prints the steps.",
+        description=(
+            "Pull each selected repository and install it again. One that is not on "
+            "disk yet is cloned, so --all also clones what is missing of the "
+            "default list. A repository that fails does not stop the others; "
+            "pkgmgr then exits with 1."
+        ),
+        epilog=examples(
+            "pkgmgr update mytool --preview",
+            "pkgmgr update mytool",
+            "pkgmgr update --all --system",
+        ),
+    )
+    add_install_update_arguments(update_parser)
+    update_parser.add_argument(
+        "--system",
+        dest="system",
+        action="store_true",
+        help=(
+            "Afterwards upgrade all packages of the operating system, with sudo "
+            "and without a question. Runs only when every repository succeeded or "
+            "--silent is given."
+        ),
+    )
+
+
+def _add_deinstall_parser(subparsers: argparse._SubParsersAction) -> None:
+    deinstall_parser = add_command(
+        subparsers,
+        "deinstall",
+        "Remove the command links of each selected repository and run `make "
+        "deinstall`, after a question. Takes --preview.",
+        description=(
+            "Ask once per repository, then remove the command links that install "
+            "created for its name and its alias, and run 'make deinstall' in its "
+            "directory if its makefile has that target or may have it. Any answer "
+            "but y or yes skips the repository and ends with exit code 1. The "
+            "directory itself stays. With --preview the question is asked too, and "
+            "nothing is changed after it."
+        ),
+        epilog=examples("pkgmgr deinstall mytool --preview", "pkgmgr deinstall mytool"),
+    )
+    add_identifier_arguments(deinstall_parser)
+
+
 def _add_delete_parser(subparsers: argparse._SubParsersAction) -> None:
-    delete_parser = subparsers.add_parser(
+    delete_parser = add_command(
+        subparsers,
         "delete",
-        help="Delete the whole working copy (directory) of repository/repositories",
+        "Delete the whole directory of each selected repository from disk, after "
+        "a question. --list only names the directories.",
         description=(
             "Ask once per repository, then delete its whole working copy from disk: "
             "every file in the directory, the git history and what git ignores. The "
@@ -21,13 +107,18 @@ def _add_delete_parser(subparsers: argparse._SubParsersAction) -> None:
             "not notice a commit that only a local tag holds, nor another clone "
             "that borrows its git objects (git clone --shared or --reference). Save "
             "what you need first, or remove the directory by hand. Any answer but y "
-            "skips the repository and ends with exit code 1."
+            "or yes skips the repository and ends with exit code 1. With --preview "
+            "the question is asked too, and nothing is deleted after it."
         ),
+        epilog=examples("pkgmgr delete mytool --list", "pkgmgr delete mytool"),
     )
     delete_parser.add_argument(
         "--all",
         action="store_true",
-        help="Delete every repository in the config, each after its own question.",
+        help=(
+            "Delete every repository in the config that is not marked as ignored, "
+            "each after its own question."
+        ),
     )
     delete_parser.add_argument(
         "--list",
@@ -43,41 +134,7 @@ def add_install_update_subparsers(
     """
     Register install / update / deinstall / delete commands.
     """
-
-    install_parser = subparsers.add_parser(
-        "install",
-        help="Setup repository/repositories alias links to executables",
-    )
-    add_install_update_arguments(install_parser)
-    install_parser.add_argument(
-        "--update",
-        action="store_true",
-        help="Force re-run installers (upgrade/refresh) even if the CLI layer is already loaded",
-    )
-
-    update_parser = subparsers.add_parser(
-        "update",
-        help="Update (pull + install) repository/repositories",
-    )
-    add_install_update_arguments(update_parser)
-    update_parser.add_argument(
-        "--system",
-        dest="system",
-        action="store_true",
-        help="Include system update commands",
-    )
-    # No --update here: update implies force_update=True
-
-    deinstall_parser = subparsers.add_parser(
-        "deinstall",
-        help="Remove command links of repository/repositories and run make deinstall",
-        description=(
-            "Ask once per repository, then remove the command links that install "
-            "created for its name and its alias, and run 'make deinstall' in its "
-            "directory if its makefile has that target or may have it. Any answer "
-            "but y skips the repository and ends with exit code 1. The directory "
-            "itself stays."
-        ),
-    )
-    add_identifier_arguments(deinstall_parser)
+    _add_install_parser(subparsers)
+    _add_update_parser(subparsers)
+    _add_deinstall_parser(subparsers)
     _add_delete_parser(subparsers)

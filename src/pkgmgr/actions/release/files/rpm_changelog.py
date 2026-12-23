@@ -4,6 +4,7 @@ import os
 from datetime import datetime
 
 from .debian import _get_debian_author
+from .textfile import write_text
 
 
 def update_spec_changelog(
@@ -61,8 +62,7 @@ def update_spec_changelog(
         return
 
     try:
-        with open(spec_path, "w", encoding="utf-8") as f:
-            f.write(new_content)
+        write_text(spec_path, new_content)
     except (OSError, UnicodeEncodeError) as exc:
         print(f"[WARN] Failed to write updated spec changelog section: {exc}")
         return

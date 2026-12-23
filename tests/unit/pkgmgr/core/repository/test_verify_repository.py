@@ -117,6 +117,30 @@ class TestVerifyRepository(unittest.TestCase):
         self.assertEqual((ok, commit, key), (False, "fetched", "OTHER"))
         self.assertEqual(len(errors), 2)
 
+    def test_pins_that_check_nothing_fail(self) -> None:
+        cases = (
+            ({"gpg_keys": None}, "pins neither"),
+            ({"gpg_keys": []}, "pins neither"),
+            ({"gpg_key": ["ABC"]}, "pins neither"),
+            ({"commit": "", "gpg_keys": {}}, "pins neither"),
+            ({"gpg_keys": 1234}, "list of key ids"),
+            ({"commit": "head", "gpg_keys": [1234]}, "list of key ids"),
+        )
+        for pins, needle in cases:
+            with (
+                self.subTest(pins=str(pins)),
+                patch(
+                    "pkgmgr.core.repository.verify.get_head_commit",
+                    return_value="head",
+                ),
+            ):
+                ok, errors, _commit, _key = verify_repository(
+                    {"verified": pins}, "/srv/repo"
+                )
+
+                self.assertFalse(ok)
+                self.assertIn(needle, " ".join(errors))
+
     def test_not_repository_error_is_not_caught(self) -> None:
         repo = {"verified": {"commit": "expected", "gpg_keys": None}}
         with (

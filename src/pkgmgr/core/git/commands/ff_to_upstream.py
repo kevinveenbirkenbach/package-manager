@@ -22,7 +22,7 @@ def ff_to_upstream(*, cwd: str, preview: bool) -> None:
         GitFfToUpstreamError: the branch has diverged from its upstream.
     """
     try:
-        run(["merge", "--ff-only", "@{upstream}"], cwd=cwd, preview=preview)
+        run(["merge", "-q", "--ff-only", "@{upstream}"], cwd=cwd, preview=preview)
     except GitRunError as exc:
         raise GitFfToUpstreamError(
             "Failed to fast-forward to the upstream branch.",

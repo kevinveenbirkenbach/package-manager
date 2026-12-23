@@ -116,6 +116,15 @@ class TestRenderText(unittest.TestCase):
         self.assertEqual(lines[-1], "WARN  docker unavailable: not installed")
         self.assertNotIn("== docker", lines)
 
+    def test_a_file_name_does_not_steer_the_terminal(self) -> None:
+        hostile = "/gone/\x1b[2Jcore"
+        dump = {**report()["core_dumps"][0], "path": hostile}
+
+        text = render_text(report(core_dumps=[dump], warnings=[hostile]))
+
+        self.assertNotIn("\x1b", text)
+        self.assertEqual(text.count("/gone/\\x1b[2Jcore"), 2)
+
     def test_docker_rows_and_empty_sections(self) -> None:
         docker = [
             {

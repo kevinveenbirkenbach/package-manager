@@ -20,7 +20,7 @@ import sys
 import tempfile
 import textwrap
 import unittest.mock
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from typing import Any
 
 from pkgmgr import cli
@@ -240,6 +240,20 @@ class TestCliVersion(unittest.TestCase):
         # No mismatch warning expected
         self.assertNotIn("Version mismatch", stdout)
         self.assertNotIn("[WARN]", stdout)
+
+    def test_an_identifier_that_matches_nothing_fails_without_a_version(self) -> None:
+        sys.argv = ["pkgmgr", "version", "no-such-repository"]
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            redirect_stdout(out),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            cli.main()
+
+        self.assertEqual(raised.exception.code, 2)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("no-such-repository", err.getvalue())
 
 
 if __name__ == "__main__":

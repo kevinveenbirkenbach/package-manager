@@ -1,6 +1,7 @@
 """
 Base interface for all installer components in the pkgmgr installation pipeline.
 """
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

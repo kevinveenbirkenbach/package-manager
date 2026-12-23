@@ -152,6 +152,16 @@ def _scan_env(strict: bool = False, view: str | None = None) -> dict[str, str]:
     return env
 
 
+def _plain_env() -> dict[str, str]:
+    """
+    Returns:
+        The inherited environment for a git that answers in English, because
+        callers tell errors apart by their text. LANGUAGE leaves the character
+        set alone, which hooks and file names depend on.
+    """
+    return {**os.environ, "LANGUAGE": "C"}
+
+
 def run(
     args: list[str],
     *,
@@ -201,7 +211,7 @@ def run(
             "timeout": SCAN_TIMEOUT,
         }
         if scan
-        else ({"env": _scan_env(True, config_view)} if strict else {})
+        else {"env": _scan_env(True, config_view) if strict else _plain_env()}
     )
     if input_text is not None:
         hardened.pop("stdin", None)

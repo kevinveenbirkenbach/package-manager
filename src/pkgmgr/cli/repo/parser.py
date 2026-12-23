@@ -2,26 +2,70 @@ from __future__ import annotations
 
 import argparse
 
+from pkgmgr.cli.output.helptext import ExamplesHelpFormatter, examples
+
 
 def add_repo_subparsers(subparsers: argparse._SubParsersAction) -> None:
+    """
+    Args:
+        subparsers: the top-level subparsers that get ``repo``.
+    """
     repo = subparsers.add_parser(
         "repo",
-        help="Manage a repository's hosting settings.",
+        help=(
+            "Compare .github/repository.yml with the settings on GitHub, or "
+            "write them there: repo configure."
+        ),
+        description=(
+            "Work with the GitHub settings that a repository declares in "
+            ".github/repository.yml."
+        ),
     )
-    repo_sub = repo.add_subparsers(dest="subcommand", required=True)
+    repo_sub = repo.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+        metavar="<subcommand>",
+        required=True,
+    )
     configure = repo_sub.add_parser(
         "configure",
-        help="Check or apply .github/repository.yml against GitHub.",
+        help=(
+            "Compare .github/repository.yml with GitHub (--check, "
+            "--dry-run) or write it to GitHub (--apply)."
+        ),
+        description=(
+            "A repository can declare its GitHub settings, secrets and "
+            "variables in .github/repository.yml. One of --check, --dry-run "
+            "and --apply is required; only --apply writes. A directory "
+            "without that file is reported as not configured, with exit "
+            "code 0. Exit code 2 means the declaration or GitHub refused. "
+            "Uses the gh CLI and its login."
+        ),
+        epilog=examples(
+            "pkgmgr repo configure . --check",
+            "pkgmgr repo configure . --dry-run",
+            "pkgmgr repo configure . --apply",
+            "pkgmgr repo configure . --apply --rotate DEPLOY_TOKEN",
+        ),
+        formatter_class=ExamplesHelpFormatter,
     )
     configure.add_argument(
         "directory",
-        help="Path of the local clone holding .github/repository.yml.",
+        help=(
+            "Working copy that holds .github/repository.yml; its origin "
+            "remote names the GitHub repository."
+        ),
     )
     _add_modes(configure)
     _add_rotation(configure)
 
 
 def _add_modes(configure: argparse.ArgumentParser) -> None:
+    """
+    Args:
+        configure: the ``repo configure`` parser that gets --check,
+            --dry-run and --apply, of which exactly one is required.
+    """
     mode = configure.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         "--check",
@@ -54,6 +98,11 @@ def _add_modes(configure: argparse.ArgumentParser) -> None:
 
 
 def _add_rotation(configure: argparse.ArgumentParser) -> None:
+    """
+    Args:
+        configure: the ``repo configure`` parser that gets --rotate and
+            --rotate-all.
+    """
     configure.add_argument(
         "--rotate",
         action="append",
@@ -62,11 +111,14 @@ def _add_rotation(configure: argparse.ArgumentParser) -> None:
         help=(
             "Send this declared secret again, read anew from its source: NAME "
             "in every scope, ENV:NAME in environment ENV, :NAME in the "
-            "repository scope. Repeatable."
+            "repository scope. Repeatable. Needs --dry-run or --apply."
         ),
     )
     configure.add_argument(
         "--rotate-all",
         action="store_true",
-        help="Send every declared secret again, read anew from its source.",
+        help=(
+            "Send every declared secret again, read anew from its source. "
+            "Needs --dry-run or --apply."
+        ),
     )

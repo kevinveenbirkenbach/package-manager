@@ -8,10 +8,11 @@ def get_current_branch(cwd: str = ".") -> str | None:
     """
     Return the current branch name, or None if it cannot be determined.
 
-    Note: In detached HEAD state this will return 'HEAD'.
+    Note: In detached HEAD state this will return 'HEAD'. A tag of the same name
+    does not change the answer, as it does with --abbrev-ref.
     """
     try:
-        output = run(["rev-parse", "--abbrev-ref", "HEAD"], cwd=cwd)
+        output = run(["rev-parse", "--symbolic-full-name", "HEAD"], cwd=cwd)
     except GitBaseError:
         return None
-    return output or None
+    return output.removeprefix("refs/heads/") or None

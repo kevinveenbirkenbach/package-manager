@@ -3,17 +3,31 @@ from __future__ import annotations
 import argparse
 
 from pkgmgr.actions.gc.risk.levels import LEVELS
+from pkgmgr.cli.output.helptext import add_command, examples
 
 from .branch_cmd import add_apply_options, add_min_age_option, add_scan_options
 
 
 def add_gc_subparser(subparsers: argparse._SubParsersAction) -> None:
-    gc = subparsers.add_parser(
+    gc = add_command(
+        subparsers,
         "gc",
-        help=(
-            "Garbage-collect the current repository, or every one with --all: "
-            "worktree cleanup and branch cleanup in one pass (dry-run unless "
-            "--apply or, with --risk, --pick)"
+        "Remove finished worktrees and merged branches in one pass. Only prints "
+        "the plan until --apply.",
+        description=(
+            "Run `worktree cleanup` and `branch cleanup` in one pass, for the "
+            "current repository or with --all for every managed one. Nothing is "
+            "removed until --apply; only --risk with --pick acts at once. When a "
+            "compose stack was removed, dangling docker images and unused build "
+            "cache of the whole host go too.\n\n"
+            "--report only prints what uses the disk. --risk plans more kinds of "
+            "items and gives each a risk class."
+        ),
+        epilog=examples(
+            "pkgmgr gc",
+            "pkgmgr gc --apply",
+            "pkgmgr gc --report --docker",
+            "pkgmgr gc --risk low",
         ),
     )
     add_apply_options(gc)
@@ -59,10 +73,12 @@ def _add_risk_options(gc: argparse.ArgumentParser) -> None:
         "--risk",
         choices=LEVELS,
         help=(
-            "Plan branches, worktrees, docker volumes, unused images, idle build "
-            "cache, stopped containers, /tmp entries, codebase-memory-mcp graphs "
+            "Plan branches, worktrees, docker volumes, unused images, unused build "
+            "cache, stopped containers, entries of the temporary directory "
+            "($TMPDIR, else /tmp), codebase-memory-mcp graphs "
             "whose root is missing or no git repository, orphaned compose projects, "
-            "git object stores and .state clones, nix garbage and generations, "
+            "git object stores, clones in .state and .worktrees, nix garbage and "
+            "generations, "
             "build output a .gitignore pattern ignores (paths with a known "
             "secret or tool state name kept), "
             "prunable worktree "
@@ -94,8 +110,8 @@ def _add_risk_options(gc: argparse.ArgumentParser) -> None:
         "--owners",
         metavar="FILE",
         help=(
-            "With --risk: JSON object of /tmp path -> owner task status; only "
-            "an entry whose task is done or stopped and that is unchanged for "
-            "24 h is low"
+            "With --risk: JSON object of path in the temporary directory -> owner "
+            "task status; only an entry whose task is done or stopped and that is "
+            "unchanged for 24 h is low"
         ),
     )

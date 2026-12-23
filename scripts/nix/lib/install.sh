@@ -5,7 +5,7 @@ if [[ -n "${PKGMGR_NIX_INSTALL_SH:-}" ]]; then
 fi
 PKGMGR_NIX_INSTALL_SH=1
 
-# Requires: NIX_INSTALL_URL, NIX_DOWNLOAD_MAX_TIME, NIX_DOWNLOAD_SLEEP_INTERVAL
+# Requires: NIX_INSTALL_URL, NIX_INSTALL_SHA256, NIX_DOWNLOAD_MAX_TIME, NIX_DOWNLOAD_SLEEP_INTERVAL
 
 # Download and run Nix installer with retry
 #   Usage: install_nix_with_retry daemon|no-daemon [run_as_user]
@@ -46,8 +46,13 @@ install_nix_with_retry() {
     sleep "$NIX_DOWNLOAD_SLEEP_INTERVAL"
   done
 
+  if ! sha256sum --check --status <<<"$NIX_INSTALL_SHA256  $installer"; then
+    echo "[init-nix] ERROR: The file from $NIX_INSTALL_URL is not the installer that package-manager knows (SHA-256 $NIX_INSTALL_SHA256) and is not run."
+    rm -f "$installer"
+    exit 1
+  fi
+
   if [[ -n "$run_as" ]]; then
-    chown "$run_as:$run_as" "$installer" 2>/dev/null || true
     echo "[init-nix] Running installer as user '$run_as' ($mode_flag)..."
     su - "$run_as" -s /bin/bash -c "bash -lc \"sh '$installer' $mode_flag\""
   else

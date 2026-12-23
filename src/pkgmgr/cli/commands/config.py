@@ -1,5 +1,3 @@
-# src/pkgmgr/cli/commands/config.py
-
 from __future__ import annotations
 
 import os
@@ -13,6 +11,7 @@ from pkgmgr.actions.config.add import _load_user_config, config_add
 from pkgmgr.actions.config.init import config_init
 from pkgmgr.actions.config.show import show_config
 from pkgmgr.cli.context import CLIContext
+from pkgmgr.cli.output.errors import fail
 from pkgmgr.core.config.load import reject_unusable_config_dir
 from pkgmgr.core.config.save import save_user_config, user_config_lock
 from pkgmgr.core.lock import write_atomic
@@ -23,19 +22,44 @@ def _key(entry: dict[str, Any]) -> tuple[Any, Any, Any]:
     return entry.get("provider"), entry.get("account"), entry.get("repository")
 
 
-def _delete_entries(
-    identifiers: list[str], user_config_path: str, preview: bool
-) -> None:
+def _user_entries(args, user_config: dict[str, Any], path: str) -> list[dict[str, Any]]:
     """
     Args:
-        identifiers: the repositories to drop from the user config.
+        args: the parsed arguments of ``config delete`` or ``config ignore``.
+        user_config: the loaded user config.
+        path: where it lies, for the message.
+
+    Returns:
+        The entries of the user config that the identifiers name.
+
+    Raises:
+        SystemExit: with code 2 when an identifier names none of them or several.
+    """
+    try:
+        return resolve_repos(args.identifiers, user_config["repositories"])
+    except SystemExit:
+        print(
+            f"config {args.subcommand} changes only the entries of {path}, not "
+            "those of the default files.",
+            file=sys.stderr,
+        )
+        raise
+
+
+def _delete_entries(args, user_config_path: str, preview: bool) -> None:
+    """
+    Args:
+        args: the parsed ``config delete`` arguments with the entries to drop.
         user_config_path: the user config, loaded and saved here while the
             caller holds its lock.
         preview: only name the entries.
+
+    Raises:
+        SystemExit: as _user_entries raises it.
     """
     user_config = _load_user_config(user_config_path)
     repos = user_config["repositories"]
-    to_delete = resolve_repos(identifiers, repos)
+    to_delete = _user_entries(args, user_config, user_config_path)
     if preview:
         for entry in to_delete:
             name = "/".join(map(str, _key(entry)))
@@ -46,19 +70,21 @@ def _delete_entries(
     print(f"Deleted {len(to_delete)} entries from user config.")
 
 
-def _set_ignore(
-    identifiers: list[str], ignore: bool, user_config_path: str, preview: bool
-) -> None:
+def _set_ignore(args, user_config_path: str, preview: bool) -> None:
     """
     Args:
-        identifiers: the repositories whose ignore flag is set.
-        ignore: the new value of the flag.
+        args: the parsed ``config ignore`` arguments with the entries and the new
+            value of their ignore flag.
         user_config_path: the user config, loaded here and saved if a flag
             changed, while the caller holds its lock.
         preview: only name the entries.
+
+    Raises:
+        SystemExit: as _user_entries raises it.
     """
     user_config = _load_user_config(user_config_path)
-    keys = {_key(e) for e in resolve_repos(identifiers, user_config["repositories"])}
+    keys = {_key(e) for e in _user_entries(args, user_config, user_config_path)}
+    ignore = args.set == "true"
     label = "[PREVIEW] Would set" if preview else "Set"
     changed = False
     for entry in user_config["repositories"]:
@@ -74,29 +100,25 @@ def _set_ignore(
 def _change_entries(args, user_config_path: str) -> None:
     """
     Args:
-        args: the parsed arguments of 'config delete' or 'config ignore'.
+        args: the parsed arguments of ``config delete`` or ``config ignore``.
         user_config_path: the user config, which --preview and --list leave as
             it is.
 
     Raises:
-        SystemExit: code 2 when no repository is named, or as resolve_repos
+        SystemExit: with code 2 when no entry is named, or as _user_entries
             raises it.
     """
     if args.all or not args.identifiers:
-        print(
-            f"[ERROR] 'config {args.subcommand}' needs the names of the "
-            "repositories, so nothing was changed. Run 'pkgmgr config show' to see "
-            "the entries.",
-            file=sys.stderr,
+        fail(
+            f"config {args.subcommand}: name each entry by its identifier; --all is "
+            "not accepted here. Nothing was changed. `pkgmgr config show` prints "
+            "the config.",
+            2,
         )
-        sys.exit(2)
     preview = args.preview or args.list
+    change = _delete_entries if args.subcommand == "delete" else _set_ignore
     with nullcontext() if preview else user_config_lock(user_config_path):
-        if args.subcommand == "delete":
-            _delete_entries(args.identifiers, user_config_path, preview)
-        else:
-            ignore = args.set == "true"
-            _set_ignore(args.identifiers, ignore, user_config_path, preview)
+        change(args, user_config_path, preview)
 
 
 def _find_defaults_source_dir() -> str | None:
@@ -150,19 +172,44 @@ def _update_default_configs(user_config_path: str) -> None:
 
 
 def _edit_user_config(user_config_path: str) -> None:
+    """
+    Args:
+        user_config_path: the user config opened in nano; its directory is
+            created when missing.
+
+    Raises:
+        SystemExit: with nano's exit code when it is not 0, or with code 1
+            when nano is not installed.
+    """
     edit_path = os.path.expanduser(user_config_path)
-    reject_unusable_config_dir(Path(edit_path).parent)
+    try:
+        reject_unusable_config_dir(Path(edit_path).parent)
+    except OSError as error:
+        fail(f"config edit: {error}", 1)
     edit_dir = os.path.dirname(edit_path)
     if edit_dir:
         os.makedirs(edit_dir, exist_ok=True)
-    returncode = subprocess.call(["nano", edit_path])
+    try:
+        returncode = subprocess.call(["nano", edit_path])
+    except FileNotFoundError:
+        fail(
+            "config edit: the editor nano is not installed. Install nano, or "
+            f"open {edit_path} in another editor.",
+            1,
+        )
     if returncode != 0:
         sys.exit(returncode)
 
 
 def handle_config(args, ctx: CLIContext) -> None:
     """
-    Handle 'pkgmgr config' subcommands.
+    Args:
+        args: the parsed ``pkgmgr config`` arguments.
+        ctx: the CLI context with the user config path.
+
+    Raises:
+        SystemExit: with code 2 on a usage error, 1 when the subcommand
+            failed, or the editor's exit code.
     """
     user_config_path = ctx.user_config_path
 
@@ -198,5 +245,4 @@ def handle_config(args, ctx: CLIContext) -> None:
         _update_default_configs(user_config_path)
         return
 
-    print(f"Unknown config subcommand: {args.subcommand}")
-    sys.exit(2)
+    fail(f"config: unknown subcommand {args.subcommand}", 2)

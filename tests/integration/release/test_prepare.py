@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 from pathlib import Path
 
@@ -19,6 +20,11 @@ class PrepareTests(PullRequestCase):
 
     def _staged(self) -> list[str]:
         return git(self.repo, "diff", "--cached", "--name-only").split()
+
+    def _refused_without_a_change(self) -> str:
+        code, out = self.prepare()
+        self.assertEqual((code, git(self.repo, "status", "--porcelain")), (1, ""), out)
+        return out
 
     def test_the_version_is_staged_beside_the_change(self) -> None:
         self._write({"pyproject.toml": DYNAMIC, "proj.py": '__version__ = "0.0.0"\n'})
@@ -51,6 +57,7 @@ class PrepareTests(PullRequestCase):
         self.assertEqual((code, self.changelog.read_text()), (1, written), out)
 
     def test_a_version_released_without_a_tag_gets_one_first(self) -> None:
+        git(self.canonical, "tag", "v2.0.0", self.init)
         self._write({"CHANGELOG.md": "# Changelog\n\n## [1.4.0]\n\nOld\n"})
         git(self.repo, "add", "CHANGELOG.md")
         self.commit()
@@ -58,14 +65,15 @@ class PrepareTests(PullRequestCase):
         code, out = self.prepare()
 
         self.assertEqual((code, self._staged()), (1, []), out)
-        self.assertIn("git tag -a v1.4.0", out)
+        for named in ("git tag -a v1.4.0", "v2.0.0 is out already"):
+            self.assertIn(named, out)
 
         git(self.repo, "tag", "-a", "-m", "Old", "v1.4.0", "HEAD")
         git(self.repo, "push", "-q", "origin", "v1.4.0")
         code, out = self.prepare()
 
         self.assertEqual(code, 0, out)
-        self.assertIn("## [1.4.1]", self.changelog.read_text())
+        self.assertIn("## [2.0.1]", self.changelog.read_text())
 
     def test_a_refused_text_leaves_no_version_behind(self) -> None:
         code, out = self.pkgmgr("release", "patch", "-m", "Fix \nmore", "--prepare")
@@ -77,14 +85,25 @@ class PrepareTests(PullRequestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("## [0.0.1]", self.changelog.read_text())
 
+    def test_a_project_without_a_version_gets_no_changelog_entry(self) -> None:
+        self._write({"pyproject.toml": '[project]\nname = "proj"\n'})
+        git(self.repo, "add", "pyproject.toml")
+        self.commit()
+
+        self._refused_without_a_change()
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes into a read-only file")
+    def test_a_closed_file_leaves_no_version_in_the_others(self) -> None:
+        Path(self.repo, "pyproject.toml").chmod(0o400)
+
+        self.assertIn("pyproject.toml", self._refused_without_a_change())
+
     def test_a_version_file_that_cannot_be_written_stops_all(self) -> None:
         self._write({"pyproject.toml": PYPROJECT.replace('"0.0.0"', "'0.0.0'")})
         git(self.repo, "add", "pyproject.toml")
         self.commit()
 
-        code, out = self.prepare()
-
-        self.assertEqual((code, git(self.repo, "status", "--porcelain")), (1, ""), out)
+        self._refused_without_a_change()
 
     def test_a_link_is_not_staged_in_place_of_the_version(self) -> None:
         arch = Path(self.repo, "dist", "arch")
@@ -99,9 +118,8 @@ class PrepareTests(PullRequestCase):
         git(self.repo, "add", "CHANGELOG.md", "dist", "packaging")
         self.commit()
 
-        code, out = self.prepare()
+        out = self._refused_without_a_change()
 
-        self.assertEqual((code, git(self.repo, "status", "--porcelain")), (1, ""), out)
         for name in ("CHANGELOG.md", "packaging/arch/PKGBUILD"):
             self.assertIn(name, out)
 
@@ -129,6 +147,40 @@ class PrepareTests(PullRequestCase):
 
         self.assertEqual(code, 0, out)
         self.assertIn("## [0.0.1]", self.changelog.read_text())
+
+    def test_a_deleted_file_with_the_version_is_noticed(self) -> None:
+        spec = "Name: proj\nVersion: 0.0.0\nRelease: 1\n%changelog\n"
+        pkgbuild = "pkgver=0.0.0\npkgrel=1\n"
+        files = {
+            "pyproject.toml": f'{DYNAMIC}[tool.setuptools.package-dir]\n"" = "."\n',
+            "proj.py": '__version__ = "0.0.0"\n',
+            "PKGBUILD": pkgbuild,
+            "packaging/arch/PKGBUILD": pkgbuild,
+            "proj.spec": spec,
+            "packaging/fedora/proj.spec": spec,
+            "debian/changelog": "proj (0.0.0-1) unstable; urgency=medium\n",
+            "debian/control": "Package: proj\n",
+        }
+        for folder in ("debian", "packaging/arch", "packaging/fedora"):
+            Path(self.repo, folder).mkdir(parents=True)
+        self._write(files)
+        git(self.repo, "add", *files)
+        self.commit()
+        unused = ("PKGBUILD", "proj.spec")
+        for name in sorted(files.keys() - {"pyproject.toml", *unused}):
+            with self.subTest(name=name):
+                Path(self.repo, name).unlink()
+
+                code, out = self.prepare()
+
+                self.assertEqual((code, self._staged()), (1, []), out)
+                self.assertIn(f"\n{name}\n", out)
+                git(self.repo, "restore", name)
+
+        for name in unused:
+            Path(self.repo, name).unlink()
+
+        self.assertEqual(self.prepare()[0], 0)
 
     def test_unfinished_edits_are_not_staged(self) -> None:
         self._write({"pyproject.toml": f"{PYPROJECT}keywords = []\n"})
@@ -172,6 +224,7 @@ class PrepareTests(PullRequestCase):
         )
         git(self.repo, "add", "debian")
         self.commit()
+        git(self.repo, "tag", "-a", "-m", "only here", "v9.0.0", self.init)
 
         code, out = self.prepare("--preview")
 

@@ -42,6 +42,11 @@ from typing import Any
 import yaml
 
 Repo = dict[str, Any]
+SHIPPED_LOADER = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
+
+
+class UserConfigError(RuntimeError):
+    """The user config is YAML, but not in the shape pkgmgr can change."""
 
 
 # ---------------------------------------------------------------------------
@@ -161,14 +166,20 @@ def _without_empty_sections(config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _load_yaml_file(path: Path) -> dict[str, Any]:
+def _load_yaml_file(path: Path, shipped: bool = False) -> dict[str, Any]:
     """
-    Load a single YAML file as dict. Non-dicts yield {}.
+    Args:
+      path: The YAML file.
+      shipped: The file belongs to the package; libyaml parses it.
+
+    Returns:
+      The parsed mapping; {} for a missing file or anything but a mapping.
     """
     if not _is_regular_file(path):
         return {}
     with path.open("r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
+        loader = SHIPPED_LOADER if shipped else yaml.SafeLoader
+        data = yaml.load(f, Loader=loader) or {}
     if not isinstance(data, dict):
         return {}
     return data
@@ -241,7 +252,7 @@ def load_user_config(user_config_path: str) -> dict[str, Any]:
       PermissionError: If the config dir or file cannot be accessed.
       UnicodeDecodeError: If the file is not UTF-8.
       yaml.YAMLError: If the file is not valid YAML.
-      TypeError: If the file holds YAML that is not a mapping.
+      UserConfigError: If the file holds YAML that is not a mapping.
     """
     path = os.path.expanduser(user_config_path)
     reject_unusable_config_dir(Path(path).parent)
@@ -253,18 +264,27 @@ def load_user_config(user_config_path: str) -> dict[str, Any]:
     if data is None:
         return {}
     if not isinstance(data, dict):
-        raise TypeError(f"User config {path} does not hold a YAML mapping.")
+        raise UserConfigError(
+            f"The user config {path} holds no mapping with the key `repositories`. "
+            "Nothing was changed. Fix it, for example with `pkgmgr config edit`."
+        )
     return _without_empty_sections(data)
 
 
 def _load_layer_dir(
     config_dir: Path,
     skip_filename: str | None = None,
+    shipped: bool = False,
 ) -> dict[str, Any]:
     """
     Load all *.yml/*.yaml from a directory as layered defaults.
 
-    - skip_filename: filename (e.g. "config.yaml") to ignore.
+    Args:
+      config_dir: directory to read; a missing one gives empty defaults.
+      skip_filename: filename (e.g. "config.yaml") to ignore.
+      shipped: the directory belongs to the package, so SHIPPED_LOADER reads
+        it. libyaml accepts some invalid YAML, such as a trailing tab, that
+        yaml.SafeLoader refuses in a file a user wrote.
 
     Returns:
       {
@@ -291,7 +311,7 @@ def _load_layer_dir(
     yaml_files.sort(key=lambda p: p.name)
 
     for path in yaml_files:
-        data = _load_yaml_file(path)
+        data = _load_yaml_file(path, shipped)
         repos = data.pop("repositories", None)
         if isinstance(repos, list):
             _merge_repo_lists(
@@ -332,7 +352,7 @@ def _load_defaults_from_package_or_project() -> dict[str, Any]:
         candidates.append(repo_root / "config")
 
     for cand in candidates:
-        defaults = _load_layer_dir(cand, skip_filename=None)
+        defaults = _load_layer_dir(cand, shipped=True)
         if defaults["directories"] or defaults["repositories"]:
             return defaults
 

@@ -29,7 +29,7 @@ from pkgmgr.actions.repository.configure.secrets import (
 )
 from pkgmgr.actions.repository.configure.sources import SourcePolicy, source_policy
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.core.config.load import load_user_config
+from pkgmgr.core.config.load import UserConfigError, load_user_config
 from pkgmgr.core.text import visible
 
 
@@ -78,7 +78,7 @@ def _recheck_pinned(slug: str, pinned: int | None) -> bool:
 def _policy(user_config_path: str, slug: str) -> SourcePolicy:
     try:
         user_config = load_user_config(user_config_path)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError, TypeError) as exc:
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, UserConfigError) as exc:
         reason = " ".join(str(exc).split())
         raise DeclarationError(f"user config: {reason}") from exc
     return source_policy(user_config, slug)

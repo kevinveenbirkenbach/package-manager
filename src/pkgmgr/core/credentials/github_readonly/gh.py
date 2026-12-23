@@ -16,6 +16,7 @@ OVERRIDES = (
 STATUS_LINE = re.compile(r"^HTTP/\S+ (\d{3})")
 DBUS_ADDRESS = "DBUS_SESSION_BUS_ADDRESS"
 DBUS_PID = "DBUS_SESSION_BUS_PID"
+CLONE_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE")
 NO_KEYRING = "unix:path=/nonexistent/pkgmgr-github-readonly-no-keyring"
 
 
@@ -44,11 +45,12 @@ def child_env(config_dir: Path) -> dict[str, str]:
     Returns:
         The runtime_env of config_dir with the D-Bus session bus
         unreachable, so gh never reads or writes the keyring and answers
-        from hosts.yml only.
+        from hosts.yml only, and without the variables that name another
+        clone than the current directory's.
     """
     env = runtime_env(config_dir, {DBUS_ADDRESS: NO_KEYRING})
-    env.pop(DBUS_PID, None)
-    return env
+    unset = (DBUS_PID, *CLONE_VARIABLES)
+    return {key: value for key, value in env.items() if key not in unset}
 
 
 def run(

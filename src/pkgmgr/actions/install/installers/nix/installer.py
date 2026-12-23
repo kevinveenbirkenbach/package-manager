@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from pkgmgr.actions.install.installers.base import BaseInstaller
@@ -15,6 +16,8 @@ from .runner import CommandRunner
 if TYPE_CHECKING:
     from pkgmgr.actions.install.context import RepoContext
 
+    from .types import RunResult
+
 
 class NixFlakeInstaller(BaseInstaller):
     layer = "nix"
@@ -25,9 +28,6 @@ class NixFlakeInstaller(BaseInstaller):
         self._retry = GitHubRateLimitRetry(policy=policy)
         self._profile = NixProfileInspector()
         self._conflicts = NixConflictResolver(self._runner, self._retry, self._profile)
-
-        # Newer nix rejects numeric indices; we learn this at runtime and cache the decision.
-        self._indices_supported: bool | None = None
 
     def supports(self, ctx: RepoContext) -> bool:
         if os.environ.get("PKGMGR_DISABLE_NIX_FLAKE_INSTALLER") == "1":
@@ -63,192 +63,137 @@ class NixFlakeInstaller(BaseInstaller):
             )
             print(msg)
 
+        upgraded = self._upgrade_installed(ctx, outputs) if ctx.force_update else set()
         for output, allow_failure in outputs:
-            if ctx.force_update:
-                self._force_upgrade_output(ctx, output, allow_failure)
-            else:
-                self._install_only(ctx, output, allow_failure)
+            if output not in upgraded:
+                self._install_output(ctx, output, allow_failure)
+
+    def _own_names(
+        self, ctx: RepoContext, outputs: list[tuple[str, bool]]
+    ) -> dict[str, list[str]]:
+        """
+        Args:
+          ctx: the repository being updated.
+          outputs: the flake outputs, each with whether its failure is
+            tolerated.
+
+        Returns:
+          Per output that the profile holds under a name, the names of its
+          entries.
+        """
+        found = {
+            output: self._profile.find_keys_for_output(ctx, self._runner, output)
+            for output, _ in outputs
+        }
+        return {
+            output: keys
+            for output, keys in found.items()
+            if keys and not keys[0].isdigit()
+        }
+
+    def _upgrade_installed(
+        self, ctx: RepoContext, outputs: list[tuple[str, bool]]
+    ) -> set[str]:
+        """
+        Args:
+          ctx: the repository being updated.
+          outputs: the flake outputs, each with whether its failure is
+            tolerated.
+
+        Returns:
+          The outputs that the profile holds under a name. One command
+          upgraded their entries in place, because entries of one flake that
+          ship the same files cannot be replaced one after the other. A
+          failed upgrade keeps the old builds.
+
+        Raises:
+          SystemExit: the upgrade failed and one of these outputs is required.
+        """
+        names = self._own_names(ctx, outputs)
+        if not names:
+            return set()
+        entries = list(chain.from_iterable(names.values()))
+        cmd = ["nix", "profile", "upgrade", "--refresh", "--", *entries]
+        res = self._retry.run_with_retry(ctx, self._runner, cmd)
+        res = self._conflicts.resolve(ctx, cmd, res, upgraded=entries)
+        tolerated = all(allow for output, allow in outputs if output in names)
+        if res.returncode != 0 and not tolerated:
+            failed = ", ".join(entries)
+            print(f"[ERROR] Failed to upgrade {failed} (exit {res.returncode})")
+            raise SystemExit(res.returncode)
+        return set(names)
 
     def _installable(self, ctx: RepoContext, output: str) -> str:
         return f"{ctx.repo_dir}#{output}"
 
-    # ---------------------------------------------------------------------
-    # Core install path
-    # ---------------------------------------------------------------------
+    def _renew_numbered(
+        self, ctx: RepoContext, output: str, install: list[str]
+    ) -> RunResult | None:
+        """
+        Args:
+          ctx: the repository being installed.
+          output: the flake output.
+          install: the nix command that installs it.
 
-    def _install_only(
-        self, ctx: RepoContext, output: str, allow_failure: bool
-    ) -> None:
-        install_cmd = ["nix", "profile", "install", self._installable(ctx, output)]
+        Returns:
+          The result of upgrading the entries that a nix before 2.20 knows by
+          number, or of installing the output in their place when that fails; the
+          old build stays when both fail. None when there are none.
+        """
+        keys = self._profile.find_keys_for_output(ctx, self._runner, output)
+        numbers = [key for key in keys if key.isdigit()]
+        if not numbers:
+            return None
+        upgrade = ["nix", "profile", "upgrade", "--refresh", *numbers]
+        res = self._retry.run_with_retry(ctx, self._runner, upgrade)
+        if res.returncode == 0:
+            return res
+        return self._conflicts.replace(ctx, numbers, install)
+
+    def _nix_install(self, ctx: RepoContext, output: str) -> RunResult:
+        """
+        Args:
+          ctx: the repository being installed.
+          output: the flake output.
+
+        Returns:
+          How nix ended after every way to make room for the output.
+        """
+        cmd = ["nix", "profile", "install", self._installable(ctx, output)]
+        renewed = self._renew_numbered(ctx, output, cmd) if ctx.force_update else None
+        if renewed is not None:
+            return self._conflicts.resolve(ctx, cmd, renewed)
 
         if not ctx.quiet:
-            print(f"[nix] install: {shlex.join(install_cmd)}")
+            print(f"[nix] install: {shlex.join(cmd)}")
+        res = self._retry.run_with_retry(ctx, self._runner, cmd)
+        res = self._conflicts.resolve(ctx, cmd, res)
+        if res.returncode == 0 or ctx.force_update:
+            return res
+        return self._renew_numbered(ctx, output, cmd) or res
 
-        res = self._retry.run_with_retry(ctx, self._runner, install_cmd)
+    def _install_output(
+        self, ctx: RepoContext, output: str, allow_failure: bool
+    ) -> None:
+        """
+        Args:
+          ctx: the repository being installed.
+          output: the flake output.
+          allow_failure: only warn when it cannot be installed.
+
+        Raises:
+          SystemExit: with the exit code of nix, when that is not tolerated.
+        """
+        res = self._nix_install(ctx, output)
         if res.returncode == 0:
             if not ctx.quiet:
                 print(f"[nix] output '{output}' successfully installed.")
             return
 
-        # Conflict resolver first (handles the common “existing package already provides file” case)
-        if self._conflicts.resolve(
-            ctx,
-            install_cmd,
-            res.stdout,
-            res.stderr,
-            output=output,
-        ):
-            if not ctx.quiet:
-                print(
-                    f"[nix] output '{output}' successfully installed after conflict cleanup."
-                )
-            return
-
-        if not ctx.quiet:
-            print(
-                f"[nix] install failed for '{output}' (exit {res.returncode}), "
-                "trying upgrade/remove+install..."
-            )
-
-        # If indices are supported, try legacy index-upgrade path.
-        if self._indices_supported is not False:
-            indices = self._profile.find_installed_indices_for_output(
-                ctx, self._runner, output
-            )
-
-            upgraded = False
-            for idx in indices:
-                if self._upgrade_index(ctx, idx):
-                    upgraded = True
-                    if not ctx.quiet:
-                        print(
-                            f"[nix] output '{output}' successfully upgraded (index {idx})."
-                        )
-
-            if upgraded:
-                return
-
-            if indices and not ctx.quiet:
-                print(
-                    f"[nix] upgrade failed; removing indices {indices} and reinstalling '{output}'."
-                )
-
-            for idx in indices:
-                self._remove_index(ctx, idx)
-
-            # If we learned indices are unsupported, immediately fall back below
-            if self._indices_supported is False:
-                self._remove_tokens_for_output(ctx, output)
-
-        else:
-            # indices explicitly unsupported
-            self._remove_tokens_for_output(ctx, output)
-
-        final = self._runner.run(ctx, install_cmd, allow_failure=True)
-        if final.returncode == 0:
-            if not ctx.quiet:
-                print(f"[nix] output '{output}' successfully re-installed.")
-            return
-
         print(
-            f"[ERROR] Failed to install Nix flake output '{output}' (exit {final.returncode})"
+            f"[ERROR] Failed to install Nix flake output '{output}' (exit {res.returncode})"
         )
         if not allow_failure:
-            raise SystemExit(final.returncode)
+            raise SystemExit(res.returncode)
 
         print(f"[WARNING] Continuing despite failure of optional output '{output}'.")
-
-    # ---------------------------------------------------------------------
-    # force_update path
-    # ---------------------------------------------------------------------
-
-    def _force_upgrade_output(
-        self, ctx: RepoContext, output: str, allow_failure: bool
-    ) -> None:
-        # Prefer token path if indices unsupported (new nix)
-        if self._indices_supported is False:
-            self._remove_tokens_for_output(ctx, output)
-            self._install_only(ctx, output, allow_failure)
-            if not ctx.quiet:
-                print(f"[nix] output '{output}' successfully upgraded.")
-            return
-
-        indices = self._profile.find_installed_indices_for_output(
-            ctx, self._runner, output
-        )
-
-        upgraded_any = False
-        for idx in indices:
-            if self._upgrade_index(ctx, idx):
-                upgraded_any = True
-                if not ctx.quiet:
-                    print(
-                        f"[nix] output '{output}' successfully upgraded (index {idx})."
-                    )
-
-        if upgraded_any:
-            if not ctx.quiet:
-                print(f"[nix] output '{output}' successfully upgraded.")
-            return
-
-        if indices and not ctx.quiet:
-            print(
-                f"[nix] upgrade failed; removing indices {indices} and reinstalling '{output}'."
-            )
-
-        for idx in indices:
-            self._remove_index(ctx, idx)
-
-        # If we learned indices are unsupported, also remove by token to actually clear conflicts
-        if self._indices_supported is False:
-            self._remove_tokens_for_output(ctx, output)
-
-        self._install_only(ctx, output, allow_failure)
-
-        if not ctx.quiet:
-            print(f"[nix] output '{output}' successfully upgraded.")
-
-    # ---------------------------------------------------------------------
-    # Helpers
-    # ---------------------------------------------------------------------
-
-    def _stderr_says_indices_unsupported(self, stderr: str) -> bool:
-        s = (stderr or "").lower()
-        return "no longer supports indices" in s or "does not support indices" in s
-
-    def _upgrade_index(self, ctx: RepoContext, idx: int) -> bool:
-        cmd = ["nix", "profile", "upgrade", "--refresh", str(idx)]
-        res = self._runner.run(ctx, cmd, allow_failure=True)
-
-        if self._stderr_says_indices_unsupported(getattr(res, "stderr", "")):
-            self._indices_supported = False
-            return False
-
-        if self._indices_supported is None:
-            self._indices_supported = True
-
-        return res.returncode == 0
-
-    def _remove_index(self, ctx: RepoContext, idx: int) -> None:
-        cmd = ["nix", "profile", "remove", str(idx)]
-        res = self._runner.run(ctx, cmd, allow_failure=True)
-
-        if self._stderr_says_indices_unsupported(getattr(res, "stderr", "")):
-            self._indices_supported = False
-
-        if self._indices_supported is None:
-            self._indices_supported = True
-
-    def _remove_tokens_for_output(self, ctx: RepoContext, output: str) -> None:
-        tokens = self._profile.find_remove_tokens_for_output(ctx, self._runner, output)
-        if not tokens:
-            return
-
-        if not ctx.quiet:
-            print(
-                f"[nix] indices unsupported; removing by token(s): {', '.join(tokens)}"
-            )
-
-        for t in tokens:
-            cmd = ["nix", "profile", "remove", "--", t]
-            self._runner.run(ctx, cmd, allow_failure=True)

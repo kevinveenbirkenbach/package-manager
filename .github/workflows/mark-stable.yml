@@ -1,7 +1,7 @@
 name: Mark stable commit
 
 concurrency:
-  group: mark-stable-${{ github.repository }}-main
+  group: mark-stable-${{ github.repository }}-${{ github.ref }}
   cancel-in-progress: true
 
 on:

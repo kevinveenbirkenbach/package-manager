@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import re
 from urllib.parse import urlparse
+
+from pkgmgr.core.version.installed import canonical_name
 
 from .types import PyPITarget
 
@@ -21,10 +22,6 @@ def parse_pypi_project_url(url: str) -> PyPITarget | None:
     return None
 
 
-def _key(name: str) -> str:
-    return re.sub(r"[-_.]+", "-", name).lower()
-
-
 def belongs_to(artifact: str, project: str) -> bool:
     """
     Args:
@@ -37,4 +34,4 @@ def belongs_to(artifact: str, project: str) -> bool:
     """
     wheel = artifact.endswith(".whl")
     name = artifact.partition("-")[0] if wheel else artifact.rpartition("-")[0]
-    return _key(name) == _key(project)
+    return canonical_name(name) == canonical_name(project)

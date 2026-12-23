@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pkgmgr.actions.branch.gc import human_size
+from pkgmgr.core.text import visible
 
 UNITS = (("d", 86400), ("h", 3600), ("m", 60))
 DOCKER_COLUMNS = ("type", "total", "active", "size", "reclaimable")
@@ -26,11 +27,12 @@ def _age(now: float, stamp: float | None) -> str:
 
 def _section(title: str, headers: list[str], rows: list[list[str]]) -> list[str]:
     if not rows:
-        return [f"== {title}", "(none)"]
-    widths = [max(len(cell) for cell in column) for column in zip(headers, *rows)]
-    return [f"== {title}"] + [
+        return [f"== {visible(title)}", "(none)"]
+    table = [headers, *([visible(cell) for cell in row] for row in rows)]
+    widths = [max(len(cell) for cell in column) for column in zip(*table)]
+    return [f"== {visible(title)}"] + [
         "  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip()
-        for row in (headers, *rows)
+        for row in table
     ]
 
 
@@ -181,5 +183,5 @@ def render_text(report: dict) -> str:
         *_graphs(report),
         *_balance(report),
     ]
-    lines += [f"WARN  {warning}" for warning in report["warnings"]]
+    lines += [f"WARN  {visible(warning)}" for warning in report["warnings"]]
     return "\n".join(lines)

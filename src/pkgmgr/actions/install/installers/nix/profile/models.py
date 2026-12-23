@@ -10,7 +10,7 @@ class NixProfileEntry:
     """
 
     key: str
-    index: int | None
     name: str
     attr_path: str
     store_paths: list[str]
+    origin: str = ""

@@ -65,6 +65,7 @@ def run_command(
     cwd: str | None = None,
     preview: bool = False,
     allow_failure: bool = False,
+    announced: bool = False,
 ) -> subprocess.CompletedProcess:
     """
     Run a command with live output while capturing stdout/stderr.
@@ -74,6 +75,7 @@ def run_command(
     - On failure, captured stdout/stderr are printed again so errors are never lost.
     - Command is executed exactly once.
     - No shell reads it, so a file name is never taken for a command.
+    - announced: the caller has printed the "Running in" line already.
     """
     display = shlex.join(cmd)
     where = cwd or "."
@@ -82,7 +84,8 @@ def run_command(
         print(f"[Preview] In '{where}': {display}")
         return subprocess.CompletedProcess(cmd, 0)
 
-    print(f"Running in '{where}': {display}")
+    if not announced:
+        print(f"Running in '{where}': {display}", flush=True)
 
     returncode, stdout, stderr = _execute(cmd, cwd)
 

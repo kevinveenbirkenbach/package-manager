@@ -22,12 +22,13 @@ fi
 
 srcdir="package-manager-${version}"
 echo "[centos/package] Preparing source tree: ${srcdir}"
-rm -rf "/tmp/${srcdir}"
-mkdir -p "/tmp/${srcdir}"
-cp -a "${PROJECT_ROOT}/." "/tmp/${srcdir}/"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "${work_dir}"' EXIT
+mkdir "${work_dir}/${srcdir}"
+cp -a "${PROJECT_ROOT}/." "${work_dir}/${srcdir}/"
 
 echo "[centos/package] Creating source tarball..."
-tar czf "/root/rpmbuild/SOURCES/${srcdir}.tar.gz" -C /tmp "${srcdir}"
+tar czf "/root/rpmbuild/SOURCES/${srcdir}.tar.gz" -C "${work_dir}" "${srcdir}"
 
 echo "[centos/package] Copying SPEC..."
 cp "${SPEC_PATH}" /root/rpmbuild/SPECS/
@@ -48,8 +49,5 @@ fi
 # ------------------------------------------------------------
 echo "[centos/package] Forcing reinstall via rpm -Uvh --replacepkgs --force"
 rpm -Uvh --replacepkgs --force "${rpm_path}"
-
-# Keep structure: remove temp directory afterwards
-rm -rf "/tmp/${srcdir}"
 
 echo "[centos/package] Done."

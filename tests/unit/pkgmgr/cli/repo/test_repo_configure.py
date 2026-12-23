@@ -279,6 +279,18 @@ class TestRepoConfigureCli(ConfigureCase):
                 self.assertEqual(code, 2)
                 self.assertEqual({call[0] for call in fake.calls}, {"git"})
 
+    def test_a_user_config_without_a_mapping_is_refused_before_any_call(self) -> None:
+        self._declare("secrets:\n  - name: KEY\n    source: prompt\n")
+        self.user_config.write_text("- a\n", encoding="utf-8")
+        for mode in ("--dry-run", "--apply"):
+            with self.subTest(mode):
+                fake = FakeGh({}, GITHUB_ORIGIN)
+                with patch("subprocess.run", fake):
+                    code, _, err = self._run("repo", "configure", str(self.repo), mode)
+                self.assertEqual(code, 2)
+                self.assertIn(str(self.user_config), err)
+                self.assertEqual({call[0] for call in fake.calls}, {"git"})
+
     def test_repository_scoped_sources_widen_only_their_own_repository(self) -> None:
         self._declare("secrets:\n  - name: KEY\n    source: pass\n    entry: bots/k\n")
         routes = {

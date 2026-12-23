@@ -5,11 +5,15 @@ from dataclasses import dataclass, field
 
 END_OF_OPTIONS = "--"
 REPO_FLAGS = ("-R", "--repo")
-OWNER_FLAGS = ("-o", "--org", "--owner")
+OTHER_REPO_FLAGS = ("--branch-repo", "--source")
+OWNER_FLAGS = ("-o", "--org", "--owner", "--source-owner", "--target-owner")
+REPO_LIST_FLAGS = ("-r", "--repos")
+SEARCH_FLAGS = ("-S", "--search")
 VALUE_FLAGS = frozenset(
     {
         *REPO_FLAGS,
         *OWNER_FLAGS,
+        "--branch-repo",
         "-A",
         "--assignee",
         "--author",
@@ -21,11 +25,9 @@ VALUE_FLAGS = frozenset(
         "--header",
         "-L",
         "--limit",
-        "-S",
-        "--search",
+        *SEARCH_FLAGS,
         "-X",
         "--method",
-        "-a",
         "-b",
         "--body",
         "--branch",
@@ -33,7 +35,6 @@ VALUE_FLAGS = frozenset(
         "--label",
         "-q",
         "--jq",
-        "-s",
         "--state",
         "-t",
         "--template",
@@ -49,7 +50,13 @@ VALUE_FLAGS = frozenset(
 )
 BOOLEAN_FLAGS = frozenset({"--web", "-h", "--help"})
 WEB = frozenset({"-w"})
-COMMAND_VALUE_FLAGS = {"api": frozenset({"-f", "-p"})}
+COMMAND_VALUE_FLAGS = {
+    "api": frozenset({"-f", "-p"}),
+    "secret": frozenset(REPO_LIST_FLAGS),
+    "variable": frozenset(REPO_LIST_FLAGS),
+}
+LISTS = (["issue", "list"], ["pr", "list"])
+LIST_VALUE_FLAGS = frozenset({"-a", "-s"})
 COMMAND_BOOLEAN_FLAGS = {
     "api": frozenset(
         {"-i", "--include", "--paginate", "--slurp", "--silent", "--verbose"}
@@ -57,6 +64,11 @@ COMMAND_BOOLEAN_FLAGS = {
     "issue": WEB,
     "pr": WEB,
     "repo": WEB,
+}
+SUBCOMMAND_FLAGS = {
+    "issue": frozenset({"-l"}),
+    "repo": frozenset({"-h"}),
+    "workflow": frozenset({"--json"}),
 }
 ATTACHED = "="
 
@@ -66,9 +78,10 @@ class Option:
     """
     Args:
         name: the flag as written, such as -R or --repo.
-        value: its value, None for a flag taken as boolean.
+        value: its value, None for a flag taken as boolean; for a shorthand of
+            unknown arity what follows it in the same argument.
         sure: whether gh surely reads the argument as this flag, False when
-            it may be the value of a preceding flag of unknown arity.
+            it may be the value of a preceding flag.
     """
 
     name: str
@@ -80,22 +93,36 @@ class Option:
 class Parsed:
     """
     Args:
+        exact: whether the arguments have one reading only.
         options: every flag in the arguments, in order.
         positionals: every argument that may be positional under any
             reading of the flags of unknown arity.
     """
 
+    exact: bool
     options: list[Option] = field(default_factory=list)
     positionals: list[str] = field(default_factory=list)
 
 
 class _Parser:
+    """
+    Attributes:
+        values: the flags that take a value in every subcommand.
+        booleans: the flags that take none in every subcommand; one that is
+            in neither set, SUBCOMMAND_FLAGS included, has an unknown arity.
+    """
+
     def __init__(self, args: list[str]) -> None:
         command = args[0] if args else ""
+        unclear = SUBCOMMAND_FLAGS.get(command, frozenset())
+        values = VALUE_FLAGS | COMMAND_VALUE_FLAGS.get(command, frozenset())
+        if args[:2] in LISTS:
+            values |= LIST_VALUE_FLAGS
+        booleans = BOOLEAN_FLAGS | COMMAND_BOOLEAN_FLAGS.get(command, frozenset())
         self.args = args
-        self.values = VALUE_FLAGS | COMMAND_VALUE_FLAGS.get(command, frozenset())
-        self.booleans = BOOLEAN_FLAGS | COMMAND_BOOLEAN_FLAGS.get(command, frozenset())
-        self.parsed = Parsed()
+        self.values = values - unclear
+        self.booleans = booleans - unclear
+        self.parsed = Parsed(exact=True)
         self.index = 0
         self.unsure = False
         self.beyond = False
@@ -107,14 +134,15 @@ class _Parser:
 
         Returns:
             The next argument as a flag value, "" when there is none; when
-            the flag may be no flag, the argument counts as positional too.
+            the flag may be no flag, the argument is also read on its own.
         """
         if self.index >= len(self.args):
             return ""
         value = self.args[self.index]
-        self.index += 1
-        if not sure:
-            self.parsed.positionals.append(value)
+        if sure:
+            self.index += 1
+        else:
+            self.unsure = True
         return value
 
     def long(self, arg: str, sure: bool) -> None:
@@ -136,8 +164,9 @@ class _Parser:
                 value = rest.removeprefix(ATTACHED) if rest else self.take(sure)
                 self.parsed.options.append(Option(name, value, sure))
                 return
-            self.parsed.options.append(Option(name, None, sure))
-            sure = sure and name in self.booleans
+            known = name in self.booleans
+            self.parsed.options.append(Option(name, None if known else rest, sure))
+            sure = sure and known
         self.unsure = f"-{letters[-1]}" not in self.booleans
 
     def run(self) -> Parsed:
@@ -145,6 +174,7 @@ class _Parser:
             arg = self.args[self.index]
             self.index += 1
             sure = not (self.unsure or self.beyond)
+            self.parsed.exact &= sure
             self.unsure = False
             if arg == END_OF_OPTIONS:
                 self.parsed.positionals += self.args[self.index :]
@@ -192,13 +222,13 @@ def flag_repo(gh_args: list[str]) -> str:
         gh_args: the arguments handed to gh.
 
     Returns:
-        The value of the first -R/--repo flag gh surely reads as one, in
+        The value of the last -R/--repo flag gh surely reads as one, in
         any form pflag accepts (-R X, --repo X, --repo=X, -RX, -R=X, and -R
         bundled after known boolean shorthands as in -wR X), empty when
-        there is none.
+        there is none or the last one is empty.
     """
-    sure = [o.value or "" for o in flag_values(parse(gh_args), REPO_FLAGS) if o.sure]
-    return sure[0] if sure else ""
+    sure = [o for o in parse(gh_args).options if o.name in REPO_FLAGS and o.sure]
+    return sure[-1].value or "" if sure else ""
 
 
 GITHUB_URL = re.compile(
@@ -209,17 +239,19 @@ GITHUB_URL = re.compile(
 API_HOST = "api.github.com"
 
 
-def url_owners(text: str) -> list[str]:
+def url_owners(text: str, api: bool) -> list[str]:
     """
     Args:
         text: one gh argument, a flag value included.
+        api: whether it belongs to `gh api`, which checks its paths itself.
 
     Returns:
         The owner of every github.com web or git URL inside it (any
-        *.github.com host but the API host, with or without scheme).
+        *.github.com host, with or without scheme, the API host only without
+        api).
     """
     return [
         match.group("owner")
         for match in GITHUB_URL.finditer(text)
-        if match.group("host").lower() != API_HOST
+        if not (api and match.group("host").lower() == API_HOST)
     ]
