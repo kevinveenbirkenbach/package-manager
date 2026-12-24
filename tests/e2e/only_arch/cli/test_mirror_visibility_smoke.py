@@ -1,4 +1,3 @@
-# tests/e2e/test_mirror_visibility_smoke.py
 from __future__ import annotations
 
 import os
@@ -6,7 +5,8 @@ import shutil
 import subprocess
 import sys
 import unittest
-from pathlib import Path
+
+from tests.e2e._util import PROJECT_ROOT
 
 
 class TestMirrorVisibilityE2ESmoke(unittest.TestCase):
@@ -23,18 +23,13 @@ class TestMirrorVisibilityE2ESmoke(unittest.TestCase):
       - In this repo, `from pkgmgr.cli import main` is the stable entrypoint.
     """
 
-    @staticmethod
-    def _project_root() -> Path:
-        # tests/e2e/... -> project root is parents[2]
-        return Path(__file__).resolve().parents[2]
-
     def _run(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env.setdefault("PYTHONUNBUFFERED", "1")
 
         return subprocess.run(
             args,
-            cwd=str(self._project_root()),
+            cwd=PROJECT_ROOT,
             env=env,
             text=True,
             stdout=subprocess.PIPE,

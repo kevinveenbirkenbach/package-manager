@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from dataclasses import replace
+from typing import TypeVar
 
 from pkgmgr.actions.worktree.hooks import FINI_HOOK, defined_in
+from pkgmgr.core.git.errors import GitBaseError
 
 from .changes import digest
 from .classify import (
     MergeCheckError,
     _actions,
+    _cherry,
     _measure,
     _merge_facts,
     _new_item,
@@ -28,7 +34,24 @@ from .model import (
     Snapshot,
     Worktree,
 )
+from .probes import (
+    ANY_REMOTE,
+    COMMITS_PER_TIP,
+    NO_ANSWERS,
+    NO_HISTORY,
+    Answers,
+    History,
+    PlannedRepo,
+    _commit,
+    _git,
+    changed_paths,
+    read_history,
+)
 from .worktrees import _read_worktree, _stale
+
+BULK_FROM = 8
+CHERRY_JOBS = 4
+Bulk = TypeVar("Bulk")
 
 
 def _protection(repo: Repo, branch: str | None) -> str | None:
@@ -115,29 +138,196 @@ def _note_unpinned_hook(repo: Repo, items: list[Item]) -> None:
         )
 
 
+def _tips_to_check(
+    repo: Repo, pairs: list[tuple[str | None, Worktree | None]], snapshot: Snapshot
+) -> list[str]:
+    """
+    Args:
+        repo: the scanned repository.
+        pairs: the branches and worktrees to classify.
+        snapshot: the refs read once per scan.
+
+    Returns:
+        The tips whose merge is checked.
+    """
+    local, remote = snapshot[:2]
+    shas: dict[str | None, None] = {}
+    for branch, tree in pairs:
+        if _protection(repo, branch) is None:
+            tips = [local.get(branch), *remote.get(branch, {}).values()]
+            shas |= dict.fromkeys([*tips, tree.head if tree else None])
+    return [sha for sha in shas if sha]
+
+
+def _unlike(repo: Repo, history: History, target: str, tips: list[str]) -> set[str]:
+    """
+    Args:
+        repo: the scanned repository.
+        history: the commits behind the tips and the default.
+        target: the commit of the default.
+        tips: tips the default does not hold.
+
+    Returns:
+        The tips that patch ids cannot find in the default: they have a merge,
+        or a commit that changes other paths than every commit only the
+        default has. `git cherry` still decides about the others, also about
+        those whose commits only git can tell.
+    """
+    if not tips:
+        return set()
+    group = sum(history.bits[base] for base in (repo.default, *tips))
+    apart = [c for c, held in history.reach.items() if held & group not in (0, group)]
+    single = sorted(c for c in apart if len(history.parents[c]) < 2)
+    paths = changed_paths(repo.repo, single)
+
+    def _may_match(tip: str) -> bool:
+        own = history.beyond(tip, repo.default)
+        theirs = history.beyond(target, tip)
+        if own is None or theirs is None:
+            return True
+        there = {paths[commit] for commit in theirs if commit in paths}
+        return all(paths.get(commit) in there for commit in own)
+
+    return {tip for tip in tips if not _may_match(tip)}
+
+
+def _cherries(repo: Repo, tips: list[str]) -> dict[str, Future[str]]:
+    """
+    Args:
+        repo: the scanned repository.
+        tips: the tips to look for in the default by patch id.
+
+    Returns:
+        The finished `git cherry` call of each tip with its output or error,
+        CHERRY_JOBS at a time. Each runs in a copy of this context, without
+        which a thread would lose strict_env.
+    """
+    pool = ThreadPoolExecutor(max_workers=CHERRY_JOBS)
+    try:
+        calls = {
+            tip: pool.submit(copy_context().run, _cherry, repo, tip) for tip in tips
+        }
+        wait(calls.values())
+    finally:
+        pool.shutdown(cancel_futures=True)
+    return calls
+
+
+def _in_bulk(tips: list[str], read: Callable[[], Bulk], single: Bulk) -> Bulk:
+    """
+    Args:
+        tips: the tips to ask about.
+        read: reads what answers for all of them.
+        single: what stands for asking git about each tip alone.
+
+    Returns:
+        What read gives; single for a few tips, which git answers faster one
+        by one, and where git fails, so that only the tip it fails on is kept.
+    """
+    if len(tips) < BULK_FROM:
+        return single
+    try:
+        return read()
+    except (GitBaseError, OSError, ValueError):
+        return single
+
+
+def ref_history(repo_root: str, ref: str, tips: list[str]) -> History:
+    """
+    Args:
+        repo_root: main worktree root of the repository.
+        ref: the ref to look for the tips in.
+        tips: commits.
+
+    Returns:
+        A history that tells which tips ref holds; NO_HISTORY for a few tips,
+        for a long history and where git fails, so that git is asked about
+        each tip alone.
+    """
+
+    def _read() -> History:
+        return read_history(repo_root, {ref: [_commit(repo_root, ref)]}, tips)
+
+    return _in_bulk(tips, _read, NO_HISTORY)
+
+
+def _read_answers(repo: Repo, tips: list[str]) -> Answers:
+    """
+    Args:
+        repo: the scanned repository.
+        tips: the tips whose merge is checked.
+
+    Returns:
+        What one read answers for all tips; NO_ANSWERS when the default alone
+        is longer than read_history reads.
+
+    Raises:
+        GitBaseError: when git cannot read a commit.
+    """
+    if len(repo.first_parent) > COMMITS_PER_TIP * len(tips):
+        return NO_ANSWERS
+    target = _commit(repo.repo, repo.default)
+    refs = ["for-each-ref", "--format=%(objectname)", "refs/remotes"]
+    bases = {
+        repo.default: [target],
+        **{line: [tip] for line, (tip, _) in repo.lines.items()},
+        ANY_REMOTE: _git(refs, repo.repo).split(),
+    }
+    history = read_history(repo.repo, bases, tips)
+    lines = [repo.default, *repo.lines]
+    loose = [t for t in tips if all(history.holds(x, t) is False for x in lines)]
+    unlike = _unlike(repo, history, target, loose)
+    cherries = _cherries(repo, [tip for tip in loose if tip not in unlike])
+    return Answers(history, unlike, cherries)
+
+
+def _planned(repo: Repo, tips: list[str]) -> PlannedRepo:
+    planned = PlannedRepo(**vars(repo))
+    planned.answers = _in_bulk(tips, lambda: _read_answers(repo, tips), NO_ANSWERS)
+    return planned
+
+
+def _pairs(
+    scope: str, trees: list[Worktree], snapshot: Snapshot
+) -> list[tuple[str | None, Worktree | None]]:
+    """
+    Args:
+        scope: one of SCOPES.
+        trees: the worktrees.
+        snapshot: the refs read once per scan.
+
+    Returns:
+        Each branch the scope covers with the worktree holding it, by name,
+        then outside scope `local` the detached worktrees.
+    """
+    local, remote, *_ = snapshot
+    by_branch = {t.branch: t for t in trees if t.branch}
+    names = {
+        "worktree": set(by_branch),
+        "local": set(local) | set(by_branch),
+    }.get(scope, set(local) | set(remote) | set(by_branch))
+    pairs = [(name, by_branch.get(name)) for name in sorted(names)]
+    if scope == "local":
+        return pairs
+    return pairs + [(None, t) for t in trees if t.branch is None and not t.main]
+
+
 def _items(repo: Repo) -> list[Item]:
     trees, snapshot = _snapshot(repo)
-    local, remote, *_ = snapshot
+    pairs = _pairs(repo.scope, trees, snapshot)
+    planned = _planned(repo, _tips_to_check(repo, pairs, snapshot))
 
     def _scanned(branch: str | None, tree: Worktree | None) -> Item:
         try:
-            return _build(repo, branch, tree, snapshot)
+            return _build(planned, branch, tree, snapshot)
         except MergeCheckError as exc:
             item = exc.observed or _new_item(branch, tree, snapshot)
             item.state = "unmerged"
             item.reason = item.skip = f"{MERGE_CHECK_FAILED}: {exc}"
             return item
 
-    by_branch = {t.branch: t for t in trees if t.branch}
-    names = {
-        "worktree": set(by_branch),
-        "local": set(local) | set(by_branch),
-    }.get(repo.scope, set(local) | set(remote) | set(by_branch))
-    items = [_scanned(name, by_branch.get(name)) for name in sorted(names)]
+    items = [_scanned(branch, tree) for branch, tree in pairs]
     if repo.scope == "local":
         return items
-    items += [
-        _scanned(None, tree) for tree in trees if tree.branch is None and not tree.main
-    ]
     _note_unpinned_hook(repo, items)
     return items + _stale(repo.repo)

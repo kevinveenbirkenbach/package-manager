@@ -30,7 +30,7 @@ from .model import (
     PlanTarget,
     Repo,
 )
-from .probes import _describe, _git
+from .probes import _commit, _describe, _git
 from .scan import _items
 from .worktrees import _own_git_dir
 
@@ -42,16 +42,7 @@ def _lines(
     names: set[str] = set()
     for ref in refs:
         try:
-            tip = _git(
-                [
-                    "rev-parse",
-                    "--verify",
-                    "--quiet",
-                    END_OF_OPTIONS,
-                    f"{ref}^{{commit}}",
-                ],
-                repo_root,
-            )
+            tip = _commit(repo_root, ref)
         except GitRunError:
             warnings.append(f"merged-into ref {ref} not found")
             continue

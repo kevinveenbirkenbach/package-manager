@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import unittest
+from pathlib import Path
+
+from tests.support.git_sandbox import git, isolated_root, origin_and_repo
+
+SCRIPT = (
+    Path(__file__).resolve().parents[3]
+    / "scripts"
+    / "github"
+    / "ci"
+    / "find-tested-tree.sh"
+)
+GH = """#!/bin/sh
+answer="$ANSWERS/${2##*[=/]}"
+[ -e "$answer" ] || { echo '{"artifacts": []}' | jq -r "$4"; exit; }
+jq -r "$4" "$answer"
+"""
+
+
+class FindTestedTreeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = isolated_root(self, {})
+        _, self.repo = origin_and_repo(self.root)
+        self.tree = git(self.repo, "rev-parse", "HEAD^{tree}")
+        self.gh = Path(self.root, "bin", "gh")
+        self.gh.parent.mkdir()
+        self._install(GH)
+
+    def _install(self, script: str) -> None:
+        self.gh.write_text(script, encoding="utf-8")
+        self.gh.chmod(0o700)
+
+    def _answer(self, name: str, answer: dict) -> None:
+        Path(self.root, name).write_text(json.dumps(answer), encoding="utf-8")
+
+    def _remember(
+        self, runs: dict[int, str | None], *, fork: bool = False, expired: bool = False
+    ) -> None:
+        """
+        Args:
+            runs: the runs that remembered the tree of HEAD, with their results.
+            fork: whether they belong to a fork.
+            expired: whether the server has dropped what they remembered.
+        """
+        repository = {"repository_id": 1, "head_repository_id": 2 if fork else 1}
+        found = [
+            {"expired": expired, "workflow_run": {"id": run, **repository}}
+            for run in runs
+        ]
+        self._answer(f"tested-{self.tree}", {"artifacts": found})
+        for run, conclusion in runs.items():
+            self._answer(str(run), {"conclusion": conclusion})
+
+    def _found(self) -> str:
+        output = Path(self.root, "output")
+        output.write_text("", encoding="utf-8")
+        result = subprocess.run(
+            ["bash", str(SCRIPT)],
+            cwd=self.repo,
+            env={
+                **os.environ,
+                "PATH": f"{self.gh.parent}{os.pathsep}{os.environ['PATH']}",
+                "ANSWERS": self.root,
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_REPOSITORY": "acme/proj",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return output.read_text(encoding="utf-8")
+
+    def test_the_tree_of_a_green_pull_request_is_found(self) -> None:
+        self._remember({7: "success"})
+
+        self.assertEqual(self._found(), f"tree={self.tree}\n")
+
+    def test_a_changed_file_needs_all_tests(self) -> None:
+        self._remember({7: "success"})
+        Path(self.repo, "new.txt").write_text("new", encoding="utf-8")
+        git(self.repo, "add", "new.txt")
+        git(self.repo, "commit", "-m", "new")
+
+        self.assertEqual(self._found(), "")
+
+    def test_a_run_that_is_red_or_still_goes_on_is_no_proof(self) -> None:
+        for conclusion in ("failure", "cancelled", None):
+            with self.subTest(conclusion):
+                self._remember({7: conclusion})
+                self.assertEqual(self._found(), "")
+
+    def test_the_newest_run_decides(self) -> None:
+        self._remember({9: "failure", 7: "success"})
+        self.assertEqual(self._found(), "")
+
+        self._remember({7: "failure", 9: "success"})
+        self.assertEqual(self._found(), f"tree={self.tree}\n")
+
+    def test_the_word_of_a_fork_does_not_count(self) -> None:
+        self._remember({7: "success"}, fork=True)
+
+        self.assertEqual(self._found(), "")
+
+    def test_an_expired_proof_does_not_count(self) -> None:
+        self._remember({7: "success"}, expired=True)
+
+        self.assertEqual(self._found(), "")
+
+    def test_without_an_answer_of_the_server_all_tests_run(self) -> None:
+        self._remember({7: "success"})
+        self._install("#!/bin/sh\nexit 1\n")
+
+        self.assertEqual(self._found(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -67,3 +67,13 @@ class BaseInstaller(ABC):
         the installation pipeline.
         """
         raise NotImplementedError
+
+    def program(self, _ctx: RepoContext) -> str | None:
+        """
+        Args:
+            _ctx: the repository that run() has just installed.
+
+        Returns:
+            Its command when run() put it where no search looks, else None.
+        """
+        return None

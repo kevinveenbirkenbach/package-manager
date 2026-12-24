@@ -22,7 +22,13 @@ class MakefileInstaller(BaseInstaller):
             return False
 
         makefile_path = os.path.join(ctx.repo_dir, self.MAKEFILE_NAME)
-        return os.path.exists(makefile_path)
+        if not os.path.exists(makefile_path):
+            return False
+        if self._has_install_target(makefile_path):
+            return True
+        if not ctx.quiet:
+            print(f"[pkgmgr] No 'install' target found in {makefile_path}.")
+        return False
 
     def _has_install_target(self, makefile_path: str) -> bool:
         try:
@@ -34,15 +40,6 @@ class MakefileInstaller(BaseInstaller):
         return bool(re.search(r"^install\s*:", content, flags=re.MULTILINE))
 
     def run(self, ctx: RepoContext) -> None:
-        makefile_path = os.path.join(ctx.repo_dir, self.MAKEFILE_NAME)
-        if not os.path.exists(makefile_path):
-            return
-
-        if not self._has_install_target(makefile_path):
-            if not ctx.quiet:
-                print(f"[pkgmgr] No 'install' target found in {makefile_path}.")
-            return
-
         if not ctx.quiet:
             print(
                 f"[pkgmgr] Running make install for {ctx.identifier} (MakefileInstaller)"

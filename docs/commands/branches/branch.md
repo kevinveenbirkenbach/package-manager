@@ -62,7 +62,9 @@ A pull request into any other branch does not count.
 
 These branches always stay:
 
-- the default branch, `main`, `master` and every branch the server protects
+- the default branch, `main`, `master` and every branch the server protects. A
+  GitHub ruleset for all branches that leaves you out does not count, so you can
+  still clean up where only others may not delete
 - every `--merged-into` REF
 - a branch below `archive/`
 - a branch with an open pull request

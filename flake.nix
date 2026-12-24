@@ -32,7 +32,7 @@
         rec {
           pkgmgr = pyPkgs.buildPythonApplication {
             pname   = "package-manager";
-            version = "2.21.0";
+            version = "2.22.0";
 
             # Use the git repo as source
             src = ./.;
@@ -94,6 +94,7 @@
               pythonWithDeps
               pkgs.git
               pkgs.gnupg
+              pkgs.jq
               ansiblePkg
               pkgs.pkg-config
               pkgs.openldap

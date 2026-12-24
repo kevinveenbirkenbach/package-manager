@@ -2,7 +2,7 @@
 # default would get another one's tag whenever the build arg is forgotten.
 ARG PKGMGR_DISTRO=none
 
-FROM ghcr.io/kevinveenbirkenbach/base-arch:latest@sha256:d2c95fed434e3858d80c020ce1b73d89df83b83079ddf16de8e19064b8571b15 AS arch
+FROM ghcr.io/kevinveenbirkenbach/base-arch:latest@sha256:51b030ee34908f04264aa9c90ec10cef0e563c060317e712d581de11ddb9fa24 AS arch
 FROM ghcr.io/kevinveenbirkenbach/base-debian:latest@sha256:f93485896a012732af6302aa3526ef76e55700bb02fa2e4336c8f11bbe03cbb3 AS debian
 FROM ghcr.io/kevinveenbirkenbach/base-ubuntu:latest@sha256:ad20469044eb4191a44d974f3964ef248fd5b63d93e731a6135f09efac762524 AS ubuntu
 FROM ghcr.io/kevinveenbirkenbach/base-fedora:latest@sha256:30ef29f01a718d33eacec640540ee19ebf72e2d69fb23c36f3f661eddd4222dc AS fedora

@@ -24,7 +24,7 @@ from .gc_forge import (
     facts_with_token,
     github_slugs,
 )
-from .sweep import classify, probes
+from .sweep import classify, probes, scan
 
 WORKTREES_ROOT = os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
@@ -202,9 +202,10 @@ def _flow(git_dir: str | None, item: dict, warnings: list[str]) -> dict | None:
     return {"pull": found.pull, "push": found.push, "source": found.source}
 
 
-def _ancestry(sha: str, ref: str, root: str) -> bool | None:
+def _ancestry(history: probes.History, sha: str, ref: str, root: str) -> bool | None:
+    known = history.holds(ref, sha)
     try:
-        return classify._is_ancestor(sha, ref, root)
+        return classify._is_ancestor(sha, ref, root) if known is None else known
     except (GitBaseError, OSError):
         return None
 
@@ -228,9 +229,12 @@ def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
             upstream default, null when the check cannot run or fails.
     """
     ref = _upstream_default(root, remotes)
-    for item in items:
-        sha = item["local_sha"] or item.get("head")
-        item["upstream_merged"] = _ancestry(sha, ref, root) if ref and sha else None
+    tips = [item["local_sha"] or item.get("head") for item in items]
+    shas = [sha for sha in tips if sha]
+    history = scan.ref_history(root, ref, shas) if ref else probes.NO_HISTORY
+    for item, sha in zip(items, tips):
+        merged = _ancestry(history, sha, ref, root) if ref and sha else None
+        item["upstream_merged"] = merged
 
 
 def _scan_options(source: ForgeSource, hooks: HookPins) -> gc.PlanOptions:

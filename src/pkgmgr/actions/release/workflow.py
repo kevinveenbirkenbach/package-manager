@@ -273,7 +273,7 @@ def _left_here(tag: str, branch: str) -> str:
     return (
         f"{left}\nIf {branch} takes changes only through a pull request, bring the "
         "commit there on a branch of its own:\n"
-        f"  git push origin HEAD:refs/heads/release/{tag} &&\n"
+        f"  git push origin HEAD:refs/heads/chore/release-{tag} &&\n"
         f"  git tag -d {tag} &&\n"
         f"  git reset --keep origin/{branch}\n"
         "After its merge run 'pkgmgr release --finish'."

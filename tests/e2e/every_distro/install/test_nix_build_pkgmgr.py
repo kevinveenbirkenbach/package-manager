@@ -19,8 +19,7 @@ import os
 import subprocess
 import unittest
 
-# Resolve project root (the repo where flake.nix lives, e.g. /src)
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+from tests.e2e._util import PROJECT_ROOT
 
 
 def _run_cmd(cmd: list[str]) -> subprocess.CompletedProcess:

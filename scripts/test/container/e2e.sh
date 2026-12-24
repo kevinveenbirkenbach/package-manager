@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+suite="$1"
+
 if [ -f /etc/os-release ]; then
   # shellcheck source=/dev/null
   . /etc/os-release
@@ -29,5 +31,7 @@ bash scripts/test/container/safe-directory.sh
 
 nix develop .#default --no-write-lock-file -c \
   python3 -m unittest discover \
-    -s /opt/src/pkgmgr/tests/e2e \
-    -p "$TEST_PATTERN"
+    -s "$suite" \
+    -t /opt/src/pkgmgr \
+    -p "$TEST_PATTERN" \
+    --durations 0
