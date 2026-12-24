@@ -12,6 +12,24 @@ from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import git, isolated_root
 
 
+def pypi_checkout(path: Path) -> None:
+    """
+    Args:
+        path: where to create a repository that is published on PyPI under the
+            name of its directory, with the version tag v1.0.0.
+    """
+    path.mkdir(parents=True)
+    mirrors = f"https://pypi.org/project/{path.name}/\n"
+    Path(path, "MIRRORS").write_text(mirrors, encoding="utf-8")
+    for command in (
+        ("init", "-b", "main"),
+        ("add", "MIRRORS"),
+        ("commit", "-m", "init"),
+        ("tag", "v1.0.0"),
+    ):
+        git(str(path), *command)
+
+
 class FakeGitHub:
     """
     The REST API of github.com, called with a token of the user `me`.

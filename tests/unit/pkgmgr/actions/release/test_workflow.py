@@ -90,7 +90,7 @@ class TestWorkflowReleaseEntryPoint(unittest.TestCase):
 class TestReleaseExpectTree(unittest.TestCase):
     def test_tree_mismatch_after_pull_stops_before_any_write(self) -> None:
         with (
-            patch(f"{WORKFLOW}.get_current_branch", return_value="main"),
+            patch(f"{WORKFLOW}.released_branch", return_value="main"),
             patch(f"{WORKFLOW}.refuse_unsafe_config"),
             patch(f"{WORKFLOW}.refuse_closed_main"),
             patch(f"{WORKFLOW}.ensure_clean_and_synced") as mock_sync,
@@ -122,7 +122,7 @@ class TestReleaseExpectTree(unittest.TestCase):
         )
 
         with (
-            patch(f"{WORKFLOW}.get_current_branch", return_value="main"),
+            patch(f"{WORKFLOW}.released_branch", return_value="main"),
             patch(f"{WORKFLOW}.refuse_unsafe_config"),
             patch(f"{WORKFLOW}.refuse_closed_main"),
             patch(f"{WORKFLOW}.ensure_clean_and_synced"),

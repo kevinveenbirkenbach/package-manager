@@ -6,28 +6,27 @@ import tempfile
 from pathlib import Path
 
 from pkgmgr.actions.repository._trusted import push_remote
-from pkgmgr.actions.repository.push import push_branch, refuse_unsafe_config
+from pkgmgr.actions.repository.push import refuse_unsafe_config
 from pkgmgr.core.git import GitRunError, run
-from pkgmgr.core.git.commands import fetch, tag_annotated
-from pkgmgr.core.git.queries import (
-    get_current_branch,
-    get_tags,
-    get_upstream_remote,
-)
+from pkgmgr.core.git.commands import tag_annotated
+from pkgmgr.core.git.queries import get_current_branch, get_tags, get_upstream_remote
 from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import SemVer, find_latest_version
 from pkgmgr.core.version.source import pyproject_version
 
+from .closing import Released, current_branch
 from .files import named_versions, newest_entry
 from .git_ops import (
     MAIN_BRANCHES,
     ensure_clean_and_synced,
     ensure_tree,
+    git_here,
     listed_files,
-    move_latest,
     server_refs,
+    tagging,
 )
 from .options import ReleaseOptions
+from .push import push_finished
 from .versioning import declared_versions
 
 PREPARE_FIRST = (
@@ -62,8 +61,6 @@ def sync_main(preview: bool) -> None:
                 "Release in a clone of the repository itself."
             )
     ensure_clean_and_synced(preview=preview)
-    if get_upstream_remote(cwd=".") is None:
-        fetch("origin", tags=True, force=True, preview=preview)
 
 
 def _tags_of_server() -> dict[str, str]:
@@ -76,12 +73,12 @@ def _tags_of_server() -> dict[str, str]:
     """
     branch = get_current_branch()
     main = f"refs/heads/{branch}"
-    commits = server_refs(main, "refs/tags/*")
+    commits = server_refs("origin", main, "refs/tags/*")
     if commits.pop(main, None) != run(["rev-parse", "HEAD"]):
         raise RuntimeError(
             f"Your {branch} is not the {branch} of the server, so nothing was "
-            "tagged. Run 'git pull --ff-only' and repeat. Commits that only you "
-            "have get there through a pull request."
+            f"tagged. Run '{git_here()} pull --ff-only' and repeat. Commits that "
+            "only you have get there through a pull request."
         )
     return {ref.removeprefix("refs/tags/"): commit for ref, commit in commits.items()}
 
@@ -132,7 +129,7 @@ def _commits_since(entry: tuple[SemVer, str], changelog_path: str) -> list[str]:
         raise RuntimeError(
             "This clone has only a part of the history, so it does not show which "
             f"commit brought version {version}. Fetch all of it with "
-            "'git fetch --unshallow'."
+            f"'{git_here()} fetch --unshallow'."
         )
     heading = rf"^##[[:space:]]+\[v?{re.escape(str(version))}\]"
     first = run(
@@ -185,8 +182,7 @@ def _refuse_two_entries(changelog: str, tags: dict[str, str]) -> None:
             f"CHANGELOG.md names the versions {', '.join(map(str, waiting))}, and the "
             "server has no tag for any of them. A release has one entry: join what is "
             "new under the highest of them through a pull request. A version that was "
-            "released without a tag gets it with 'git tag -a <tag> <commit>' and "
-            "'git push origin <tag>'."
+            f"released without a tag gets it with {tagging('<tag>')}."
         )
 
 
@@ -336,7 +332,7 @@ def _check_tagged(commit: str, version: SemVer, options: ReleaseOptions) -> None
     except GitRunError as exc:
         raise RuntimeError(
             f"The commit that {version.to_tag()} marks on the server is not here yet. "
-            "Run 'git fetch --tags' and repeat."
+            f"Run '{git_here()} fetch --tags' and repeat."
         ) from exc
     ensure_tree(commit, options.expect_tree)
     wrong = f"{version.to_tag()} marks the wrong commit on the server, {commit[:10]}"
@@ -359,19 +355,23 @@ def _create_tag(tag: str, text: str, commit: str, preview: bool) -> None:
     elif run(["rev-parse", f"refs/tags/{tag}^{{commit}}"]) != commit:
         raise RuntimeError(
             f"{tag} is here already, but on another commit than {commit}, and the "
-            f"server does not have it. Delete it with 'git tag -d {tag}' and repeat."
+            f"server does not have it. Delete it with '{git_here()} tag -d {tag}' and "
+            "repeat."
         )
 
 
-def finish_release(options: ReleaseOptions) -> None:
+def finish_release(options: ReleaseOptions) -> Released:
     """
     Args:
         options: the files, the audited tree and whether this is a preview; the
             version and its text come from the changelog.
 
+    Returns:
+        The version that got its tag, and the main branch.
+
     Raises:
-        RuntimeError: nothing here is ready to be released, or no commit is the
-            audited one, and nothing was pushed; or a server refused the push.
+        RuntimeError: no commit is ready to be released, or none is the audited
+            one, and nothing was pushed; or a server refused the push.
     """
     tags = _tags_of_server()
     changelog = _text_at("HEAD", options.changelog_path)
@@ -392,15 +392,8 @@ def finish_release(options: ReleaseOptions) -> None:
     if newer != "0":
         print(
             f"[INFO] {newer} newer commit(s) are not part of {tag}: "
-            f"git log --first-parent {commit[:10]}..HEAD"
+            f"{git_here()} log --first-parent {commit[:10]}..HEAD"
         )
     _create_tag(tag, text, commit, options.preview)
-    try:
-        push_branch(".", [], sign=True, refs=(tag,), preview=options.preview)
-    except RuntimeError as exc:
-        raise RuntimeError(
-            f"{exc}\nRepeat 'pkgmgr release --finish' when that is solved, it sends "
-            f"the same {tag}. Once the next version is merged, a mirror that misses "
-            f"this one gets it with 'git push <address of the mirror> {tag}'."
-        ) from exc
-    move_latest(tag, by_server=True, preview=options.preview)
+    push_finished(tag, options)
+    return Released(tag, current_branch())

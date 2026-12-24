@@ -1,5 +1,41 @@
 # Changelog
 
+## [2.23.0] - 2026-12-24
+
+Added:
+
+- Release: *--retry --close* closes the branch, after the same question
+- Publish: ends with one command for the repositories that are missing
+
+Changed:
+
+- Release: a stop before the push takes back version, commit and tag
+- Release: a stop ends with the command that goes on, with your text in it
+- Release: the commit holds only what the release writes and hooks add
+- Release: a link that leads a version file out of the repository stops it
+- Release: a branch name that reads like an option stops it at the start
+- Release: Ctrl-C ends with exit code 130 and says what is left
+
+Fixed:
+
+- Release: edits made while the editor is open stay out of the commit
+- Release: after a failed signature the next release skips no version
+- Release: when others pushed the branch, no *--retry* is named that fails
+- Release: *latest* follows the versions of the server, also with *--retry*
+- Release: a branch you switch to meanwhile is not pushed or closed
+- Release: a branch without an upstream knows the versions of the server
+- Release: *--retry* names the command for a version below newer commits
+- Release: a full disk no longer cuts off a changelog
+- Publish: a full disk stops only its own repository
+
+Upgrade notes:
+
+- *release --retry --close* asks before it closes; *--force* says yes
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Release, Publish
+
 ## [2.22.0] - 2026-12-23
 
 Changed:

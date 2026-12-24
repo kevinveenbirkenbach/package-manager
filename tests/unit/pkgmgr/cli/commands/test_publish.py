@@ -6,7 +6,8 @@ from unittest.mock import patch
 from pkgmgr.actions.publish import PublishError
 from pkgmgr.cli.commands.publish import handle_publish
 from tests.support.cli import context_of, repositories_of, run_cli
-from tests.support.git_sandbox import AUTHOR, git, isolated_root
+from tests.support.git_sandbox import AUTHOR, isolated_root
+from tests.support.mirrors import pypi_checkout
 
 
 class TestHandlePublish(unittest.TestCase):
@@ -24,14 +25,7 @@ class PublishOutcomeTests(unittest.TestCase):
         self.root = isolated_root(self, AUTHOR)
         self.repos = repositories_of("acme", "one", "two")
         for name in ("one", "two"):
-            repo = self._path(name)
-            repo.mkdir(parents=True)
-            git(str(repo), "init", "-b", "main")
-            text = f"https://pypi.org/project/{name}/\n"
-            (repo / "MIRRORS").write_text(text, encoding="utf-8")
-            git(str(repo), "add", "MIRRORS")
-            git(str(repo), "commit", "-m", "init")
-            git(str(repo), "tag", "v1.0.0")
+            pypi_checkout(self._path(name))
 
     def _path(self, name):
         return Path(self.root, "github.com", "acme", name)

@@ -47,6 +47,7 @@ class DeclaredClosedMainTests(ReleaseCase):
             ("feat", "--prepare", *release, "--close"),
             ("feat", "branch cleanup", "branch", "close", "feat", "--force"),
             ("main", "--prepare", *release),
+            ("feat", "Leave --close out", "release", "--retry", "--close"),
         ):
             with self.subTest(branch=branch, command=argv[0]):
                 git(self.repo, "switch", "-q", "-C", branch, "feat")
@@ -136,7 +137,7 @@ class RefusingMirrorTests(ReleaseCase):
         out = self.fail_on_main()
 
         self.assertIn("release --retry", out)
-        self.assertNotIn("git reset", out)
+        self.assertNotIn("reset --keep", out)
 
 
 class RefusedMainTests(PullRequestCase):
@@ -152,7 +153,7 @@ class RefusedMainTests(PullRequestCase):
 
                 out = self.fail_on_main()
 
-                self.assertIn("git reset --keep", out)
+                self.assertIn("reset --keep", out)
                 self.assertEqual(self._tip(self.mirror), self.init)
                 self.assertEqual(self._tip(self.mirror, TAG), "")
                 git(self.repo, "tag", "-d", "v0.0.1")
@@ -173,6 +174,15 @@ class RefusedMainTests(PullRequestCase):
         self.assertEqual(git(self.repo, *released), before)
 
         git(self.canonical, "update-ref", "-d", "refs/heads/chore")
+        git(self.repo, "switch", "-q", "-c", "unfinished", "feat")
+        self._commit("work", None, "-S")
+        work = git(self.repo, "rev-parse", "HEAD")
+        self.assertNotEqual(self.run_printed(printed), 0)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), work)
+        chore = "refs/heads/chore/release-v0.0.1"
+        self.assertEqual(self._tip(self.canonical, chore), "")
+
+        git(self.repo, "switch", "-q", "main")
         self.assertEqual(self.run_printed(printed), 0)
         squashed = self.land("chore/release-v0.0.1", "main")
         code, out = self.finish()

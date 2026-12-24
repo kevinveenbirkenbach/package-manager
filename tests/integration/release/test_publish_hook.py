@@ -19,7 +19,7 @@ GIT = shutil.which("git")
 
 def released(_options, publish) -> None:
     if publish:
-        publish()
+        publish("v0.0.1")
 
 
 class TestIntegrationReleasePublishHook(unittest.TestCase):

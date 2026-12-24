@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 from datetime import datetime
 
 from pkgmgr.core.version.semver import SemVer
@@ -107,73 +106,118 @@ def _read_existing(changelog_path: str) -> str | None:
         return None
 
 
+def _entry_for(raw: str, version: str) -> tuple[str, str]:
+    """
+    Args:
+        raw: the text somebody gave.
+        version: the version it belongs to.
+
+    Returns:
+        That text in the style of the changelog, and the whole entry with it.
+    """
+    today = datetime.now().astimezone().date().isoformat()
+    body = transform_changelog_message(raw).strip() or f"Release {version}"
+    return body, f"## [{version}] - {today}\n\n{body}\n\n"
+
+
+def _findings_for(changelog_path: str, changelog: str, entry: str) -> list[str]:
+    return lint_changelog_entry(changelog_path, entry) or lint_changelog_context(
+        changelog_path, changelog, _insert_after_h1(changelog, entry)
+    )
+
+
+def _print_findings(findings: list[str]) -> None:
+    print("\n[ERROR] Changelog entry is not markdown-lint clean:")
+    for finding in findings:
+        print(f"  - {finding}")
+    print()
+
+
+def _wait_for_reader() -> None:
+    try:
+        input("[INFO] Press Enter to re-open the editor and fix the entry...")
+    except EOFError:
+        print("[INFO] Re-opening the editor so you can fix the entry...")
+
+
+def ask_changelog_text(changelog_path: str, new_version: str) -> str | None:
+    """
+    Args:
+        changelog_path: the changelog the text is for.
+        new_version: the version it describes.
+
+    Returns:
+        What the user wrote in the editor, in the style of the changelog, None
+        when that is nothing; the editor opens again until the entry is clean.
+    """
+    changelog = _read_existing(changelog_path) or ""
+    attempt: str | None = None
+    rejected: list[str] | None = None
+    while True:
+        print(
+            "\n[INFO] Provide the changelog entry - a leading '#' becomes "
+            "a sub-heading, `code` becomes italic.\n"
+        )
+        raw = _open_editor_for_changelog(attempt, rejected)
+        attempt, entry = _entry_for(raw, new_version)
+        rejected = _findings_for(changelog_path, changelog, entry)
+        if not rejected:
+            return attempt if transform_changelog_message(raw).strip() else None
+        _print_findings(rejected)
+        _wait_for_reader()
+
+
+def _clean_entry(
+    changelog_path: str, changelog: str, message: str, version: str
+) -> tuple[str, str]:
+    """
+    Args:
+        changelog_path: the changelog.
+        changelog: what it holds.
+        message: the text for it.
+        version: the version it belongs to.
+
+    Returns:
+        What _entry_for returns.
+
+    Raises:
+        ChangelogLintError: that would not be clean markdown.
+    """
+    body, entry = _entry_for(message, version)
+    findings = _findings_for(changelog_path, changelog, entry)
+    if findings:
+        _print_findings(findings)
+        raise ChangelogLintError(
+            "Provided changelog message is not markdown-lint clean."
+        )
+    return body, entry
+
+
 def update_changelog(
     changelog_path: str,
     new_version: str,
     message: str | None = None,
     preview: bool = False,
 ) -> str:
-    """Insert a new release entry into CHANGELOG.md.
-
-    The entry is placed after the documents H1 heading (creating one if
-    missing) and above any existing release entries, so the result stays
-    markdown-lint-clean (MD041 first-line-h1, MD012 no-multiple-blanks).
     """
-    today = datetime.now().astimezone().date().isoformat()
+    Args:
+        changelog_path: the changelog, which gets the entry above the older ones.
+        new_version: the version of the entry.
+        message: its text; without one it only names the version.
+        preview: only print what would change.
 
-    def _entry_for(raw: str) -> tuple[str, str]:
-        body = transform_changelog_message(raw).strip() or f"Release {new_version}"
-        return body, f"## [{new_version}] - {today}\n\n{body}\n\n"
+    Returns:
+        The text of the entry in the style of the changelog.
 
-    def _print_findings(findings: list[str]) -> None:
-        print("\n[ERROR] Changelog entry is not markdown-lint clean:")
-        for finding in findings:
-            print(f"  - {finding}")
-        print()
-
-    def _wait_for_reader() -> None:
-        try:
-            input("[INFO] Press Enter to re-open the editor and fix the entry...")
-        except EOFError:
-            print("[INFO] Re-opening the editor so you can fix the entry...")
-
+    Raises:
+        ChangelogLintError: the message is not clean markdown; nothing changed.
+    """
     existing = _read_existing(changelog_path)
     changelog = existing or ""
-
-    def _findings_for(entry: str) -> list[str]:
-        return lint_changelog_entry(changelog_path, entry) or lint_changelog_context(
-            changelog_path, changelog, _insert_after_h1(changelog, entry)
-        )
-
-    if message is not None:
-        body, entry = _entry_for(message)
-        findings = _findings_for(entry)
-        if findings:
-            _print_findings(findings)
-            raise ChangelogLintError(
-                "Provided changelog message is not markdown-lint clean."
-            )
-    elif preview or not sys.stdin.isatty():
-        body, entry = _entry_for(message or f"Release {new_version}")
+    if message is None:
+        body, entry = _entry_for("", new_version)
     else:
-        attempt: str | None = None
-        rejected: list[str] | None = None
-        while True:
-            print(
-                "\n[INFO] Provide the changelog entry - a leading '#' becomes "
-                "a sub-heading, `code` becomes italic.\n"
-            )
-            raw = _open_editor_for_changelog(attempt, rejected)
-            body, entry = _entry_for(raw or f"Release {new_version}")
-            findings = _findings_for(entry)
-            if not findings:
-                break
-            _print_findings(findings)
-            attempt = body
-            rejected = findings
-            _wait_for_reader()
-
-    new_changelog = _insert_after_h1(changelog, entry)
+        body, entry = _clean_entry(changelog_path, changelog, message, new_version)
 
     print("\n================ CHANGELOG ENTRY ================")
     print(entry.rstrip())
@@ -187,7 +231,7 @@ def update_changelog(
         print(f"[PREVIEW] Would insert new entry for {new_version} into CHANGELOG.md")
         return body
 
-    write_text(changelog_path, new_changelog)
+    write_text(changelog_path, _insert_after_h1(changelog, entry))
 
     print(f"Updated CHANGELOG.md with version {new_version}")
     return body

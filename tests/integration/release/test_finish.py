@@ -63,7 +63,7 @@ class FinishTests(PullRequestCase):
 
         self.assertEqual((code, self.uploads), (1, []), out)
         self.assertEqual(self._tip(self.canonical, TAGGED), merge)
-        self.assertIn("git switch --detach v0.0.1", out)
+        self.assertIn(f"git -C {self.repo} switch --detach v0.0.1", out)
 
         git(self.repo, "switch", "-q", "--detach", "v0.0.1")
         code, out = self.pkgmgr("publish")
@@ -215,9 +215,12 @@ class FinishTests(PullRequestCase):
             with self.subTest(server=os.path.basename(server)):
                 hook = self.refuse(TAG, server)
 
-                code, out = self.finish()
+                tree = git(self.canonical, "rev-parse", f"{merge}^{{tree}}")
+                pinned = f"--expect-tree {tree}"
+                code, out = self.finish(*pinned.split())
 
                 self.assertEqual((code, self.uploads), (1, []), out)
+                self.assertIn(f"'pkgmgr release --finish {pinned}' in {self.repo}", out)
                 self.assertEqual(self._tip(server, TAG), "")
                 self.assertEqual(self._tip(self.canonical, LATEST), "")
                 hook.unlink()
@@ -250,7 +253,7 @@ class FinishTests(PullRequestCase):
         code, out = self.finish()
 
         self.assertEqual(code, 1, out)
-        self.assertIn("git tag -d v0.0.1", out)
+        self.assertIn("tag -d v0.0.1", out)
         self.assertEqual(git(self.repo, "rev-parse", "v0.0.1^{commit}"), self.init)
         self.assert_not_released()
 
@@ -264,7 +267,7 @@ class FinishTests(PullRequestCase):
         code, out = self.finish()
 
         self.assertEqual(code, 1, out)
-        self.assertIn("git fetch --unshallow", out)
+        self.assertIn(f"git -C {self.repo} fetch --unshallow", out)
         self.assert_not_released()
 
     def test_a_preview_changes_nothing(self) -> None:
@@ -273,7 +276,7 @@ class FinishTests(PullRequestCase):
         code, out = self.finish("--preview")
 
         self.assertEqual((code, git(self.repo, "rev-parse", "HEAD")), (1, self.init))
-        self.assertIn("git pull --ff-only", out)
+        self.assertIn(f"git -C {self.repo} pull --ff-only", out)
 
         git(self.repo, "pull", "-q", "--ff-only")
         code, out = self.finish("--preview")

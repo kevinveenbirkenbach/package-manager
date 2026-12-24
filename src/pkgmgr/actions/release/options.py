@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 from dataclasses import dataclass
 
 
@@ -16,11 +17,13 @@ class ReleaseOptions:
       preview: only print what would change.
       force: skip the interactive preview and the question before closing.
       close: merge the current branch into the main branch and delete it after
-        the release; without effect on a retry.
+        the release.
       retry: re-deploy the existing HEAD release instead of bumping.
       prepare: only write the version into the files and stage them.
       finish: only tag the version that a pull request brought to the main
         branch.
+      no_publish: nothing is published afterwards; a command that goes on has to
+        say it again.
     """
 
     expect_tree: str | None
@@ -34,3 +37,36 @@ class ReleaseOptions:
     retry: bool = False
     prepare: bool = False
     finish: bool = False
+    no_publish: bool = False
+
+    def command(self, stage: str) -> str:
+        """
+        Args:
+          stage: the option that goes on with this release, or the kind of version
+            for a new one.
+
+        Returns:
+          The command with it and with what was asked for after the push.
+        """
+        anew = stage not in ("--retry", "--finish")
+        # Exception: the commit of a release has another tree than the audited one.
+        audited = self.retry or stage != "--retry"
+        given = {
+            "--close": self.close,
+            "--force": self.force and (self.close or anew),
+            "--no-publish": self.no_publish,
+            f"--expect-tree {self.expect_tree}": self.expect_tree and audited,
+        }
+        wanted = (option for option, asked in given.items() if asked)
+        return " ".join(["pkgmgr release", stage, *wanted])
+
+    def again(self) -> str:
+        """
+        Returns:
+          The command that does the same once more.
+        """
+        text = [f"--message={shlex.quote(self.message)}"] if self.message else []
+        if self.message and not self.message.startswith("-"):
+            text = ["-m", shlex.quote(self.message)]
+        prepare = ["--prepare"] if self.prepare else []
+        return self.command(" ".join([self.release_type, *text, *prepare]))

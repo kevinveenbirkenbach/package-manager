@@ -26,7 +26,8 @@ PyPI never lets a version be uploaded twice, so an upload cannot be undone.
 `--preview` prints what would be built and uploaded.
 
 A failure stops only its own repository. pkgmgr then exits 1, as it does when
-a repository you named is not cloned.
+a repository you named is not cloned. With several repositories it ends with the
+one command that publishes the missing ones.
 
 ## The token
 

@@ -22,7 +22,9 @@ class TestTransformChangelogMessage(unittest.TestCase):
         self.assertNotIn("**Title**", out)
 
     def test_a_heading_already_deep_enough_keeps_its_level(self) -> None:
-        self.assertEqual(transform_changelog_message("### Sub heading"), "### Sub heading")
+        self.assertEqual(
+            transform_changelog_message("### Sub heading"), "### Sub heading"
+        )
 
     def test_a_deeper_heading_is_left_alone(self) -> None:
         self.assertEqual(transform_changelog_message("#### Deeper"), "#### Deeper")
@@ -62,7 +64,9 @@ class TestLintChangelogEntry(unittest.TestCase):
         self.assertTrue(any("MD004" in finding for finding in findings), findings)
 
 
-@unittest.skipUnless(shutil.which("markdownlint-cli2"), "markdownlint-cli2 is not installed")
+@unittest.skipUnless(
+    shutil.which("markdownlint-cli2"), "markdownlint-cli2 is not installed"
+)
 class TestLintChangelogContext(unittest.TestCase):
     def test_a_marker_that_breaks_the_files_consistency_is_reported(self) -> None:
         entry = "## [1.1.0] - 2026-02-01\n\n- new bullet\n\n"
@@ -79,7 +83,9 @@ class TestLintChangelogContext(unittest.TestCase):
     def test_a_consistent_entry_has_no_findings(self) -> None:
         entry = "## [1.1.0] - 2026-02-01\n\n* new bullet\n\n"
         merged = _insert_after_h1(_OLD_ASTERISK_FILE, entry)
-        self.assertEqual(lint_changelog_context("CHANGELOG.md", _OLD_ASTERISK_FILE, merged), [])
+        self.assertEqual(
+            lint_changelog_context("CHANGELOG.md", _OLD_ASTERISK_FILE, merged), []
+        )
 
 
 if __name__ == "__main__":  # pragma: no cover

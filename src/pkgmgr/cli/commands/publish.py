@@ -1,19 +1,35 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 from typing import Any
 
-from pkgmgr.actions.mirror.io import MirrorsFileError
-from pkgmgr.actions.publish import PublishError, publish
+from pkgmgr.actions.publish import publish
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.output.errors import fail_without_selection
-from pkgmgr.cli.selection import lacks_named_checkout
-from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
 Repository = dict[str, Any]
+
+
+def _report_missing(missing: list[str], total: int, args) -> None:
+    """
+    Args:
+        missing: the identifiers of the repositories that were not published.
+        total: how many were selected.
+        args: the parsed arguments, for the command that goes on.
+    """
+    if total == 1 or args.preview:
+        return
+    asking = ["--non-interactive"] if args.non_interactive else []
+    print(
+        f"[ERROR] publish: {len(missing)} of {total} were not published: "
+        f"{', '.join(missing)}. Once that is solved, go on with:\n"
+        f"  pkgmgr publish {shlex.join([*missing, *asking])}",
+        file=sys.stderr,
+    )
 
 
 def handle_publish(args, ctx: CLIContext, selected: list[Repository]) -> None:
@@ -31,13 +47,14 @@ def handle_publish(args, ctx: CLIContext, selected: list[Repository]) -> None:
     if not selected:
         fail_without_selection("publish", args)
 
-    done = True
+    missing = []
     for repo in selected:
         identifier = get_repo_identifier(repo, ctx.all_repositories)
         repo_dir = resolve_repo_dir(ctx.repositories_base_dir, repo)
 
         if not os.path.isdir(repo_dir):
             print(f"[WARN] Skipping {identifier}: directory missing.")
+            missing += [identifier] if args.identifiers else []
             continue
 
         print(f"[pkgmgr] Publishing repository {identifier}...")
@@ -49,8 +66,9 @@ def handle_publish(args, ctx: CLIContext, selected: list[Repository]) -> None:
                 interactive=not getattr(args, "non_interactive", False),
                 allow_prompt=not getattr(args, "non_interactive", False),
             )
-        except (GitBaseError, MirrorsFileError, PublishError) as exc:
+        except (RuntimeError, OSError) as exc:
             print(f"[ERROR] {identifier}: {exc}", file=sys.stderr)
-            done = False
-    if not done or lacks_named_checkout(args, ctx, selected):
+            missing.append(identifier)
+    if missing:
+        _report_missing(missing, len(selected), args)
         sys.exit(1)

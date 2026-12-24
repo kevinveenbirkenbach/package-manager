@@ -11,6 +11,7 @@ class TestEnsureCleanAndSynced(unittest.TestCase):
     @patch("pkgmgr.actions.release.git_ops.ff_to_upstream")
     @patch("pkgmgr.actions.release.git_ops.fetch")
     @patch("pkgmgr.actions.release.git_ops.get_upstream_remote")
+    @patch("pkgmgr.actions.release.git_ops.list_remotes", new=list)
     def test_no_upstream_skips(
         self,
         mock_get_upstream_remote,

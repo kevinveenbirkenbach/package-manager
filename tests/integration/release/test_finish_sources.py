@@ -237,7 +237,7 @@ class FinishSourcesTests(PullRequestCase):
         code, out = self.finish("--preview")
 
         self.assertEqual(code, 1, out)
-        self.assertIn("git fetch --tags", out)
+        self.assertIn(f"git -C {self.repo} fetch --tags", out)
 
         code, out = self.finish()
 

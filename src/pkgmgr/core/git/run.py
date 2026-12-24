@@ -4,6 +4,7 @@ import contextvars
 import os
 import pwd
 import re
+import string
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -261,4 +262,6 @@ def run(
         err.stderr = stderr
         raise err from exc
 
-    return _decode(result.stdout).strip()
+    # Exception: strip() alone also takes a no-break space, which can be the end
+    # of a branch name, so another branch would be named.
+    return _decode(result.stdout).strip(string.whitespace)

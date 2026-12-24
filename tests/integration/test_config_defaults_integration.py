@@ -77,9 +77,7 @@ class ConfigDefaultsIntegrationTest(unittest.TestCase):
                 self.assertEqual(
                     merged["directories"]["repositories"], "/opt/Repositories"
                 )
-                self.assertEqual(
-                    merged["directories"]["binaries"], "/usr/local/bin"
-                )
+                self.assertEqual(merged["directories"]["binaries"], "/usr/local/bin")
 
                 # user-only key must still exist (user config merges over defaults)
                 self.assertEqual(merged["directories"]["user_only"], "/home/user")

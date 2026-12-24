@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.release.options import ReleaseOptions
-from pkgmgr.actions.release.retry import retry_release
+from pkgmgr.actions.release.push import retry_release
 from pkgmgr.actions.release.workflow import _release_impl
 from pkgmgr.actions.repository.push import (
     PushRefusedError,
@@ -457,7 +457,12 @@ class TestPushMirrorLeases(SignedRemotesCase):
         self.addCleanup(os.chdir, cwd)
 
         with redirect_stdout(io.StringIO()), self.assertRaises(PushRefusedError):
-            retry_release(pyproject_path=os.path.join(self.repo, "pyproject.toml"))
+            retry_release(
+                ReleaseOptions(
+                    pyproject_path=os.path.join(self.repo, "pyproject.toml"),
+                    expect_tree=None,
+                )
+            )
 
         self.assertEqual(self._tip(self.canonical), git(self.repo, "rev-parse", "@{u}"))
         self.assertEqual(self._tip(self.canonical, "refs/tags/v1.0.0"), "")

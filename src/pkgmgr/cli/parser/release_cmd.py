@@ -16,7 +16,8 @@ RELEASE_DESCRIPTION = (
     "the release is the highest version, and runs `pkgmgr publish`.\n\n"
     "In a terminal pkgmgr first prints a dry run and asks before it "
     "does the release. Without a terminal, or with --force, it releases "
-    "at once. --prepare and --retry never ask; --preview shows their steps. "
+    "at once. --prepare never asks, and --retry asks only before --close "
+    "closes the branch; --preview shows their steps. "
     "Tracked changes that are not committed stop the release. "
     "Without an identifier the release runs in the working copy that "
     "holds the current directory, also when that is a worktree.\n\n"
@@ -126,9 +127,9 @@ def _add_stage_arguments(release_parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help=(
             "Finish a release whose push or upload failed: push the "
-            "branch and the version tag on HEAD again, move `latest`, and "
-            "run publish unless --no-publish. Changes no file and creates "
-            "no tag."
+            "branch and the version tag on HEAD again, move `latest`, "
+            "run publish unless --no-publish, and close the branch with "
+            "--close. Changes no file and creates no version tag."
         ),
     )
 
