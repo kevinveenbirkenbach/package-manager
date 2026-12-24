@@ -119,8 +119,6 @@ def _way_on(released: Released) -> str:
             f"It is not here any more, and {released.tag} is not merged. Close the "
             f"branch that has it now with {_closing('<name>')}."
         )
-    # Exception: origin can be behind the release, when the branch is pushed to
-    # another remote.
     there = ("merge-base", f"refs/remotes/origin/{released.branch}", commit)
     lease = f"--force-with-lease={ref}:{try_git('.', *there) or commit}"
     return (
@@ -152,6 +150,7 @@ def close_released_branch(released: Released, force: bool) -> None:
             f"The release is done, but branch {branch!r} stays, because nobody "
             f"confirmed closing it. To close it, run {again}."
         )
+    commit = released.commit
     if not released.is_checked_out():
         raise ReleasedBranchKeptError(
             f"The release is done, but branch {branch!r} stays, because somebody "
@@ -161,7 +160,7 @@ def close_released_branch(released: Released, force: bool) -> None:
 
     print(f"[INFO] Closing branch {branch} after successful release...")
     try:
-        close_branch_at(branch, released.commit)
+        close_branch_at(branch, commit)
     except KeyboardInterrupt as exc:
         raise ReleaseInterruptedError(
             f"The release is done, but its branch was not closed.\n{_way_on(released)}"

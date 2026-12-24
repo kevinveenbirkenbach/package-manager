@@ -97,16 +97,37 @@ class RetryTests(PullRequestCase):
         self.assertEqual(self.left_behind(), mine)
 
         git(self.repo, "reset", "-q", "--hard", "HEAD^")
+        git(self.repo, "switch", "-q", "-c", "theirs")
+        theirs = git(self.repo, "rev-parse", "HEAD")
         self.assertEqual(self.run_printed(out), 0)
-        self.assertEqual(self.left_behind(), before)
+        self.assertEqual((self.branch(), self.left_behind()), ("feat", before))
+        self.assertEqual(git(self.repo, "rev-parse", "theirs"), theirs)
         self.assertNotEqual(self.run_printed(out), 0)
         self.assertEqual(self.left_behind(), before)
         self.assertEqual(self.pkgmgr(*RELEASE)[0], 0)
 
-    def test_a_retry_with_a_tag_that_is_taken_names_the_way_back(self) -> None:
+    def _taken(self) -> tuple[str, str, str]:
+        """
+        Returns:
+            What was there before a release whose tag the server has as another one.
+        """
         before = self.left_behind()
         self._refused_by(self.canonical)
         git(self.canonical, "tag", "-a", "-m", "theirs", "v0.0.1", self.init)
+        return before
+
+    def test_a_retry_without_a_branch_names_the_way_back(self) -> None:
+        before = self._taken()
+        git(self.repo, "switch", "-q", "--detach")
+
+        _, out = self.pkgmgr("release", "--retry", "--no-publish")
+
+        self.assertIn("cannot be sent any more", out)
+        self.assertEqual(self.run_printed(out), 0)
+        self.assertEqual(self.left_behind(), before)
+
+    def test_a_retry_with_a_tag_that_is_taken_names_the_way_back(self) -> None:
+        before = self._taken()
 
         code, out = self.pkgmgr("release", "--retry", "--no-publish")
 
@@ -247,6 +268,7 @@ class RetryTests(PullRequestCase):
 
         self.assertEqual(code, 1, out)
         self.assertNotIn("sends them again", out)
+        git(self.repo, "switch", "-q", "feat")
         self.assertEqual(self.run_printed(out), 0)
         merged = git(self.canonical, "branch", "--contains", "v0.0.1")
         self.assertEqual(merged.split(), ["+feat"])
@@ -257,15 +279,8 @@ class RetryTests(PullRequestCase):
         self.assertEqual(self.pkgmgr("publish")[0], 0)
         self.assertEqual(self.uploads, ["HEAD"])
 
-    def _fork(self) -> str:
-        fork = os.path.join(self.root, "fork.git")
-        git(self.root, "clone", "-q", "--bare", self.canonical, fork)
-        git(self.repo, "remote", "add", "fork", ssh_url(fork))
-        git(self.repo, "config", "remote.pushDefault", "fork")
-        return fork
-
     def test_a_release_that_a_fork_outran_leaves_nothing(self) -> None:
-        fork = self._fork()
+        fork = self.fork()
         theirs = f"$(git -C {fork} commit-tree -p feat -m theirs feat^{{tree}})"
         self.while_editing(f"git -C {fork} update-ref refs/heads/feat {theirs}")
         before = self.left_behind()
@@ -277,7 +292,7 @@ class RetryTests(PullRequestCase):
         self.assertEqual(self._tip(fork, TAG), "")
 
     def test_a_retry_pushes_to_a_fork_whatever_origin_has(self) -> None:
-        fork = self._fork()
+        fork = self.fork()
         self._refused_by(fork)
         git(self.repo, "push", "-q", "origin", "feat", "v0.0.1")
         self._outrun()

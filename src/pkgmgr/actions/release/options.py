@@ -49,7 +49,6 @@ class ReleaseOptions:
           The command with it and with what was asked for after the push.
         """
         anew = stage not in ("--retry", "--finish")
-        # Exception: the commit of a release has another tree than the audited one.
         audited = self.retry or stage != "--retry"
         given = {
             "--close": self.close,

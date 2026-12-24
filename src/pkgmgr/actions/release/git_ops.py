@@ -67,7 +67,6 @@ def server_refs(address: str, *patterns: str) -> dict[str, str]:
     listed = run(["ls-remote", "--", address, *patterns])
     pairs = (line.partition("\t") for line in listed.split("\n") if line)
     found = {ref.removesuffix("^{}"): commit for commit, _, ref in pairs}
-    # Exception: ls-remote also lists each longer name that ends like a pattern.
     return {
         ref: commit
         for ref, commit in found.items()
@@ -154,7 +153,6 @@ def files_of(commit: str) -> list[str]:
 
 def unstage(files: list[str]) -> None:
     names = pathspecs(files)
-    # Exception: the question works while another git process locks the index.
     if names and run(["diff", "--cached", "--name-only", "--", *names]):
         run(["reset", "--quiet", "--", *names])
 
@@ -168,7 +166,6 @@ def listed_files(*listing: str) -> list[str]:
       Those paths, without the ones that are no UTF-8.
     """
     names = []
-    # Exception: a name that is no UTF-8 stops the command unless git quotes it.
     for name in run(["-c", "core.quotePath=true", *listing]).splitlines():
         if name.startswith('"'):
             octets = name[1:-1].encode().decode("unicode_escape").encode("latin-1")
@@ -327,13 +324,6 @@ def without_ignored(files: list[str]) -> list[str]:
 
 
 def update_latest_tag(new_tag: str, *, preview: bool = False) -> None:
-    """
-    Move the floating 'latest' tag to the newly created release tag.
-
-    Notes:
-    - We dereference the tag object via `<tag>^{}` so that 'latest' points to the commit.
-    - 'latest' is forced (floating tag), therefore the push uses --force.
-    """
     target_ref = f"{new_tag}^{{}}"
     print(
         f"[INFO] Updating 'latest' tag to point at {new_tag} (commit {target_ref})..."

@@ -29,7 +29,6 @@ def _addresses(remote: str) -> tuple[str, list[str]]:
     """
     if not can_name(remote):
         raise RuntimeError(f"No command can name the remote {visible(remote)}.")
-    # Exception: this config can be the very reason why the push was refused.
     refuse_unsafe_config(".")
     fetched = run(["remote", "get-url", "--", remote])
     pushed = run(["remote", "get-url", "--push", "--all", "--", remote]).split("\n")

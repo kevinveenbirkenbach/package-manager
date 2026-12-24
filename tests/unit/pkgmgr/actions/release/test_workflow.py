@@ -137,14 +137,6 @@ class TestReleaseExpectTree(unittest.TestCase):
         mock_write.assert_not_called()
         self.assertIn("flake.nix", str(cm.exception))
 
-    @patch(f"{WORKFLOW}.retry_release")
-    @patch(GIT_OPS_RUN, return_value=OTHER)
-    def test_retry_with_other_tree_pushes_nothing(self, _mock_run, mock_retry) -> None:
-        with self.assertRaises(RuntimeError):
-            release(ReleaseOptions(retry=True, expect_tree=TREE))
-
-        mock_retry.assert_not_called()
-
     @patch(GIT_OPS_RUN, return_value=TREE)
     def test_matching_tree_passes(self, mock_run) -> None:
         ensure_tree("HEAD", TREE)

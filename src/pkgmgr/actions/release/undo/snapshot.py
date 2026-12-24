@@ -35,7 +35,6 @@ def _put_back(path: str, now: bytes | None, content: bytes | None) -> bool:
         if content is None:
             os.remove(path)
         else:
-            # Exception: a file that is emptied first is lost when the disk is full.
             with open(path, "wb" if now is None else "r+b") as f:
                 f.write(content)
                 f.truncate()
@@ -147,24 +146,14 @@ class Snapshot:
         differing = _contents(self._behind()).items() ^ self.files.items()
         return sorted({path for path, _ in differing})
 
-    def _edited(self, now: dict[str, bytes | None]) -> list[str]:
-        """
-        Args:
-            now: what the files hold.
-
-        Returns:
-            The files that hold neither what was there at the start nor a text of
-            the release.
-        """
-        return [path for path in now if now[path] not in self.written[path]]
-
     def _refuse_edits(self) -> None:
         """
         Raises:
             RuntimeError: somebody else has changed or staged one of the files, so
                 the release would take that along.
         """
-        edits = self._edited(_contents(self.files))
+        now = _contents(self.files)
+        edits = [path for path in now if now[path] not in self.written[path]]
         edits += self._relative(self._restaged(""))
         if edits:
             raise RuntimeError(
@@ -208,19 +197,27 @@ class Snapshot:
             and not listed_files(*differing)
         )
 
+    def _file_back(self, path: str) -> bool:
+        """
+        Returns:
+            Whether the file holds again what was there before. One that is a link or
+            a directory by now, that holds neither that nor a text of the release, or
+            that cannot be read or written stays as it is.
+        """
+        if os.path.relpath(os.path.realpath(path)) != path:
+            return False
+        try:
+            now = content_of(path)
+        except OSError:
+            return False
+        return now in self.written[path] and _put_back(path, now, self.files[path])
+
     def _files_back(self) -> list[str]:
         """
         Returns:
-            The files that hold neither what the release has written nor what was
-            there before, or that cannot be written; they stay as they are.
+            The files that stay as they are.
         """
-        now = _contents(self.files)
-        edited = self._edited(now)
-        return [
-            path
-            for path, content in self.files.items()
-            if path in edited or not _put_back(path, now[path], content)
-        ]
+        return [path for path in self.files if not self._file_back(path)]
 
     def _restaged(self, commit: str) -> set[str]:
         """
@@ -233,8 +230,6 @@ class Snapshot:
             them.
         """
         if self._staged is None:
-            # Exception: Ctrl-C while git was staging; what is there now is taken
-            # for the text of the release.
             return set()
         now, own = self._entries(), (self._index, self._staged)
         theirs = {
@@ -316,8 +311,6 @@ class Snapshot:
         new = [os.path.abspath(path) for path in gone if self.files[path] is None]
         plain = new if names(new) == ", ".join(new) else []
         both = "restore -p --source=HEAD --staged --worktree"
-        # Exception: git compares the file itself with HEAD for the command above, so
-        # it finds nothing where only the staged text differs.
         asking = (
             (kept, f"{git_here()} reset -p{_listed(kept)}"),
             (tracked, f"{git_here()} restore -p{_listed(tracked)}"),

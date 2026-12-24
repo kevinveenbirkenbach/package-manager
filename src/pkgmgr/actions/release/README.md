@@ -61,7 +61,8 @@ The release workflow enforces strict Git safety guarantees:
   hooks add. What somebody edits elsewhere meanwhile stays uncommitted. These
   stop the release: a change of one of these files until it is staged, a new
   commit before the first write, and a link that leads one of them out of the
-  repository
+  repository. A change in the very moment in which the release writes the same
+  file can get lost
 
 ---
 

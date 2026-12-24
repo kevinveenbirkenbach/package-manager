@@ -8,10 +8,17 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
+from pkgmgr.actions.release.closing import Released
 from pkgmgr.actions.release.files import changelog_md
 from pkgmgr.core.git.commands import fetch
-from tests.integration.release.case import PYPROJECT, TAG, ReleaseCase, git
-from tests.integration.repository.test_push_mirror_leases import ssh_url
+from tests.integration.release.case import (
+    DYNAMIC,
+    PYPROJECT,
+    TAG,
+    TAGGED,
+    ReleaseCase,
+    git,
+)
 
 FIX = ("release", "patch", "-m", "Fix", "--force", "--no-publish")
 FULL = OSError(28, "No space left on device")
@@ -113,6 +120,39 @@ class WorkInBetweenTests(ReleaseCase):
                 self.assertNotIn("0.0.1", self._text(named))
                 self.assertEqual(self.run_printed(out, "y\n"), 0)
                 self.assertEqual(self.left_behind(), before)
+
+    def test_a_version_module_that_appears_meanwhile_is_not_written(self) -> None:
+        version = '__version__ = "0.0.0"\n'
+        Path(self.repo, "pyproject.toml").write_text(DYNAMIC, encoding="utf-8")
+        Path(self.repo, "proj").mkdir()
+        Path(self.repo, "proj", "__init__.py").write_text(version, encoding="utf-8")
+        git(self.repo, "add", "pyproject.toml", "proj")
+        git(self.repo, "commit", "-q", "-S", "-m", "module")
+        module = Path(self.repo, "proj.py")
+
+        out = self._release_with_a_slow_lint(
+            partial(module.write_text, version, encoding="utf-8")
+        )
+
+        self.assertIn("Somebody changed proj.py", out)
+        self.assertEqual(module.read_text(encoding="utf-8"), version)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "?? proj.py")
+
+    def test_a_file_that_was_replaced_does_not_stop_the_way_back(self) -> None:
+        outside = Path(self.root, "outside.md")
+        link = f"mv CHANGELOG.md {outside} && ln -s {outside} CHANGELOG.md"
+        for replaced in ("rm CHANGELOG.md && mkdir CHANGELOG.md", link):
+            with self.subTest(replaced=replaced):
+                self.signs_with(replaced, "exit 1")
+
+                code, out = self.pkgmgr(*FIX)
+
+                self.assertEqual((code, self._tip(self.repo, TAG)), (1, ""), out)
+                self.assertIn("CHANGELOG.md: that changed", out)
+                self.assertIn(f"go on in {self.repo} with", out)
+                self.assertEqual(self._text("pyproject.toml"), PYPROJECT)
+                git(self.repo, "reset", "-q", "--hard")
+        self.assertIn("0.0.1", outside.read_text(encoding="utf-8"))
 
     def test_a_second_text_that_does_not_fit_leaves_nothing(self) -> None:
         spec = "Name: proj\nVersion: 0.0.0\nRelease: 1\n\n%changelog\n"
@@ -228,6 +268,26 @@ class WorkInBetweenTests(ReleaseCase):
         self.assertEqual(self.pkgmgr("branch", "close", "feat", "--force")[0], 0)
         self.assertIn(late[0], git(self.canonical, "log", "--format=%H", "main"))
 
+    def test_a_tag_that_moves_while_closing_brings_nothing_else_along(self) -> None:
+        checked = Released.is_checked_out
+        tree = "feat^{tree}"
+
+        def and_then(released: Released) -> bool:
+            found = checked(released)
+            if self._tip(self.canonical, TAG):
+                late = git(self.repo, "commit-tree", "-p", "feat", "-m", "late", tree)
+                git(self.repo, "tag", "-f", "-a", "-m", "late", "v0.0.1", late)
+            return found
+
+        with patch.object(Released, "is_checked_out", and_then):
+            code, out = self.pkgmgr(*FIX, "--close")
+
+        self.assertEqual(code, 0, out)
+        released = self._tip(self.canonical, TAGGED)
+        self.assertNotEqual(self._tip(self.repo, TAGGED), released)
+        parents = git(self.canonical, "log", "-1", "--format=%P", "main").split()
+        self.assertEqual(parents[-1], released)
+
     def test_a_branch_that_only_origin_keeps_is_deleted_there(self) -> None:
         git(self.canonical, "config", "receive.denyDeletes", "true")
 
@@ -245,10 +305,7 @@ class WorkInBetweenTests(ReleaseCase):
             self.assertEqual(self._tip(self.canonical, "refs/heads/feat"), left)
 
     def test_a_branch_that_is_behind_on_origin_is_deleted_there(self) -> None:
-        fork = os.path.join(self.root, "fork.git")
-        git(self.root, "clone", "-q", "--bare", self.canonical, fork)
-        git(self.repo, "remote", "add", "fork", ssh_url(fork))
-        git(self.repo, "config", "remote.pushDefault", "fork")
+        self.fork()
         git(self.repo, "config", "--unset-all", "remote.origin.pushurl")
         git(self.canonical, "config", "receive.denyDeletes", "true")
         behind = self._tip(self.canonical, "refs/heads/feat")

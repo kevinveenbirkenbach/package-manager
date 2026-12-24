@@ -8,7 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.release.undo import Undo
-from tests.integration.repository.test_push_mirror_leases import SignedRemotesCase, git
+from tests.integration.repository.test_push_mirror_leases import (
+    SignedRemotesCase,
+    git,
+    ssh_url,
+)
 from tests.support.cli import Terminal, context_of, run_cli
 
 PYPROJECT = '[project]\nname = "proj"\nversion = "0.0.0"\n'
@@ -209,14 +213,29 @@ class ReleaseCase(SignedRemotesCase):
         self.assertTrue(found, out)
         return self.pkgmgr(*shlex.split(command))
 
-    def fail_on_main(self) -> str:
+    def fork(self) -> str:
         """
+        Returns:
+            A copy of the canonical repository, to which the checkout pushes from now
+            on.
+        """
+        fork = os.path.join(self.root, "fork.git")
+        git(self.root, "clone", "-q", "--bare", self.canonical, fork)
+        git(self.repo, "remote", "add", "fork", ssh_url(fork))
+        git(self.repo, "config", "remote.pushDefault", "fork")
+        return fork
+
+    def fail_on_main(self, *options: str) -> str:
+        """
+        Args:
+            options: further options of the release.
+
         Returns:
             What a release on main itself prints that a server refuses.
         """
         git(self.repo, "switch", "-q", "main")
         git(self.repo, "merge", "-q", "--ff-only", "feat")
-        code, out = self.pkgmgr("release", "patch", "-m", "Fix", "--force")
+        code, out = self.pkgmgr("release", "patch", "-m", "Fix", "--force", *options)
         self.assertEqual(code, 1, out)
         return out
 

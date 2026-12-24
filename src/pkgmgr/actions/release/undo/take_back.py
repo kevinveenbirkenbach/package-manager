@@ -57,8 +57,6 @@ def _undisturbed() -> Iterator[None]:
         yield
         return
     before = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    # Exception: git sets a handler of its own while it holds a lock, so it has to
-    # inherit the block too.
     blocked = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
     try:
         yield
@@ -132,8 +130,6 @@ class Undo:
     def committed(self) -> None:
         self._made = self._state(self._ref)
         if not self._is_away():
-            # Exception: a hook of git commit --only stages into an index of its
-            # own, so without this the next commit would take its change out again.
             unstage(files_of(self._ref))
 
     def signed(self) -> str:
@@ -253,8 +249,6 @@ class Undo:
             raise RuntimeError("its branch has moved on since") from exc
 
     def _commit_stays(self, commit: str, drops_tag: bool, reason: str) -> str:
-        # Exception: named also while the branch is checked out; somebody can switch
-        # to another one before the command is pasted.
         first = "" if self._ref == "HEAD" else f"{self._return()} && "
         drop = f" && {git_here()} tag -d {self._tag}" if drops_tag else ""
         return (

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -177,17 +178,24 @@ class RefusedMainTests(PullRequestCase):
         git(self.repo, "switch", "-q", "-c", "unfinished", "feat")
         self._commit("work", None, "-S")
         work = git(self.repo, "rev-parse", "HEAD")
-        self.assertNotEqual(self.run_printed(printed), 0)
-        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), work)
-        chore = "refs/heads/chore/release-v0.0.1"
-        self.assertEqual(self._tip(self.canonical, chore), "")
-
-        git(self.repo, "switch", "-q", "main")
         self.assertEqual(self.run_printed(printed), 0)
+        self.assertEqual(self.branch(), "main")
+        self.assertEqual(git(self.repo, "rev-parse", "unfinished"), work)
         squashed = self.land("chore/release-v0.0.1", "main")
         code, out = self.finish()
 
         self.assertEqual((code, self._tip(self.canonical, TAGGED)), (0, squashed), out)
+
+    def test_the_printed_finish_publishes_only_what_was_asked_for(self) -> None:
+        out = self.fail_on_main("--no-publish", "--close")
+        self.assertEqual(self.run_printed(out), 0)
+        self.land("chore/release-v0.0.1", "main")
+        printed = re.findall(r"run 'pkgmgr ([^']*)'", out)[0]
+
+        code, out = self.pkgmgr(*printed.split())
+
+        self.assertEqual((code, self.uploads), (0, []), out)
+        self.assertNotEqual(self._tip(self.canonical, TAG), "")
 
 
 if __name__ == "__main__":

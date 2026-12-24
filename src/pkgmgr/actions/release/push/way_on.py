@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shlex
+from dataclasses import replace
 
 from pkgmgr.actions.repository._trusted import push_remote
 from pkgmgr.core.git import run
@@ -48,26 +49,33 @@ def _dropping(tag: str, target: str) -> str:
     )
 
 
-def _on_it(tag: str) -> str:
-    return f"  {git_here()} describe --exact-match --match {tag} &&\n  "
+def _first_to(branch: str) -> str:
+    switch = f"{git_here()} switch {shlex.quote(branch)} &&\n  "
+    return "  " if branch == "HEAD" else f"  {switch}"
 
 
-def _unsendable(tag: str, reason: str) -> str:
+def _on_it(released: Released) -> str:
+    found = f"describe --exact-match --match {released.tag}"
+    return f"{_first_to(released.branch)}{git_here()} {found} &&\n  "
+
+
+def _unsendable(released: Released, reason: str) -> str:
     """
     Args:
-        tag: a version tag of an earlier run, which is on no server.
+        released: a version of an earlier run, which is on no server, and its branch.
         reason: why no server takes it any more.
 
     Returns:
         That, with the command that takes the release back when HEAD holds nothing
         else.
     """
+    tag = released.tag
     said = f"{reason}, so {tag} cannot be sent any more."
     if run(["show", "-s", "--format=%s", "HEAD"]) != release_subject(tag[1:]):
         return said
     return (
         f"{said} This takes it back, then release anew:\n"
-        f"{_on_it(tag)}{_dropping(tag, 'HEAD^')}"
+        f"{_on_it(released)}{_dropping(tag, 'HEAD^')}"
     )
 
 
@@ -87,7 +95,8 @@ def _apart(released: Released, remote: str, options: ReleaseOptions) -> str:
     return (
         f"The server has {tag}, but {visible(released.branch)} has other commits there "
         "and not the release commit, so it refuses this push each time. This merges "
-        f"them:\n  {git_here()} pull --no-rebase --no-edit {where} &&\n"
+        f"them:\n{_first_to(released.branch)}"
+        f"{git_here()} pull --no-rebase --no-edit {where} &&\n"
         f"  {git_here()} push {where}{by_hand(tag, options)}"
     )
 
@@ -111,17 +120,20 @@ def _why_not(released: Released, remote: str, answers: Answers) -> str:
     return ""
 
 
-def _through_a_pull_request(released: Released, remote: str) -> str:
+def _through_a_pull_request(
+    released: Released, remote: str, options: ReleaseOptions
+) -> str:
     tag, branch = released.tag, released.branch
     if branch not in MAIN_BRANCHES or remote != "origin":
         return ""
+    finish = replace(options, close=False, expect_tree=None).command("--finish")
     return (
         f"\nIf {branch} takes changes only through a pull request, bring the commit "
         "there on a branch of its own:\n"
-        f"{_on_it(tag)}"
+        f"{_on_it(released)}"
         f"{git_here()} push origin HEAD:refs/heads/chore/release-{tag} &&\n"
         f"  {_dropping(tag, f'origin/{branch}')}\n"
-        f"After its merge run 'pkgmgr release --finish' in {here()}."
+        f"After its merge run '{finish}' in {here()}."
     )
 
 
@@ -151,5 +163,5 @@ def way_on(released: Released, options: ReleaseOptions, undo: Undo | None) -> st
     if undo and (reason or not released.is_checked_out()):
         return undo.take_back()
     if reason:
-        return _unsendable(tag, reason)
-    return f"{left}{_through_a_pull_request(released, remote)}"
+        return _unsendable(released, reason)
+    return f"{left}{_through_a_pull_request(released, remote, options)}"

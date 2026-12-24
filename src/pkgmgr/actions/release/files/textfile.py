@@ -44,10 +44,9 @@ def _note(path: str, content: bytes, notes: Texts) -> None:
     """
     Raises:
         RuntimeError: the file holds none of its known texts, so somebody else has
-            changed it; it stays.
+            changed it or has just made it; it stays.
     """
-    now = content_of(path)
-    if now not in notes.setdefault(path, [now]):
+    if content_of(path) not in notes.get(path, []):
         raise RuntimeError(
             f"Somebody changed {visible(path)} while the release was running, so it "
             "stopped before it wrote that file."
@@ -84,8 +83,6 @@ def write_bytes(path: str, content: bytes) -> None:
     target = os.path.realpath(path)
     notes = _NOTES.get()
     if notes is not None:
-        # Exception: noted before it is written; after Ctrl-C between the two the
-        # other order would take the new text for that of somebody else.
         _note(os.path.relpath(target), content, notes)
     if not os.path.exists(target):
         _create(target, content)
