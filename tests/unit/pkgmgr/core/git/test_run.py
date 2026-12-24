@@ -48,6 +48,14 @@ class TestGitRun(unittest.TestCase):
         self.assertTrue(kwargs["check"])
         self.assertTrue(kwargs["capture_output"])
 
+    def test_a_branch_that_ends_with_a_no_break_space_keeps_it(self) -> None:
+        with tempfile.TemporaryDirectory() as repo:
+            branch = "main\u00a0"
+            subprocess.run(["git", "init", "-q", "-b", branch, repo], check=True)
+            found = run(["symbolic-ref", "HEAD"], cwd=repo)
+
+        self.assertEqual(found, f"refs/heads/{branch}")
+
     def test_a_carriage_return_in_a_file_name_survives_nul_separated_output(
         self,
     ) -> None:

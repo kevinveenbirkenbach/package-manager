@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pkgmgr.core.git.queries import get_config_value
 
+from .textfile import write_bytes
+
 
 def _get_debian_author() -> tuple[str, str]:
     name = os.environ.get("DEBFULLNAME")
@@ -74,7 +76,6 @@ def update_debian_changelog(
         print(f"[WARN] Could not read debian/changelog, leaving it unchanged: {exc}")
         return
 
-    with open(debian_changelog_path, "wb") as f:
-        f.write(stanza.encode("utf-8") + existing)
+    write_bytes(debian_changelog_path, stanza.encode("utf-8") + existing)
 
     print(f"Updated debian/changelog with version {debian_version}")

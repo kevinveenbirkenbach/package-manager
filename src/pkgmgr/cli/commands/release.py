@@ -8,14 +8,15 @@ from typing import Any
 from pkgmgr.actions.publish import PublishError, pypi_target
 from pkgmgr.actions.publish import publish as run_publish
 from pkgmgr.actions.publish.git_tags import head_semver_tags
-from pkgmgr.actions.release import ReleaseOptions
+from pkgmgr.actions.release import ReleaseInterruptedError, ReleaseOptions
 from pkgmgr.actions.release import release as run_release
+from pkgmgr.actions.release.closing import retry_command
+from pkgmgr.actions.release.git_ops import git_here
 from pkgmgr.cli.context import CLIContext
-from pkgmgr.cli.output.errors import fail, fail_without_selection
+from pkgmgr.cli.output.errors import INTERRUPTED, fail, fail_without_selection
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
-from pkgmgr.core.version.semver import SemVer
-from pkgmgr.core.version.source import read_changelog_version
+from pkgmgr.core.text import visible
 
 Repository = dict[str, Any]
 
@@ -33,6 +34,7 @@ def _release_options(args) -> ReleaseOptions:
         expect_tree=getattr(args, "expect_tree", None),
         prepare=bool(getattr(args, "prepare", False)),
         finish=bool(getattr(args, "finish", False)),
+        no_publish=bool(getattr(args, "no_publish", False)),
     )
 
 
@@ -72,28 +74,6 @@ def _resolve_repo_dir(ctx: CLIContext, repo: Repository, identifier: str) -> str
     return repo_dir
 
 
-def _ignored(options: ReleaseOptions, release_type: str | None) -> dict[str, str]:
-    """
-    Args:
-      options: a retry or the last step of a prepared release.
-      release_type: the kind of version, when one was given.
-
-    Returns:
-      What was given although it has no effect there, each with the reason.
-    """
-    ignored = {}
-    if release_type:
-        stage = "--retry" if options.retry else "--finish"
-        ignored[f"release_type '{release_type}'"] = (
-            f"{stage} releases the version that is there already."
-        )
-    if options.close:
-        ignored["--close"] = (
-            "a retry closes no branch. Run 'pkgmgr branch close' afterwards."
-        )
-    return ignored
-
-
 def _require_release_type(options: ReleaseOptions, release_type: str | None) -> None:
     """
     Args:
@@ -104,10 +84,14 @@ def _require_release_type(options: ReleaseOptions, release_type: str | None) -> 
       SystemExit: with code 2 when a new version is asked for without its kind,
         before any repository is touched.
     """
-    if options.retry or options.finish:
-        for given, reason in _ignored(options, release_type).items():
-            print(f"[WARN] Ignoring {given}: {reason}", file=sys.stderr)
-    elif not release_type:
+    if release_type and (options.retry or options.finish):
+        stage = "--retry" if options.retry else "--finish"
+        print(
+            f"[WARN] Ignoring release_type '{release_type}': {stage} releases the "
+            "version that is there already.",
+            file=sys.stderr,
+        )
+    elif not (release_type or options.retry or options.finish):
         fail(
             "release: no release type given; nothing was released. Give major, "
             "minor or patch before the identifiers, for example `pkgmgr release "
@@ -116,27 +100,30 @@ def _require_release_type(options: ReleaseOptions, release_type: str | None) -> 
         )
 
 
-def _require_version_here(repo_dir: str) -> None:
+def _require_version_here(repo_dir: str, tag: str) -> None:
     """
     Args:
-      repo_dir: the checkout of a version that was just tagged.
+      repo_dir: the checkout of a version that was just tagged, where the
+        release runs.
+      tag: its tag.
 
     Raises:
-      PublishError: its package goes to PyPI, but the main branch has moved on
-        since that version, so the checkout would build another one.
+      PublishError: its package goes to PyPI, but another commit is checked out,
+        so nothing or another version would be uploaded.
     """
-    if not pypi_target(repo_dir):
-        return
-    tag = SemVer.parse(str(read_changelog_version(repo_dir))).to_tag()
-    if tag not in head_semver_tags(cwd=repo_dir):
+    if pypi_target(repo_dir) and tag not in head_semver_tags(cwd=repo_dir):
         raise PublishError(
-            "the main branch has moved on since that version. Check it out before: "
-            f"git switch --detach {tag}"
+            f"another commit than {tag} is checked out. Check it out before: "
+            f"{git_here()} switch --detach {tag}"
         )
 
 
 def _publish_released(
-    repo: Repository, repo_dir: str, identifier: str, options: ReleaseOptions
+    repo: Repository,
+    repo_dir: str,
+    identifier: str,
+    options: ReleaseOptions,
+    tag: str,
 ) -> None:
     """
     Args:
@@ -144,15 +131,22 @@ def _publish_released(
       repo_dir: its checkout.
       identifier: its name in the output.
       options: how it was released.
+      tag: its version tag.
 
     Raises:
       PublishError: the release is done, but its package was not uploaded.
+      ReleaseInterruptedError: the same after Ctrl-C.
     """
     print(f"[pkgmgr] Running publish for repository {identifier}...")
     is_tty = sys.stdin.isatty()
+    kept = " and its branch stays" if options.close else ""
+    left = f"The release is done{kept}, but it was not published. Repeat that with "
+    again = "pkgmgr publish"
     try:
-        if options.finish and not options.preview:
-            _require_version_here(repo_dir)
+        if not options.preview:
+            _require_version_here(repo_dir, tag)
+        if options.close:
+            again = retry_command(tag, options)
         run_publish(
             repo=repo,
             repo_dir=repo_dir,
@@ -161,11 +155,13 @@ def _publish_released(
             allow_prompt=is_tty,
         )
     except (RuntimeError, OSError) as exc:
-        kept = " and its branch stays" if options.close else ""
-        raise PublishError(
-            f"The release is done{kept}, but it was not published. Repeat that with "
-            f"'pkgmgr publish' in {repo_dir}. Reason: {exc}"
-        ) from exc
+        way = f"{left}'{again}' in {visible(repo_dir)}."
+        raise PublishError(f"{way} Reason: {exc}") from exc
+    except KeyboardInterrupt as exc:
+        if options.preview:
+            raise
+        way = f"{left}'{again}' in {visible(repo_dir)}."
+        raise ReleaseInterruptedError(way) from exc
 
 
 def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> bool:
@@ -181,16 +177,17 @@ def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> boo
     print(f"[pkgmgr] Running {action_label} for repository {identifier}...")
 
     publish = partial(_publish_released, repo, repo_dir, identifier, options)
-    publishes = not getattr(args, "no_publish", False)
     cwd_before = os.getcwd()
     try:
-        if publishes:
+        if not options.no_publish:
             pypi_target(repo_dir)
         os.chdir(repo_dir)
-        run_release(options, publish if publishes else None)
+        run_release(options, None if options.no_publish else publish)
     except (RuntimeError, OSError) as exc:
         print(f"[ERROR] {action_label} of {identifier}: {exc}", file=sys.stderr)
         return False
+    except ReleaseInterruptedError as exc:
+        fail(f"{action_label} of {identifier}: interrupted. {exc}", INTERRUPTED)
     finally:
         os.chdir(cwd_before)
     return True

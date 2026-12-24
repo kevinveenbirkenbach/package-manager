@@ -2,35 +2,31 @@ from __future__ import annotations
 
 import io
 import os
-import shlex
 import sys
 from collections.abc import Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
 
-from pkgmgr.actions.branch import close_branch
-from pkgmgr.actions.repository._trusted import push_remote
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
-from pkgmgr.actions.repository.push import (
-    push_branch,
-    refuse_unsafe_config,
-    sign_unpushed,
-)
-from pkgmgr.core.git import GitRunError
-from pkgmgr.core.git.commands import add, commit, fetch, tag_annotated
-from pkgmgr.core.git.queries import (
-    get_current_branch,
-    get_tags,
-    list_remotes,
-    resolve_base_branch,
-)
+from pkgmgr.actions.repository.push import refuse_unsafe_config, sign_unpushed
+from pkgmgr.core.git import run
+from pkgmgr.core.git.commands import fetch, tag_annotated
+from pkgmgr.core.git.queries import get_tags, list_remotes
 from pkgmgr.core.repository.package_name import resolve_package_name
-from pkgmgr.core.repository.paths import RepoPaths, resolve_repo_paths
+from pkgmgr.core.repository.paths import RepoPaths
 from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import SemVer, extract_semver_from_tags
 from pkgmgr.core.version.source import read_changelog_version
 
+from .closing import (
+    Released,
+    close_released_branch,
+    preview_closing,
+    refuse_closed_target,
+    released_branch,
+)
 from .files import (
+    ask_changelog_text,
     update_cargo_version,
     update_changelog,
     update_debian_changelog,
@@ -44,23 +40,29 @@ from .files import (
 from .finish import finish_release, sync_main
 from .git_ops import (
     MAIN_BRANCHES,
+    behind_links,
     ensure_clean_and_synced,
     ensure_inputs_tracked,
+    ensure_inside,
     ensure_no_edits,
     ensure_no_links,
     ensure_tree,
     ensure_writable,
-    move_latest,
-    server_refs,
+    pathspecs,
+    release_subject,
+    released_tags,
+    tagging,
     without_ignored,
 )
 from .options import ReleaseOptions
-from .prompts import closing_question, confirm_proceed_release, may_close_branch
-from .retry import retry_release
+from .prompts import confirm_proceed_release
+from .push import push_release, retry_release
+from .undo import Undo, taken_back
 from .versioning import (
     bump_semver,
     deleted_version_files,
     determine_current_version,
+    release_paths,
 )
 
 CARGO_FILES = ("Cargo.toml", "Cargo.lock")
@@ -70,23 +72,12 @@ class ReleaseCancelledError(RuntimeError):
     pass
 
 
-class ReleasedBranchKeptError(RuntimeError):
-    pass
-
-
 @dataclass(frozen=True)
 class _Prepared:
     version: str
     tag: str
     tag_message: str
     files: list[str]
-
-
-def _current_branch() -> str:
-    try:
-        return get_current_branch() or "main"
-    except GitRunError:
-        return "main"
 
 
 def _release_files(
@@ -116,7 +107,7 @@ def _release_files(
 
 
 def _next_version(options: ReleaseOptions, repo_root: str):
-    tags = _released_tags() if options.prepare else get_tags()
+    tags = released_tags() if options.prepare else get_tags()
     current_ver = determine_current_version(repo_root, tags)
     new_ver = bump_semver(current_ver, options.release_type)
     print(f"Release mode: {'PREVIEW' if options.preview else 'REAL'}")
@@ -223,111 +214,48 @@ def _rehearse(
         raise
 
 
-def _prepare(options: ReleaseOptions) -> _Prepared:
+def _prepare(options: ReleaseOptions, undo: Undo) -> _Prepared:
     repo_root = os.path.dirname(os.path.abspath(options.pyproject_path))
-    paths = resolve_repo_paths(repo_root)
+    paths = release_paths(repo_root)
     cargo_inputs = [os.path.join(repo_root, name) for name in CARGO_FILES]
     inputs = _release_files(options, paths, cargo_inputs)
     ensure_inputs_tracked(options.expect_tree, inputs)
     ensure_no_edits([*inputs, *deleted_version_files(options.pyproject_path, paths)])
     ensure_writable(inputs)
+    ensure_inside(inputs)
     if options.prepare:
         ensure_no_links(inputs)
+    undo.watch(inputs)
     new_ver = _next_version(options, repo_root)
     version = str(new_ver)
     if not options.preview:
         _rehearse(options, repo_root, paths, version)
-    message, cargo_files = _update_files(options, repo_root, paths, version)
+        if options.message is None and sys.stdin.isatty():
+            undo.typed = ask_changelog_text(options.changelog_path, version)
+            options = replace(options, message=undo.typed)
+        undo.begin()
+    with undo.writing():
+        message, cargo_files = _update_files(options, repo_root, paths, version)
     written = _release_files(options, paths, cargo_files)
     return _Prepared(
         version=version,
         tag=new_ver.to_tag(with_prefix=True),
-        tag_message=message or f"Release version {version}",
-        files=without_ignored([p for p in written if os.path.exists(p)]),
+        tag_message=message or release_subject(version),
+        files=without_ignored(behind_links([*filter(os.path.exists, written)])),
     )
 
 
-def _is_online(tag: str) -> bool:
-    """
-    Returns:
-        Whether origin has the tag, also when it does not answer.
-    """
-    try:
-        return bool(server_refs(f"refs/tags/{tag}"))
-    except GitRunError:
-        return True
-
-
-def _left_here(tag: str, branch: str) -> str:
-    """
-    Returns:
-        What a refused push leaves in the checkout, and how to go on.
-    """
-    left = (
-        f"The release commit and {tag} are still here, 'pkgmgr release --retry' "
-        "sends them again."
-    )
-    elsewhere = branch not in MAIN_BRANCHES or push_remote(".", branch) != "origin"
-    if elsewhere or _is_online(tag):
-        return left
-    return (
-        f"{left}\nIf {branch} takes changes only through a pull request, bring the "
-        "commit there on a branch of its own:\n"
-        f"  git push origin HEAD:refs/heads/chore/release-{tag} &&\n"
-        f"  git tag -d {tag} &&\n"
-        f"  git reset --keep origin/{branch}\n"
-        "After its merge run 'pkgmgr release --finish'."
-    )
-
-
-def _commit_tag_push(prepared: _Prepared, branch: str, preview: bool) -> None:
-    """
-    Raises:
-        RuntimeError: a server refused the push.
-    """
-    add(prepared.files, preview=preview)
-    commit(f"Release version {prepared.version}", all=True, preview=preview)
+def _commit_and_tag(prepared: _Prepared, undo: Undo, preview: bool) -> None:
+    files = pathspecs(prepared.files)
+    undo.committing(prepared.tag)
+    undo.stage(files, preview)
+    message = release_subject(prepared.version)
+    run(["commit", "--only", "-m", message, "--", *files], preview=preview)
+    if not preview:
+        undo.committed()
     sign_unpushed(".", preview=preview)
-    tag_annotated(prepared.tag, prepared.tag_message, "HEAD", preview=preview)
-    try:
-        push_branch(".", [], sign=True, refs=(prepared.tag,), preview=preview)
-    except RuntimeError as exc:
-        if preview:
-            raise
-        raise RuntimeError(f"{exc}\n{_left_here(prepared.tag, branch)}") from exc
-
-
-def _preview_closing(branch: str, options: ReleaseOptions) -> None:
-    if options.close and branch not in MAIN_BRANCHES:
-        action = "answer with yes" if options.force else "ask"
-        print(f"[PREVIEW] Would {action} at the end: {closing_question(branch)}")
-
-
-def _close_released_branch(force: bool) -> None:
-    """
-    Raises:
-        ReleasedBranchKeptError: the user said no, nobody could answer, or
-            closing failed.
-    """
-    branch = _current_branch()
-    if branch in MAIN_BRANCHES:
-        print(f"[INFO] The current branch is {branch}, which is never closed.")
-        return
-
-    if not may_close_branch(branch, force):
-        raise ReleasedBranchKeptError(
-            f"The release is done, but branch {branch!r} stays, because nobody "
-            "confirmed closing it. To close it, run "
-            f"'pkgmgr branch close {shlex.quote(branch)}'."
-        )
-
-    print(f"[INFO] Closing branch {branch} after successful release...")
-    try:
-        close_branch(name=branch, base_branch="main", cwd=".", force=True)
-    except RuntimeError as exc:
-        raise ReleasedBranchKeptError(
-            f"The release is done, but closing branch {branch!r} failed: {exc}"
-        ) from exc
+    commit = "HEAD" if preview else undo.signed()
+    tag_annotated(prepared.tag, prepared.tag_message, commit, preview=preview)
 
 
 def _refuse_closed_main(branch: str, options: ReleaseOptions) -> None:
@@ -336,20 +264,17 @@ def _refuse_closed_main(branch: str, options: ReleaseOptions) -> None:
         RuntimeError: this release would push the main branch, which takes
             changes only through a pull request.
     """
-    if branch not in MAIN_BRANCHES:
-        if not options.close:
-            return
-        branch = resolve_base_branch(*MAIN_BRANCHES)
-    refuse_closed_main(
-        branch,
+    way = (
         f"Run 'pkgmgr release {options.release_type} --prepare' on the branch of the "
-        "pull request and 'pkgmgr release --finish' after its merge.",
-        ".",
+        "pull request and 'pkgmgr release --finish' after its merge."
     )
+    if branch in MAIN_BRANCHES:
+        refuse_closed_main(branch, way, ".")
+    refuse_closed_target(branch, options, way)
 
 
-def _release_impl(options: ReleaseOptions) -> None:
-    branch = _current_branch()
+def _release_impl(options: ReleaseOptions) -> Released:
+    branch = released_branch()
     print(f"Releasing on branch: {branch}")
 
     refuse_unsafe_config(".")
@@ -359,25 +284,17 @@ def _release_impl(options: ReleaseOptions) -> None:
     _refuse_closed_main(branch, options)
     ensure_tree("HEAD", options.expect_tree)
 
-    prepared = _prepare(options)
-    _commit_tag_push(prepared, branch, options.preview)
-    move_latest(prepared.tag, by_server=False, preview=options.preview)
+    with taken_back(options) as undo:
+        prepared = _prepare(options, undo)
+        _commit_and_tag(prepared, undo, options.preview)
+    released = Released(prepared.tag, branch)
+    push_release(released, options, undo)
 
     if options.preview:
-        _preview_closing(branch, options)
-        return
-
-    print(f"Release {prepared.version} completed.")
-
-
-def _released_tags() -> list[str]:
-    """
-    Returns:
-        The tags of the server; those of the checkout when it has no origin.
-    """
-    if "origin" not in list_remotes():
-        return get_tags()
-    return [ref.removeprefix("refs/tags/") for ref in server_refs("refs/tags/*")]
+        preview_closing(branch, options)
+    else:
+        print(f"Release {prepared.version} completed.")
+    return released
 
 
 def _refuse_second_prepare(options: ReleaseOptions) -> None:
@@ -388,7 +305,7 @@ def _refuse_second_prepare(options: ReleaseOptions) -> None:
     """
     repo_root = os.path.dirname(os.path.abspath(options.changelog_path))
     newest = read_changelog_version(repo_root)
-    released = [version for _, version in extract_semver_from_tags(_released_tags())]
+    released = [version for _, version in extract_semver_from_tags(released_tags())]
     if not newest or SemVer.parse(newest) in released:
         return
     tag = SemVer.parse(newest).to_tag()
@@ -406,8 +323,7 @@ def _refuse_second_prepare(options: ReleaseOptions) -> None:
         )
     raise RuntimeError(
         f"CHANGELOG.md names version {newest}, which is not released yet.\n{way}\n"
-        "If it was released without a tag, set that first: "
-        f"'git tag -a {tag} <commit>' and 'git push origin {tag}'."
+        f"If it was released without a tag, set that first: {tagging(tag)}."
     )
 
 
@@ -425,8 +341,9 @@ def prepare_release(options: ReleaseOptions) -> None:
         fetch("origin", tags=True, force=True, preview=options.preview)
     _refuse_second_prepare(options)
 
-    prepared = _prepare(options)
-    add(prepared.files, preview=options.preview)
+    with taken_back(options) as undo:
+        prepared = _prepare(options, undo)
+        undo.stage(pathspecs(prepared.files), options.preview)
     if not options.preview:
         print(
             f"Version {prepared.version} is written and staged. Commit it together "
@@ -435,13 +352,15 @@ def prepare_release(options: ReleaseOptions) -> None:
         )
 
 
-def release(options: ReleaseOptions, publish: Callable[[], None] | None = None) -> None:
+def release(
+    options: ReleaseOptions, publish: Callable[[str], None] | None = None
+) -> None:
     """
     Args:
         options: what to release and how; at a terminal a preview runs first,
             unless it is forced.
-        publish: publishes the release. It runs before the branch is closed,
-            because closing moves HEAD away from the version tag.
+        publish: publishes the release with the version tag it gets. It runs
+            before the branch is closed, because closing moves HEAD away from it.
 
     Raises:
         ReleaseCancelledError: the user said no after that preview.
@@ -451,26 +370,23 @@ def release(options: ReleaseOptions, publish: Callable[[], None] | None = None) 
     if options.prepare:
         prepare_release(options)
         return
-    _tag_and_push(options)
+    released = _tag_and_push(options)
     if publish:
-        publish()
-    if options.close and not options.preview and not options.retry:
-        _close_released_branch(options.force)
+        publish(released.tag)
+    if options.close and not options.preview:
+        close_released_branch(released, options.force)
 
 
-def _tag_and_push(options: ReleaseOptions) -> None:
+def _tag_and_push(options: ReleaseOptions) -> Released:
     if options.retry:
-        ensure_tree("HEAD", options.expect_tree)
-        retry_release(pyproject_path=options.pyproject_path, preview=options.preview)
-        return
+        return retry_release(options)
 
     run_release = _release_impl
     if options.finish:
         run_release = finish_release
         sync_main(options.preview)
     if options.preview or options.force or not sys.stdin.isatty():
-        run_release(options)
-        return
+        return run_release(options)
 
     print("[INFO] Running preview before actual release...\n")
     run_release(replace(options, preview=True))
@@ -479,4 +395,4 @@ def _tag_and_push(options: ReleaseOptions) -> None:
         raise ReleaseCancelledError("Release cancelled, nothing was released.")
 
     print("\n[INFO] Running REAL release...\n")
-    run_release(options)
+    return run_release(options)

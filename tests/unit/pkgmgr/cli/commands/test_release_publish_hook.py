@@ -14,7 +14,7 @@ WORKFLOW = "pkgmgr.actions.release.workflow"
 
 def released(_options, publish) -> None:
     if publish:
-        publish()
+        publish("v0.0.1")
 
 
 def _patch_release(**given) -> SimpleNamespace:

@@ -4,6 +4,7 @@ import contextvars
 import os
 import pwd
 import re
+import string
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,7 +19,6 @@ SCAN_FLAGS = (
     "core.fsmonitor=false",
     "-c",
     "core.hooksPath=/dev/null",
-    # hook.<name>.command hooks from the config ignore core.hooksPath
     "-c",
     "hook.reference-transaction.enabled=false",
     "-c",
@@ -67,8 +67,6 @@ CALLER_CONFIG = "caller"
 DEFAULT_CONFIG = "default"
 CONFIG_VIEWS = (CALLER_CONFIG, DEFAULT_CONFIG)
 SCAN_TIMEOUT = 60
-# ref and remote names come from repositories an agent may write: one named
-# like --output=<path> would otherwise make rev-list create that file
 END_OF_OPTIONS = "--end-of-options"
 _STRICT_ENV: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "pkgmgr_git_strict_env", default=False
@@ -119,8 +117,6 @@ def _passwd_home() -> str | None:
 
 def _scan_env(strict: bool = False, view: str | None = None) -> dict[str, str]:
     """
-    Build the environment of a scan or strict git call.
-
     Args:
         strict: drop every inherited `GIT_*` variable but STRICT_KEEP.
         view: None, CALLER_CONFIG or DEFAULT_CONFIG, as run takes it.
@@ -172,8 +168,6 @@ def run(
     config_view: str | None = None,
 ) -> str:
     """
-    Run a Git command and return its stdout as a stripped string.
-
     Args:
         args: the git arguments.
         cwd: directory to run in.
@@ -192,9 +186,13 @@ def run(
             `GIT_CONFIG_VALUE_<n>`; DEFAULT_CONFIG reads the default system
             and passwd-home global config whatever the environment says.
 
-    Raises GitRunError (or a subclass) if execution fails or times out. A
-    preview and the error's text show no password of an address, and an escape
-    sequence in the command only as a backslash escape.
+    Returns:
+        Its stdout without the whitespace around it, empty for a preview.
+
+    Raises:
+        GitRunError: it failed or timed out. Its text, like a preview, shows no
+            password of an address, and an escape sequence in the command only as
+            a backslash escape.
     """
     cmd = ["git", *SCAN_FLAGS, *args] if scan else ["git"] + args
     cmd_str = "\n".join(map(visible, redact_urls(" ".join(cmd)).split("\n")))
@@ -237,7 +235,6 @@ def run(
             err = GitNotRepositoryError(
                 f"Not a git repository: {cwd!r}\nCommand: {cmd_str}\nSTDERR:\n{stderr}"
             )
-            # Attach details for callers who want to debug
             err.cwd = cwd
             err.cmd = cmd
             err.cmd_str = cmd_str
@@ -252,7 +249,6 @@ def run(
             f"STDOUT:\n{stdout}\n"
             f"STDERR:\n{stderr}"
         )
-        # Attach details for callers who want to debug
         err.cwd = cwd
         err.cmd = cmd
         err.cmd_str = cmd_str
@@ -261,4 +257,4 @@ def run(
         err.stderr = stderr
         raise err from exc
 
-    return _decode(result.stdout).strip()
+    return _decode(result.stdout).strip(string.whitespace)

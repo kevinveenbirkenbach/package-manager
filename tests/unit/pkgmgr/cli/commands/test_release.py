@@ -254,14 +254,14 @@ class ReleaseOutcomeTests(unittest.TestCase):
             self.addCleanup(stub.stop)
 
     def _release(
-        self, _options: ReleaseOptions, publish: Callable[[], None] | None
+        self, _options: ReleaseOptions, publish: Callable[[str], None] | None
     ) -> None:
         name = os.path.basename(os.getcwd())
         if name == self.stopped:
             raise self.reason
         self.released.append(name)
         if publish:
-            publish()
+            publish("v0.0.1")
 
     def _publish(self, repo: dict, **_settings) -> None:
         if repo["repository"] == self.offline:
@@ -324,12 +324,6 @@ class ReleaseOutcomeTests(unittest.TestCase):
                 self.assertIn(mirrors, err)
 
         self.assertEqual(self._run("patch", "one", "--no-publish")[0], 0)
-
-    def test_a_retry_says_that_it_closes_no_branch(self) -> None:
-        code, _, err = self._run("--retry", "--close", "--string", "one")
-
-        self.assertEqual((code, self.released), (0, ["one"]))
-        self.assertIn("Ignoring --close", err)
 
     def test_a_release_without_its_type_is_a_usage_error(self) -> None:
         self.assertEqual(self._run("--all")[0], 2)

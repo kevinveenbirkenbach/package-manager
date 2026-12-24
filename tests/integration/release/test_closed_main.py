@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -47,6 +48,7 @@ class DeclaredClosedMainTests(ReleaseCase):
             ("feat", "--prepare", *release, "--close"),
             ("feat", "branch cleanup", "branch", "close", "feat", "--force"),
             ("main", "--prepare", *release),
+            ("feat", "Leave --close out", "release", "--retry", "--close"),
         ):
             with self.subTest(branch=branch, command=argv[0]):
                 git(self.repo, "switch", "-q", "-C", branch, "feat")
@@ -136,7 +138,7 @@ class RefusingMirrorTests(ReleaseCase):
         out = self.fail_on_main()
 
         self.assertIn("release --retry", out)
-        self.assertNotIn("git reset", out)
+        self.assertNotIn("reset --keep", out)
 
 
 class RefusedMainTests(PullRequestCase):
@@ -152,7 +154,7 @@ class RefusedMainTests(PullRequestCase):
 
                 out = self.fail_on_main()
 
-                self.assertIn("git reset --keep", out)
+                self.assertIn("reset --keep", out)
                 self.assertEqual(self._tip(self.mirror), self.init)
                 self.assertEqual(self._tip(self.mirror, TAG), "")
                 git(self.repo, "tag", "-d", "v0.0.1")
@@ -173,11 +175,27 @@ class RefusedMainTests(PullRequestCase):
         self.assertEqual(git(self.repo, *released), before)
 
         git(self.canonical, "update-ref", "-d", "refs/heads/chore")
+        git(self.repo, "switch", "-q", "-c", "unfinished", "feat")
+        self._commit("work", None, "-S")
+        work = git(self.repo, "rev-parse", "HEAD")
         self.assertEqual(self.run_printed(printed), 0)
+        self.assertEqual(self.branch(), "main")
+        self.assertEqual(git(self.repo, "rev-parse", "unfinished"), work)
         squashed = self.land("chore/release-v0.0.1", "main")
         code, out = self.finish()
 
         self.assertEqual((code, self._tip(self.canonical, TAGGED)), (0, squashed), out)
+
+    def test_the_printed_finish_publishes_only_what_was_asked_for(self) -> None:
+        out = self.fail_on_main("--no-publish", "--close")
+        self.assertEqual(self.run_printed(out), 0)
+        self.land("chore/release-v0.0.1", "main")
+        printed = re.findall(r"run 'pkgmgr ([^']*)'", out)[0]
+
+        code, out = self.pkgmgr(*printed.split())
+
+        self.assertEqual((code, self.uploads), (0, []), out)
+        self.assertNotEqual(self._tip(self.canonical, TAG), "")
 
 
 if __name__ == "__main__":

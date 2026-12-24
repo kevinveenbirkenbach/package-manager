@@ -33,8 +33,8 @@ A repository that fails does not stop the others. pkgmgr then exits 1.
 
 In a terminal pkgmgr first prints a dry run and asks before it does the
 release. A no changes nothing and exits 1. Without a terminal, or with
-`--force`, it releases at once. `--prepare` and `--retry` never ask, and
-`--retry` pushes at once.
+`--force`, it releases at once. `--prepare` never asks. `--retry` pushes at
+once and asks only before `--close` closes the branch.
 
 `--preview` prints the dry run and stops, also with these two. `--list`
 prints the selected repositories and stops.
@@ -42,6 +42,8 @@ prints the selected repositories and stops.
 These stop a release before its first change:
 
 - tracked changes that are not committed
+- a file the release writes that somebody changes while the editor is open, or
+  that a link leads out of the repository
 - a `MIRRORS` file that cannot be used or names several PyPI projects, unless
   `--no-publish` is given
 - a `.github/repository.yml` that closes the main branch for every push, when
@@ -90,8 +92,21 @@ version, or when the server refuses something.
 
 ## When a release fails half way
 
-A release can fail after the tag exists, for example when a push or the
-upload is refused. Run it again with `--retry`:
+When a step before the push fails, or you press Ctrl-C there, pkgmgr takes back
+the version, the commit and the tag. It ends with the command that tries again,
+with your text in it. Edits of other files are never part of the release commit
+and stay as they are. An edit of a file that the release writes stops it, and
+stays too.
+
+Work of somebody else is never taken back. When another branch or tag has the
+release commit by then, or a newer commit is on top of it, the commit stays, and
+so does a change that somebody made to one of its files. The message then names
+the command that takes the version back. Run that one before you try again.
+
+When somebody else has pushed the branch or the same version meanwhile, it does
+the same, as long as no server has your version. When the push or the upload is
+refused for another reason, or Ctrl-C stops it, commit and tag stay. Run it again
+with `--retry`:
 
 ```bash
 pkgmgr release --retry
@@ -99,8 +114,9 @@ pkgmgr release patch mytool --retry
 ```
 
 `--retry` pushes the branch and the version tag on HEAD again, moves
-`latest`, and runs publish unless `--no-publish` is given. It changes no
-file and creates no tag. With an identifier the release type must still
-be written, because the first word is read as the type. It is ignored.
+`latest`, runs publish unless `--no-publish` is given, and closes the branch
+with `--close`. It changes no file and creates no version tag. With an
+identifier the release type must still be written, because the first word is
+read as the type. It is ignored.
 
 When only the upload failed, `pkgmgr publish` repeats just that.

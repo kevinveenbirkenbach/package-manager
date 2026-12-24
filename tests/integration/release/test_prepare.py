@@ -65,7 +65,7 @@ class PrepareTests(PullRequestCase):
         code, out = self.prepare()
 
         self.assertEqual((code, self._staged()), (1, []), out)
-        for named in ("git tag -a v1.4.0", "v2.0.0 is out already"):
+        for named in (f"git -C {self.repo} tag -a v1.4.0", "v2.0.0 is out already"):
             self.assertIn(named, out)
 
         git(self.repo, "tag", "-a", "-m", "Old", "v1.4.0", "HEAD")

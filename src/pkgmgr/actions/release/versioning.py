@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 
-from pkgmgr.core.repository.paths import RepoPaths
+from pkgmgr.core.repository.paths import RepoPaths, resolve_repo_paths
 from pkgmgr.core.version.flake import read_flake_version
 from pkgmgr.core.version.semver import (
     SemVer,
@@ -26,7 +27,7 @@ from pkgmgr.core.version.source import (
 )
 
 from .files import version_module
-from .git_ops import listed_files
+from .git_ops import leading_out, listed_files
 
 FILE_SOURCES = {
     "pyproject.toml": read_pyproject_version,
@@ -65,6 +66,21 @@ def declared_versions(repo_dir: str) -> dict[str, str]:
                 version = version.rpartition("-")[0]
             versions[source] = version
     return versions
+
+
+def release_paths(repo_root: str) -> RepoPaths:
+    """
+    Args:
+        repo_root: the root of the repository.
+
+    Returns:
+        Its packaging files, without a flake.nix that a link leads out of the
+        repository and that names no version, because no release writes that one.
+    """
+    paths = resolve_repo_paths(repo_root)
+    if leading_out([paths.flake_nix]) and not read_flake_version(repo_root):
+        return replace(paths, flake_nix="")
+    return paths
 
 
 def _search_order(name: str) -> tuple[bool, bool, str]:

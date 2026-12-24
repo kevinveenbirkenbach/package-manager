@@ -57,6 +57,46 @@ The release workflow enforces strict Git safety guarantees:
   none of them: a server that refuses the branch gets no tag either
 - `git push --tags` is intentionally **not** used
 - The floating `latest` tag is force-pushed only when required
+- The release commit holds only the files the release writes, and what your
+  hooks add. What somebody edits elsewhere meanwhile stays uncommitted. These
+  stop the release: a change of one of these files until it is staged, a new
+  commit before the first write, and a link that leads one of them out of the
+  repository. A change in the very moment in which the release writes the same
+  file can get lost
+
+---
+
+## When a Step Fails
+
+A release that stops leaves nothing behind, or its message names the command
+that goes on. A printed git command contains its directory; for a pkgmgr command
+the message says where to run it:
+
+| What failed | What is left | How to go on |
+| --- | --- | --- |
+| Writing a file, the commit, the signature or the version tag | nothing | solve it, then the printed `pkgmgr release`, with your text in it |
+| The push, because somebody else pushed the branch or the same version | nothing, as long as no server has yours | the same; it pulls first, and a branch without an upstream needs your merge |
+| The push, for another reason | commit and tag, here | the printed `pkgmgr release --retry` |
+| A mirror, and the branch has moved on since | a released version | the printed `git push`, then the printed `pkgmgr release --retry`; when the mirror has another tag of that name, the next version |
+| Only `latest` | a finished release, exit code 0 | the printed git commands |
+| The push, and you have committed since | commit and tag, here | the `git push` that `pkgmgr release --retry` prints |
+| The upload | a released version | the printed `pkgmgr publish`, or `pkgmgr release --retry --close` where the branch is to be closed |
+| Closing the branch | a released and published version | the printed `pkgmgr branch close`, or the `git push` that deletes the branch where only origin still has it |
+
+Ctrl-C counts as a failure of the step it hits; the exit code is 130 then.
+
+When somebody switches the branch or commits while a release runs, that is never
+pushed, uploaded or closed with it: `--close` merges the released commit and no
+later one. The printed `pkgmgr release --retry --close` names the tree of its
+version, so it stops when another release is checked out by then.
+
+Only what this run has made is taken back. When somebody has put work on top of
+the release commit, or gave it a branch or tag, it stays, and the message names
+the `git revert` that takes back only the version. A file that changed after the
+release had written it, also through a hook, stays as it is, and so does what
+somebody else has staged; the printed command asks for each part. A tag that a
+server has, or could have, is never deleted. A killed process or a power cut
+leaves what was made until then.
 
 ---
 
@@ -129,8 +169,8 @@ The new tag is always created as an **annotated tag**.
 
 The floating `latest` tag is handled explicitly:
 
-- `latest` is updated **only if** the new version is the highest existing version
-- Version comparison uses natural version sorting (`sort -V`)
+- `latest` is updated **only if** the server has no higher version
+- Versions are compared as semantic versions
 - `latest` always points to the commit behind the version tag
 - Updating `latest` uses a forced push by design
 
@@ -183,7 +223,8 @@ When `--close` is enabled:
   `origin`, after one question (`y/N`) that `--force` answers with yes
 - It happens after the release is published, because the merge moves `HEAD`
   away from the version tag
-- `--retry` never closes a branch; run `pkgmgr branch close` afterwards
+- After a failed push or upload the branch stays; `--retry --close` finishes the
+  release and closes it, with the same question
 - Without a yes, without a terminal, or when closing fails, the release stays
   done, the branch stays, and the exit code is 1
 
@@ -279,10 +320,14 @@ v
 - Safe defaults for interactive usage
 - Automation-friendly forced mode
 - Clear separation of concerns:
-  - `workflow.py` – orchestration
-  - `git_ops.py` – Git operations
-  - `prompts.py` – user interaction
-  - `versioning.py` – SemVer logic
+  - `workflow.py`: orchestration
+  - `finish.py`: the release of a merged version
+  - `push/`: the push, `--retry`, and the way on after a refusal
+  - `undo/`: takes back what a failed run has made
+  - `closing.py`: `--close`
+  - `git_ops.py`: Git operations
+  - `prompts.py`: user interaction
+  - `versioning.py`: SemVer logic
 
 ---
 
@@ -290,5 +335,5 @@ v
 
 `pkgmgr release` is a **deliberately strict** release mechanism.
 
-It trades convenience for safety, traceability, and correctness — making it
+It trades convenience for safety, traceability, and correctness, which makes it
 suitable for both interactive development workflows and fully automated CI/CD
