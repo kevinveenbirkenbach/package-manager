@@ -94,6 +94,7 @@
               pythonWithDeps
               pkgs.git
               pkgs.gnupg
+              pkgs.openssh
               pkgs.jq
               ansiblePkg
               pkgs.pkg-config

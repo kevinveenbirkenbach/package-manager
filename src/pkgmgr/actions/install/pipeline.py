@@ -73,9 +73,9 @@ class CommandResolver:
 
         Returns:
             The command it brought. An older link into the repository's own
-            virtual environment would hide that one, so it goes first. Its
-            program stays the command when there is no other, for example
-            because the hook wrote through the link.
+            virtual environment would hide that one, so it goes first. It comes
+            back when there is no other command, for example because the hook
+            wrote through the link.
         """
         link = self._venv_link()
         old = os.readlink(link) if link and not self._ctx.preview else ""
@@ -87,8 +87,9 @@ class CommandResolver:
         command = installer.program(self._ctx)
         ctx = self._ctx
         names = command_names(ctx.repo, ctx.identifier, ctx.repo_dir)
-        if old and not command and not any(map(shutil.which, names)):
-            command = shutil.which(old)
+        works = shutil.which(old) and not command
+        if works and not any(map(shutil.which, names)):
+            os.symlink(old, link)
         return CommandState(command=command, layer=None)
 
 

@@ -98,7 +98,8 @@ class TestMakefileInstaller(unittest.TestCase):
             What stood for the call of make.
         """
         (self.repo_dir / "pyproject.toml").write_text(PACKAGE)
-        self.ctx.repo.pop("command", None)
+        if self.ctx.repo.get("command"):
+            del self.ctx.repo["command"]
         environment = {
             "HOME": str(self.home),
             "PATH": os.pathsep.join(map(str, self.path)),
@@ -171,6 +172,29 @@ class TestMakefileInstaller(unittest.TestCase):
         self._install(make=lambda *_, **__: self.link.write_text("new"))
 
         self.assertEqual(self.link.read_text(), "new")
+
+    def test_the_link_comes_back_beside_a_file_of_the_user(self) -> None:
+        self._makefile("install:\n\t@true\n")
+        self._install(make=SystemExit(2))
+        self.ctx.repo["alias"] = "other"
+        file = self.link.with_name("other")
+        file.write_text("mine")
+
+        self._install()
+
+        self.assertEqual(self.link.readlink(), self.program)
+        self.assertFalse(file.is_symlink())
+        self.assertEqual(file.read_text(), "mine")
+
+    def test_no_link_is_made_for_a_repository_without_a_command(self) -> None:
+        self._makefile("install:\n\t@true\n")
+        self._install(make=SystemExit(2))
+        self.ctx.repo.update(alias="other", command=None)
+
+        self._install()
+
+        self.assertIsNone(self.ctx.repo["command"])
+        self.assertFalse(self.link.with_name("other").is_symlink())
 
     def test_a_preview_keeps_the_link(self) -> None:
         self._makefile("install:\n\t@true\n")

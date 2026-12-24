@@ -20,6 +20,7 @@ answer="$ANSWERS/${2##*[=/]}"
 [ -e "$answer" ] || { echo '{"artifacts": []}' | jq -r "$4"; exit; }
 jq -r "$4" "$answer"
 """
+CI = {"path": ".github/workflows/ci.yml", "event": "pull_request"}
 
 
 class FindTestedTreeTests(unittest.TestCase):
@@ -39,13 +40,19 @@ class FindTestedTreeTests(unittest.TestCase):
         Path(self.root, name).write_text(json.dumps(answer), encoding="utf-8")
 
     def _remember(
-        self, runs: dict[int, str | None], *, fork: bool = False, expired: bool = False
+        self,
+        runs: dict[int, str | None],
+        *,
+        fork: bool = False,
+        expired: bool = False,
+        **source: str,
     ) -> None:
         """
         Args:
             runs: the runs that remembered the tree of HEAD, with their results.
             fork: whether they belong to a fork.
             expired: whether the server has dropped what they remembered.
+            source: what is not like CI in these runs.
         """
         repository = {"repository_id": 1, "head_repository_id": 2 if fork else 1}
         found = [
@@ -54,7 +61,7 @@ class FindTestedTreeTests(unittest.TestCase):
         ]
         self._answer(f"tested-{self.tree}", {"artifacts": found})
         for run, conclusion in runs.items():
-            self._answer(str(run), {"conclusion": conclusion})
+            self._answer(str(run), {"conclusion": conclusion, **CI, **source})
 
     def _found(self) -> str:
         output = Path(self.root, "output")
@@ -102,6 +109,12 @@ class FindTestedTreeTests(unittest.TestCase):
 
         self._remember({7: "failure", 9: "success"})
         self.assertEqual(self._found(), f"tree={self.tree}\n")
+
+    def test_only_the_tests_of_a_pull_request_are_a_proof(self) -> None:
+        for source in ({"path": ".github/workflows/other.yml"}, {"event": "push"}):
+            with self.subTest(source):
+                self._remember({7: "success"}, **source)
+                self.assertEqual(self._found(), "")
 
     def test_the_word_of_a_fork_does_not_count(self) -> None:
         self._remember({7: "success"}, fork=True)

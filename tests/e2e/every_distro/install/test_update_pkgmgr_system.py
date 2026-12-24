@@ -13,15 +13,15 @@ It passes if BOTH commands complete successfully (in separate tests):
 
 import unittest
 
-from tests.e2e._update import run_update
+from tests.e2e._update import INSTALLED, NIX_RUN, run_update
 
 
 class TestIntegrationUpdatePkgmgrWithSystem(unittest.TestCase):
     def test_update_pkgmgr_shallow_pkgmgr_with_system(self) -> None:
-        run_update(["pkgmgr"], "pkgmgr", "--system")
+        run_update([INSTALLED], "pkgmgr", "--system")
 
     def test_update_pkgmgr_shallow_nix_pkgmgr_with_system(self) -> None:
-        run_update(["nix", "run", ".#pkgmgr", "--"], "pkgmgr", "--system")
+        run_update([NIX_RUN], "pkgmgr", "--system")
 
 
 if __name__ == "__main__":

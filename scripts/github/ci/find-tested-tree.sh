@@ -6,11 +6,13 @@ tree="$(git rev-parse 'HEAD^{tree}')"
 actions="repos/${GITHUB_REPOSITORY}/actions"
 newest='[.artifacts[] | select(.expired | not) | .workflow_run
   | select(.head_repository_id == .repository_id)] | max_by(.id) | .id // empty'
+proof='select(.path == ".github/workflows/ci.yml" and .event == "pull_request")
+  | .conclusion'
 
 run="$(gh api "${actions}/artifacts?name=tested-${tree}" --jq "${newest}")" || run=""
 result=""
 if [[ -n "${run}" ]]; then
-  result="$(gh api "${actions}/runs/${run}" --jq .conclusion)" || result=""
+  result="$(gh api "${actions}/runs/${run}" --jq "${proof}")" || result=""
 fi
 
 if [[ "${result}" == success ]]; then

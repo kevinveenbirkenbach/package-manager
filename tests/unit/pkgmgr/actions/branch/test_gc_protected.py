@@ -55,9 +55,11 @@ class FakeGithub:
     Attributes:
         bypass: what each ruleset answers about the user of the token.
         page: how many branches one answer about the rules holds.
+        protected: the branches it lists as protected.
     """
 
     page = 100
+    protected = frozenset(PROTECTED)
 
     def __init__(self, bypass: dict[int, str]) -> None:
         self.bypass = bypass
@@ -89,7 +91,7 @@ class FakeGithub:
             number = int(url.rpartition("/")[2])
             answer = {"current_user_can_bypass": self.bypass[number]}
         elif "/branches?" in url:
-            answer = [{"name": name} for name in sorted(PROTECTED)]
+            answer = [{"name": name} for name in sorted(self.protected)]
         else:
             answer = []
         return HttpResponse(status=200, text=json.dumps(answer))
@@ -124,6 +126,11 @@ class TestProtectedBranches(unittest.TestCase):
                 github.page = page
                 with self.subTest(mode=mode, page=page):
                     self.assertEqual(self._protected(github), PROTECTED - {"merged"})
+
+    def test_the_rule_is_read_for_a_single_branch_too(self) -> None:
+        github = FakeGithub({EVERY: "exempt", MAIN: "exempt"})
+        github.protected = frozenset({"merged"})
+        self.assertEqual(self._protected(github), set())
 
     def test_a_rule_for_all_that_holds_for_the_user_protects_each_branch(self) -> None:
         for mode in ("never", "pull_requests_only"):

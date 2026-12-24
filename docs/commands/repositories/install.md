@@ -28,7 +28,7 @@ missing, compares it with the `verified` entry of its config, and then
 installs it. Six installers exist, in this order of preference: Makefile,
 Arch PKGBUILD, Debian control, RPM spec, Nix flake and Python. A Makefile
 without an `install` target does not count, and neither does a
-`pyproject.toml` that names no package.
+`pyproject.toml` that only holds settings of tools.
 
 When an installer fails, the next one takes over. Python uses the pip that
 `PKGMGR_PIP` names, else the virtual environment pkgmgr runs in, else

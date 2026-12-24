@@ -14,16 +14,21 @@ SAFE_DIRECTORIES = (
 )
 
 
-def run_update(program: list[str], *args: str) -> None:
+NIX_RUN = ("nix", "run", ".#pkgmgr", "--")
+INSTALLED = ("pkgmgr",)
+
+
+def run_update(programs: list[tuple[str, ...]], *args: str) -> None:
     """
     Args:
-        program: the pkgmgr command to update with. It runs in an empty HOME, so
-            that every repository is cloned and installed from scratch.
+        programs: the pkgmgr commands to update with, one after the other. The
+            first one runs in an empty HOME, so that every repository is cloned
+            and installed from scratch; the next ones find what it left there.
         args: arguments of `update` beside the shallow clone.
 
     Raises:
-        AssertionError: the update failed, or `version` does not read the
-            installed pkgmgr from the Nix profile.
+        AssertionError: an update failed, or `version` does not read the
+            installed pkgmgr from the Nix profile after it.
     """
     nix_profile_list_debug("BEFORE CLEANUP")
     remove_pkgmgr_from_nix_profile()
@@ -39,10 +44,11 @@ def run_update(program: list[str], *args: str) -> None:
         }
         options = ["--clone-mode", "shallow", "--no-verification"]
         try:
-            run([*program, "update", *args, *options], env=env)
-            version = run([*program, "version", "pkgmgr"], env=env)
-            if "(match: package-manager)" not in version:
-                raise AssertionError("pkgmgr is not in the Nix profile")
+            for program in programs:
+                run([*program, "update", *args, *options], env=env)
+                version = run([*program, "version", "pkgmgr"], env=env)
+                if "(match: package-manager)" not in version:
+                    raise AssertionError("pkgmgr is not in the Nix profile")
         except AssertionError:
             nix_profile_list_debug("ON FAILURE")
             raise

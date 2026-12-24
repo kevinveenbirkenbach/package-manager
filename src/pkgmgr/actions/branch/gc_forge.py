@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from pkgmgr.actions.branch.default_ref import ALWAYS_PROTECTED
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 from pkgmgr.core.credentials.types import CredentialError
 from pkgmgr.core.git.urls import parse_repo_from_git_url
@@ -260,7 +261,7 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
                 http, headers, f"{base}/branches?protected=true", deadline
             )
             names = {branch["name"] for branch in branches}
-            if len(names) > 1:
+            if names.difference(ALWAYS_PROTECTED):
                 names -= _left_open(http, headers, (owner, name), deadline)
             facts.protected |= names
         except (HttpError, ValueError, KeyError, TypeError) as exc:

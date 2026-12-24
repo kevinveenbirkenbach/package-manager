@@ -79,7 +79,7 @@ echo ">>> package-manager removed. Nix itself was not removed."
 
 - - Branch: *branch cleanup* and *branch tree* are 4 to 5 times as fast
 - - Install: a Makefile without *install* no longer hides the Python package
-- - Install: a *pyproject.toml* that names no package is not given to pip
+- - Install: a *pyproject.toml* with only tool settings is not given to pip
 - - Release: the hint for a closed *main* names a branch *chore/release-TAG*
 
 - Fixed:
