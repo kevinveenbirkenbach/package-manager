@@ -10,6 +10,7 @@ from pkgmgr.actions.publish import publish as run_publish
 from pkgmgr.actions.publish.git_tags import head_semver_tags
 from pkgmgr.actions.release import ReleaseInterruptedError, ReleaseOptions
 from pkgmgr.actions.release import release as run_release
+from pkgmgr.actions.release.closing import retry_command
 from pkgmgr.actions.release.git_ops import git_here
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.output.errors import INTERRUPTED, fail, fail_without_selection
@@ -145,7 +146,7 @@ def _publish_released(
         if not options.preview:
             _require_version_here(repo_dir, tag)
         if options.close:
-            again = options.command("--retry")
+            again = retry_command(tag, options)
         run_publish(
             repo=repo,
             repo_dir=repo_dir,

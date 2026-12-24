@@ -5,12 +5,13 @@ import signal
 import sys
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 
 from pkgmgr.actions.repository._trusted import try_git
 from pkgmgr.core.git import GitRunError, run
 
+from ..files.textfile import noted_in
 from ..git_ops import (
     files_of,
     git_here,
@@ -110,8 +111,20 @@ class Undo:
             )
         self._writes = True
 
-    def written(self) -> None:
-        self._before.written()
+    def writing(self) -> AbstractContextManager[None]:
+        """
+        Returns:
+            While it is open, everything the release writes counts as its own.
+        """
+        return noted_in(self._before.written)
+
+    def stage(self, files: list[str], preview: bool) -> None:
+        """
+        Args:
+            files: what the release has written, as pathspecs.
+            preview: only print the command.
+        """
+        self._before.stage(files, preview)
 
     def committing(self, tag: str) -> None:
         self._tag = tag
@@ -240,7 +253,9 @@ class Undo:
             raise RuntimeError("its branch has moved on since") from exc
 
     def _commit_stays(self, commit: str, drops_tag: bool, reason: str) -> str:
-        first = f"{self._return()} && " if self._is_away() else ""
+        # Exception: named also while the branch is checked out; somebody can switch
+        # to another one before the command is pasted.
+        first = "" if self._ref == "HEAD" else f"{self._return()} && "
         drop = f" && {git_here()} tag -d {self._tag}" if drops_tag else ""
         return (
             f"The release commit {commit[:10]} stays, because {reason}. This takes "
@@ -275,9 +290,7 @@ class Undo:
             built on, with the command that takes back the rest.
         """
         commit = self._release_commit()
-        added: list[str] = []
         if commit:
-            added = [p for p in files_of(commit) if p not in self._before.files]
             stays = self._commit_back(commit)
             if stays:
                 return stays
@@ -287,7 +300,7 @@ class Undo:
                 "stays as it is."
             )
         was_clean = bool(self._tag and self._start)
-        return self._before.take_back(added, was_clean) or NOTHING_LEFT
+        return self._before.take_back(commit, was_clean) or NOTHING_LEFT
 
     def take_back(self) -> str:
         """

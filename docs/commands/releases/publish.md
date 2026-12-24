@@ -23,7 +23,9 @@ package. It uploads with `twine`, and only packages of the project that
 `MIRRORS` names. Both tools must be installed.
 
 PyPI never lets a version be uploaded twice, so an upload cannot be undone.
-`--preview` prints what would be built and uploaded.
+`--preview` prints what would be built and uploaded. When an upload breaks off
+after PyPI has taken one of the files, PyPI refuses that file at the next try.
+Release the next version then.
 
 A failure stops only its own repository. pkgmgr then exits 1, as it does when
 a repository you named is not cloned. With several repositories it ends with the

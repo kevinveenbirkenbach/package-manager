@@ -14,7 +14,7 @@ from ..closing import (
     refuse_closed_target,
     released_branch,
 )
-from ..git_ops import git_here, here
+from ..git_ops import ensure_tree, git_here, here
 from ..options import ReleaseOptions
 from .send import push_release
 from .servers import ask
@@ -35,7 +35,7 @@ def _unsent(remote: str) -> str:
         answers = ask(newest[0], remote)
     except RuntimeError:
         return ""
-    known = answers.is_anywhere() or answers.is_taken() or not answers.missing
+    known = answers.is_anywhere() or answers.taken or not answers.missing
     return "" if known else newest[0]
 
 
@@ -55,7 +55,8 @@ def _refuse_untagged(branch: str, options: ReleaseOptions) -> None:
     refs = shlex.join([remote, f"refs/heads/{branch}", f"refs/tags/{tag}"])
     raise RuntimeError(
         f"{said} But {tag} is on a commit before it, and it was never sent. This sends "
-        f"it with all commits of the branch:\n  {git_here()} push --atomic {refs}"
+        "it with all commits of the branch, and nobody checks their signatures then:\n"
+        f"  {git_here()} push --atomic {refs}"
         f"{by_hand(tag, options)}"
     )
 
@@ -64,15 +65,16 @@ def retry_release(options: ReleaseOptions) -> Released:
     """
     Args:
         options: the pyproject.toml of the repository, whether this is a preview,
-            and what is to follow. The version is the one HEAD is tagged with; no
-            file is written and no version tag is set.
+            the tree HEAD must have, and what is to follow. The version is the one HEAD
+            is tagged with; no file is written and no version tag is set.
 
     Returns:
         That version, and the branch it went out with.
 
     Raises:
-        RuntimeError: HEAD has no version tag, the branch cannot be closed as asked,
-            and nothing was pushed; or a server refused the push.
+        RuntimeError: HEAD has no version tag or another tree, or the branch cannot
+            be closed as asked, and nothing was pushed; or a server refused the
+            push.
     """
     branch = released_branch()
     print(f"Retrying release push on branch: {branch}")
@@ -86,6 +88,7 @@ def retry_release(options: ReleaseOptions) -> Released:
     )
     if not tags:
         _refuse_untagged(branch, options)
+    ensure_tree("HEAD", options.expect_tree)
     tag = max(tags, key=SemVer.parse)
     print(f"Re-pushing existing tag: {tag}")
 

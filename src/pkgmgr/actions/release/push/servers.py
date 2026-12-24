@@ -65,15 +65,20 @@ class Answers:
             if found not in (None, self.own)
         ]
 
-    def is_anywhere(self) -> bool:
-        return self.own in self.there.values()
-
-    def is_taken(self) -> bool:
+    @property
+    def taken(self) -> list[str]:
         """
         Returns:
-            Whether a server has another tag of the same name.
+            The addresses that have another tag of the same name.
         """
-        return bool({*self.there.values()} - {None, "", self.own})
+        return [
+            address
+            for address, found in self.there.items()
+            if found not in (None, "", self.own)
+        ]
+
+    def is_anywhere(self) -> bool:
+        return self.own in self.there.values()
 
 
 def ask(tag: str, remote: str) -> Answers:

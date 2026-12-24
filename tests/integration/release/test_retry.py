@@ -193,10 +193,13 @@ class RetryTests(PullRequestCase):
         _, out = self.pkgmgr("release", "--retry", "--close", "--force")
 
         self.assertEqual(self.uploads, ["feat"], out)
-        self.assertIn("feat has newer commits there", out)
+        self.assertIn("feat has newer commits on origin", out)
         self.assertNotIn("sends them again", out)
 
     def test_a_mirror_that_the_branch_passed_by_gets_the_tag(self) -> None:
+        with_user = f"ssh://alice@localhost{self.mirror}"
+        push_urls = ("remote", "set-url", "--push", "origin")
+        git(self.repo, *push_urls, with_user, f"{self.mirror}$")
         self._refused_by(self.mirror)
         self._outrun()
 
@@ -208,6 +211,17 @@ class RetryTests(PullRequestCase):
         tag = self._tip(self.repo, TAG)
         self.assertEqual(self._tip(self.mirror, TAG), tag)
         self.assertEqual(self.pkgmgr("release", "--retry", "--no-publish")[0], 0)
+
+    def test_a_mirror_with_another_tag_gets_no_command(self) -> None:
+        self._refused_by(self.mirror)
+        self._outrun()
+        git(self.mirror, "tag", "-a", "-m", "theirs", "v0.0.1", self.init)
+
+        code, out = self.pkgmgr("release", "--retry", "--no-publish")
+
+        self.assertEqual(code, 1, out)
+        self.assertIn("mirror.git has another v0.0.1", out)
+        self.assertNotIn("  git ", out)
 
     def test_a_server_that_gets_no_push_may_miss_the_tag(self) -> None:
         git(self.repo, "config", "remote.origin.url", ssh_url(self.mirror))

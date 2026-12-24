@@ -95,7 +95,13 @@ version, or when the server refuses something.
 When a step before the push fails, or you press Ctrl-C there, pkgmgr takes back
 the version, the commit and the tag. It ends with the command that tries again,
 with your text in it. Edits of other files are never part of the release commit
-and stay as they are.
+and stay as they are. An edit of a file that the release writes stops it, and
+stays too.
+
+Work of somebody else is never taken back. When another branch or tag has the
+release commit by then, or a newer commit is on top of it, the commit stays, and
+so does a change that somebody made to one of its files. The message then names
+the command that takes the version back. Run that one before you try again.
 
 When somebody else has pushed the branch or the same version meanwhile, it does
 the same, as long as no server has your version. When the push or the upload is

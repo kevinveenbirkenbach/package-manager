@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from pkgmgr.actions.branch import close_branch
+from pkgmgr.actions.branch import close_branch_at
+from pkgmgr.actions.repository._trusted import try_git
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
 from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.queries import get_current_branch, resolve_base_branch
 
-from .git_ops import MAIN_BRANCHES, here, refuse_odd_name
+from .git_ops import MAIN_BRANCHES, git_here, here, refuse_odd_name
 from .options import ReleaseOptions
 from .prompts import closing_question, may_close_branch
 from .undo import ReleaseInterruptedError
@@ -49,13 +50,33 @@ class Released:
     tag: str
     branch: str
 
+    @property
+    def commit(self) -> str:
+        return run(["rev-parse", f"refs/tags/{self.tag}^{{commit}}"])
+
     def is_checked_out(self) -> bool:
         """
         Returns:
             Whether its branch is checked out and has nothing after the release.
         """
-        commits = run(["rev-parse", "HEAD", f"refs/tags/{self.tag}^{{commit}}"])
-        return current_branch() == self.branch and len({*commits.split()}) == 1
+        head = run(["rev-parse", "HEAD"])
+        return current_branch() == self.branch and head == self.commit
+
+
+def retry_command(tag: str, options: ReleaseOptions) -> str:
+    """
+    Args:
+        tag: the version that goes on.
+        options: how it is released.
+
+    Returns:
+        The command that sends it again. One that closes the branch too names the
+        tree of the version, so that it never closes the branch of another one.
+    """
+    if options.close and not options.preview:
+        tree = run(["rev-parse", f"refs/tags/{tag}^{{tree}}"])
+        options = replace(options, retry=True, expect_tree=tree)
+    return options.command("--retry")
 
 
 def refuse_closed_target(branch: str, options: ReleaseOptions, way: str) -> None:
@@ -79,6 +100,36 @@ def preview_closing(branch: str, options: ReleaseOptions) -> None:
         print(f"[PREVIEW] Would {action} at the end: {closing_question(branch)}")
 
 
+def _closing(branch: str) -> str:
+    return f"'pkgmgr branch close {branch}' in {here()}"
+
+
+def _way_on(released: Released) -> str:
+    """
+    Returns:
+        The command that goes on from where closing the branch has stopped.
+    """
+    ref = f"refs/heads/{released.branch}"
+    if try_git(".", "rev-parse", "--verify", "--quiet", ref) is not None:
+        return f"{_closing(shlex.quote(released.branch))} goes on with closing it."
+    commit, base = released.commit, resolve_base_branch(*MAIN_BRANCHES)
+    merged = ("merge-base", "--is-ancestor", commit, f"refs/remotes/origin/{base}")
+    if try_git(".", *merged) is None:
+        return (
+            f"It is not here any more, and {released.tag} is not merged. Close the "
+            f"branch that has it now with {_closing('<name>')}."
+        )
+    # Exception: origin can be behind the release, when the branch is pushed to
+    # another remote.
+    there = ("merge-base", f"refs/remotes/origin/{released.branch}", commit)
+    lease = f"--force-with-lease={ref}:{try_git('.', *there) or commit}"
+    return (
+        "It is merged and deleted here. This deletes it on origin too, unless it has "
+        f"other commits there:\n  {git_here()} push "
+        f"{shlex.join([lease, '--', 'origin', f':{ref}'])}"
+    )
+
+
 def close_released_branch(released: Released, force: bool) -> None:
     """
     Args:
@@ -95,7 +146,7 @@ def close_released_branch(released: Released, force: bool) -> None:
         print(f"[INFO] The current branch is {branch}, which is never closed.")
         return
 
-    again = f"'pkgmgr branch close {shlex.quote(branch)}' in {here()}"
+    again = _closing(shlex.quote(branch))
     if not may_close_branch(branch, force):
         raise ReleasedBranchKeptError(
             f"The release is done, but branch {branch!r} stays, because nobody "
@@ -110,13 +161,13 @@ def close_released_branch(released: Released, force: bool) -> None:
 
     print(f"[INFO] Closing branch {branch} after successful release...")
     try:
-        close_branch(name=branch, base_branch="main", cwd=".", force=True)
+        close_branch_at(branch, released.commit)
     except KeyboardInterrupt as exc:
         raise ReleaseInterruptedError(
-            f"The release is done, {again} goes on with closing the branch."
+            f"The release is done, but its branch was not closed.\n{_way_on(released)}"
         ) from exc
     except RuntimeError as exc:
         raise ReleasedBranchKeptError(
             f"The release is done, but closing branch {branch!r} failed: {exc}\n"
-            f"Once that is solved, {again} goes on."
+            f"Solve that first. {_way_on(released)}"
         ) from exc

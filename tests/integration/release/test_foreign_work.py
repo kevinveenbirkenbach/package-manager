@@ -298,7 +298,6 @@ class ForeignWorkTests(ReleaseCase):
         Path(self.repo, ".git", "index.lock").unlink()
         self.assertEqual(self.run_printed(out, "n\n"), 0)
         self.assertIn("keywords", self._text("pyproject.toml"))
-        self.assertEqual(git(self.repo, "diff", "--cached", "--name-only"), "")
 
         self.assertEqual(self.run_printed(out, "y\n"), 0)
         self.assertEqual(self.left_behind(), before)

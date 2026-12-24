@@ -12,9 +12,6 @@ def get_repo_root(*, cwd: str = ".") -> str | None:
       git rev-parse --show-toplevel
     """
     try:
-        out = run(["rev-parse", "--show-toplevel"], cwd=cwd)
+        return run(["rev-parse", "--show-toplevel"], cwd=cwd) or None
     except GitBaseError:
         return None
-
-    out = out.strip()
-    return out or None

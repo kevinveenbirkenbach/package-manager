@@ -1,12 +1,10 @@
 import sys
 
-
-def _full_id(repo: dict) -> str:
-    return f"{repo.get('provider')}/{repo.get('account')}/{repo.get('repository')}"
+from .identifier import full_identifier
 
 
 def _find(ident: str, all_repos: list[dict]) -> list[dict]:
-    exact = [repo for repo in all_repos if ident == _full_id(repo)]
+    exact = [repo for repo in all_repos if ident == full_identifier(repo)]
     return exact or [
         repo
         for repo in all_repos
@@ -23,7 +21,7 @@ def _problem(ident: str, matches: list[dict]) -> str:
     Returns:
         Why they are not one repository, "" if they are.
     """
-    full_ids = list(dict.fromkeys(_full_id(repo) for repo in matches))
+    full_ids = list(dict.fromkeys(full_identifier(repo) for repo in matches))
     if not full_ids:
         return f"Identifier '{ident}' did not match any repository in config."
     if len(full_ids) > 1:

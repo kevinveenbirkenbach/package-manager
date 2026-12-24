@@ -20,8 +20,9 @@ names the command that goes on.
 2. **Only what this run has made goes back**: when somebody has already put work
    on top of the release commit, or gave it a branch or tag, it stays, and the
    message names the *git revert* that takes back only the version. A file that
-   changed after the release wrote it stays as it is, and the printed command
-   asks for each part. No printed command throws away an edit without asking,
+   changed after the release wrote it stays as it is, and so does what somebody
+   else has staged; the printed command asks for each part. No printed command
+   throws away an edit without asking,
    also when somebody runs it twice or has committed since. When somebody
    switched to another branch, no tag is set. Rejected: *git reset --hard* and
    *git stash* (both reach work of others).
@@ -45,7 +46,9 @@ names the command that goes on.
    one more check for a clean checkout before *commit --all* (somebody can still
    edit a file between the check and the commit).
 6. **--retry --close closes the branch**, with the same question as the first
-   run. Rejected: naming *branch close* as a second command.
+   run. The printed command names the tree of its version, so it closes nothing
+   when another release is checked out by then. Rejected: naming *branch close*
+   as a second command.
 7. **Publishing tries every repository** and ends with one command for exactly
    those that are missing. Rejected: a file that remembers them (one more state
    that can be wrong).
@@ -62,12 +65,13 @@ names the command that goes on.
 10. **What goes out is the release and nothing else**: when somebody switches
     the branch or commits between the tag and the push, nothing is pushed; between
     the push and the upload, the message names the commands that upload the right
-    version, and *--close* keeps the branch. Rejected: checking only once at the
-    start (a signature can wait minutes for its passphrase).
+    version, and *--close* keeps the branch. It merges the released commit, never
+    the branch as it is by then. Rejected: checking only once at the start (a
+    signature can wait minutes for its passphrase).
 
 No option or command is new. What stays: a process that is killed, or a power
-cut, leaves what was made until then. An edit in the moment in which the files
-are written cannot be told from the text of the release.
+cut, leaves what was made until then. An edit in the milliseconds between the
+last look at a file and git taking it into the commit goes along.
 
 ## Approach
 
@@ -160,11 +164,29 @@ PYTHONPATH=$PWD/src python -m pytest -q tests/integration/release tests/integrat
       another git command locks the index
       (*test_an_index_that_is_locked_costs_no_edit*) and whatever the file is
       called (*test_odd_names_of_files_are_taken_as_they_are*).
+- [x] An edit that somebody makes while the release is still writing its files is
+      kept (*test_an_edit_between_two_files_is_kept*), and it stops the release
+      when it is in a file that is still to be written
+      (*test_an_edit_while_the_changelog_is_checked_stops_the_release*). A file
+      that the release writes twice goes back too when only the second time fails
+      (*test_a_second_text_that_does_not_fit_leaves_nothing*). What somebody
+      stages in one of them stays staged, before the release has staged its own
+      text
+      (*test_what_somebody_stages_before_the_release_does_stays_staged*) and
+      after it, also while another git command locks the index
+      (*test_what_somebody_stages_after_the_release_did_stays_staged*); the same
+      holds for a file that somebody takes out of git
+      (*test_a_file_that_somebody_took_out_of_git_stays_out*). The printed
+      command also takes back a changelog that the release has made
+      (*test_a_new_changelog_with_staged_work_goes_with_the_command*). The
+      printed *git revert* goes to the released branch first
+      (*test_the_way_back_works_on_the_released_branch_only*).
 - [x] A branch that somebody switches to before the push is not pushed
       (*test_a_switch_before_the_push_sends_nothing*), a commit made before the
       upload is no part of it (*test_a_commit_before_the_upload_is_no_part_of_it*),
       and *--close* merges neither
-      (*test_unfinished_work_is_not_closed_with_the_branch*).
+      (*test_unfinished_work_is_not_closed_with_the_branch*), nor one that is
+      made while it closes (*test_a_commit_made_while_closing_is_not_merged*).
 - [x] A tag that a server has is never deleted
       (*test_a_tag_that_a_server_has_is_never_deleted*).
 
@@ -178,7 +200,17 @@ PYTHONPATH=$PWD/src python -m pytest -q tests/integration/release tests/integrat
       it closes (*test_a_retry_asks_before_it_closes*) and repeats
       *--no-publish* (*test_a_retry_repeats_that_nothing_is_published*). After
       Ctrl-C the upload and the closing name their command as well
-      (*test_an_interrupted_upload_or_closing_names_the_way_on*).
+      (*test_an_interrupted_upload_or_closing_names_the_way_on*). The printed
+      command closes no branch of another release
+      (*test_a_printed_retry_closes_no_branch_of_another_release*) and still
+      names the way on after a new commit
+      (*test_a_printed_retry_names_the_way_on_after_a_new_commit*). When only
+      origin still has the branch, it deletes it there, unless it has other
+      commits by then (*test_a_branch_that_only_origin_keeps_is_deleted_there*),
+      also when origin was behind
+      (*test_a_branch_that_is_behind_on_origin_is_deleted_there*). A branch that
+      somebody renamed meanwhile is not deleted
+      (*test_a_branch_that_was_renamed_meanwhile_is_not_deleted*).
 - [x] When somebody else has pushed the branch by then, *--retry* names the
       command that takes the release back, keeps what is staged and changes
       nothing the second time
@@ -192,8 +224,10 @@ PYTHONPATH=$PWD/src python -m pytest -q tests/integration/release tests/integrat
       server has already is still published
       (*test_a_retry_publishes_although_the_branch_has_moved_on*), and a mirror
       that misses it gets it with the printed command
-      (*test_a_mirror_that_the_branch_passed_by_gets_the_tag*); a server that
-      gets no push may miss it (*test_a_server_that_gets_no_push_may_miss_the_tag*).
+      (*test_a_mirror_that_the_branch_passed_by_gets_the_tag*); one that has
+      another tag of the same name keeps it
+      (*test_a_mirror_with_another_tag_gets_no_command*), and a server that gets
+      no push may miss it (*test_a_server_that_gets_no_push_may_miss_the_tag*).
       One that does not answer is named
       (*test_a_silent_server_is_not_said_to_have_the_tag*). When only the
       tag came to the server, the printed command merges its commit

@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
 from pkgmgr.actions.repository.push import refuse_unsafe_config, sign_unpushed
 from pkgmgr.core.git import run
-from pkgmgr.core.git.commands import add, fetch, tag_annotated
+from pkgmgr.core.git.commands import fetch, tag_annotated
 from pkgmgr.core.git.queries import get_tags, list_remotes
 from pkgmgr.core.repository.package_name import resolve_package_name
 from pkgmgr.core.repository.paths import RepoPaths
@@ -234,8 +234,8 @@ def _prepare(options: ReleaseOptions, undo: Undo) -> _Prepared:
             undo.typed = ask_changelog_text(options.changelog_path, version)
             options = replace(options, message=undo.typed)
         undo.begin()
-    message, cargo_files = _update_files(options, repo_root, paths, version)
-    undo.written()
+    with undo.writing():
+        message, cargo_files = _update_files(options, repo_root, paths, version)
     written = _release_files(options, paths, cargo_files)
     return _Prepared(
         version=version,
@@ -248,7 +248,7 @@ def _prepare(options: ReleaseOptions, undo: Undo) -> _Prepared:
 def _commit_and_tag(prepared: _Prepared, undo: Undo, preview: bool) -> None:
     files = pathspecs(prepared.files)
     undo.committing(prepared.tag)
-    add(files, preview=preview)
+    undo.stage(files, preview)
     message = release_subject(prepared.version)
     run(["commit", "--only", "-m", message, "--", *files], preview=preview)
     if not preview:
@@ -343,7 +343,7 @@ def prepare_release(options: ReleaseOptions) -> None:
 
     with taken_back(options) as undo:
         prepared = _prepare(options, undo)
-        add(pathspecs(prepared.files), preview=options.preview)
+        undo.stage(pathspecs(prepared.files), options.preview)
     if not options.preview:
         print(
             f"Version {prepared.version} is written and staged. Commit it together "
@@ -379,7 +379,6 @@ def release(
 
 def _tag_and_push(options: ReleaseOptions) -> Released:
     if options.retry:
-        ensure_tree("HEAD", options.expect_tree)
         return retry_release(options)
 
     run_release = _release_impl

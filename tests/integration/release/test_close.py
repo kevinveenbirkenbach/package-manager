@@ -58,7 +58,7 @@ class ReleaseCloseTests(ReleaseCase):
 
     def test_a_failed_close_fails_after_the_release(self) -> None:
         with patch(
-            "pkgmgr.actions.release.closing.close_branch",
+            "pkgmgr.actions.release.closing.close_branch_at",
             side_effect=RuntimeError("origin has other commits"),
         ):
             code, out = self._release("--close", "--force")
@@ -160,7 +160,7 @@ class ReleaseCloseTests(ReleaseCase):
     def test_an_interrupted_upload_or_closing_names_the_way_on(self) -> None:
         for step, named in (
             ("publish.workflow._upload", "release --retry --close --force"),
-            ("release.closing.close_branch", "branch close feat"),
+            ("release.closing.close_branch_at", "branch close feat"),
         ):
             with self.subTest(step=step):
                 with patch(f"pkgmgr.actions.{step}", side_effect=KeyboardInterrupt):
@@ -168,7 +168,7 @@ class ReleaseCloseTests(ReleaseCase):
 
                 self.assertEqual(code, 130, out)
                 self.assertIn("The release is done", out)
-                self.assertIn(f"'pkgmgr {named}' in {self.repo}", out)
+                self.assertRegex(out, f"'pkgmgr {named}[^']*' in {self.repo}")
 
     def test_a_no_to_the_release_changes_nothing(self) -> None:
         head = git(self.repo, "rev-parse", "HEAD")

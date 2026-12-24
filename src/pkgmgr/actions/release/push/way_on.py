@@ -6,7 +6,7 @@ from pkgmgr.actions.repository._trusted import push_remote
 from pkgmgr.core.git import run
 from pkgmgr.core.text import visible
 
-from ..closing import Released
+from ..closing import Released, retry_command
 from ..git_ops import MAIN_BRANCHES, git_here, here, release_subject
 from ..options import ReleaseOptions
 from ..undo import Undo
@@ -14,7 +14,7 @@ from .servers import Answers, ask, is_outrun, is_passed
 
 
 def still_here(tag: str, options: ReleaseOptions) -> str:
-    again = f"'{options.command('--retry')}' in {here()}"
+    again = f"'{retry_command(tag, options)}' in {here()}"
     return f"The release commit and {tag} are still here, {again} sends them again."
 
 
@@ -104,7 +104,7 @@ def _why_not(released: Released, remote: str, answers: Answers) -> str:
     Returns:
         Why no server takes a version any more, empty when one still can.
     """
-    if answers.is_taken():
+    if answers.taken:
         return f"A server has another {released.tag}"
     if is_outrun(released.branch, remote):
         return f"{visible(released.branch)} has newer commits on the server"

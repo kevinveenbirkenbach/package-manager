@@ -8,7 +8,7 @@ from pkgmgr.actions.repository._trusted import PushRefusedError, push_remote
 from pkgmgr.actions.repository.push import push_branch
 from pkgmgr.core.text import visible
 
-from ..closing import Released
+from ..closing import Released, retry_command
 from ..git_ops import git_here, here, move_latest
 from ..options import ReleaseOptions
 from ..undo import ReleaseInterruptedError, Undo
@@ -62,8 +62,8 @@ def _refuse_missing(released: Released, remote: str, options: ReleaseOptions) ->
         options: how it is released.
 
     Raises:
-        PushRefusedError: a server misses the tag or does not answer; the text says
-            how to go on.
+        PushRefusedError: a server misses the tag, has another one of that name or
+            does not answer; the text says how to go on.
     """
     tag = released.tag
     answers = ask(tag, remote)
@@ -72,16 +72,17 @@ def _refuse_missing(released: Released, remote: str, options: ReleaseOptions) ->
             f"{answers.silent} does not say whether it has {tag}.\n"
             f"{still_here(tag, options)}"
         )
+    if answers.taken:
+        raise PushRefusedError(
+            f"{shown(answers.taken)} has another {tag}, which stays there. Release the "
+            "next version, that one can go to every server."
+        )
     if answers.missing:
-        sends = [
-            f"{git_here()} push -- {shlex.quote(shown([address]))} refs/tags/{tag}"
-            for address in answers.missing
-        ]
         raise PushRefusedError(
             f"{visible(released.branch)} has newer commits on the server, so {tag} "
             f"cannot go with it any more, and {shown(answers.missing)} misses it. This "
-            f"sends it:\n  {' && '.join(sends)}\n"
-            f"Then '{options.command('--retry')}' in {here()} does the rest."
+            f"sends it:\n  {git_here()} push -- {shlex.quote(remote)} refs/tags/{tag}\n"
+            f"Then '{retry_command(tag, options)}' in {here()} does the rest."
         )
 
 
@@ -104,7 +105,7 @@ def push_release(
         _refuse_missing(released, remote, options)
         print(
             f"[INFO] Every server has {tag} already, and {visible(branch)} has newer "
-            "commits there, so neither is pushed again."
+            f"commits on {visible(remote)}, so neither is pushed again."
         )
 
     def push() -> None:

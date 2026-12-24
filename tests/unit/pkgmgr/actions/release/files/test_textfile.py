@@ -26,8 +26,9 @@ class TestWriteText(unittest.TestCase):
         self.addCleanup(resource.setrlimit, resource.RLIMIT_FSIZE, (soft, hard))
         resource.setrlimit(resource.RLIMIT_FSIZE, (len(OLD) // 2, hard))
 
-        with self.assertRaises(OSError):
-            write_text(str(self.file), f"new\n{OLD}")
+        for path in (self.file, self.folder / "new.md"):
+            with self.subTest(path=path.name), self.assertRaises(OSError):
+                write_text(str(path), f"new\n{OLD}")
 
         self.assertEqual(self.file.read_text(encoding="utf-8"), OLD)
         self.assertEqual(self._names(), ["CHANGELOG.md"])

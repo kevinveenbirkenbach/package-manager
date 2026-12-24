@@ -6,18 +6,20 @@ import sys
 from typing import Any
 
 from pkgmgr.actions.publish import publish
+from pkgmgr.actions.release.git_ops import here
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.output.errors import fail_without_selection
 from pkgmgr.core.repository.dir import resolve_repo_dir
-from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.repository.identifier import full_identifier, get_repo_identifier
 
 Repository = dict[str, Any]
 
 
-def _report_missing(missing: list[str], total: int, args) -> None:
+def _report_missing(missing: dict[str, str], total: int, args) -> None:
     """
     Args:
-        missing: the identifiers of the repositories that were not published.
+        missing: the repositories that were not published, each full identifier with
+            the name it has in the output.
         total: how many were selected.
         args: the parsed arguments, for the command that goes on.
     """
@@ -26,7 +28,7 @@ def _report_missing(missing: list[str], total: int, args) -> None:
     asking = ["--non-interactive"] if args.non_interactive else []
     print(
         f"[ERROR] publish: {len(missing)} of {total} were not published: "
-        f"{', '.join(missing)}. Once that is solved, go on with:\n"
+        f"{', '.join(missing.values())}. Once that is solved, go on in {here()} with:\n"
         f"  pkgmgr publish {shlex.join([*missing, *asking])}",
         file=sys.stderr,
     )
@@ -47,14 +49,15 @@ def handle_publish(args, ctx: CLIContext, selected: list[Repository]) -> None:
     if not selected:
         fail_without_selection("publish", args)
 
-    missing = []
+    missing: dict[str, str] = {}
     for repo in selected:
         identifier = get_repo_identifier(repo, ctx.all_repositories)
         repo_dir = resolve_repo_dir(ctx.repositories_base_dir, repo)
 
         if not os.path.isdir(repo_dir):
             print(f"[WARN] Skipping {identifier}: directory missing.")
-            missing += [identifier] if args.identifiers else []
+            if args.identifiers:
+                missing[full_identifier(repo)] = identifier
             continue
 
         print(f"[pkgmgr] Publishing repository {identifier}...")
@@ -68,7 +71,7 @@ def handle_publish(args, ctx: CLIContext, selected: list[Repository]) -> None:
             )
         except (RuntimeError, OSError) as exc:
             print(f"[ERROR] {identifier}: {exc}", file=sys.stderr)
-            missing.append(identifier)
+            missing[full_identifier(repo)] = identifier
     if missing:
         _report_missing(missing, len(selected), args)
         sys.exit(1)

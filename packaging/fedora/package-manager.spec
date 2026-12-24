@@ -82,7 +82,7 @@ echo ">>> package-manager removed. Nix itself was not removed."
 
 - Changed:
 
-- - Release: a stop before the push takes back version, commit and tag
+- - Release: a stop before the push takes back what only the release made
 - - Release: a stop ends with the command that goes on, with your text in it
 - - Release: the commit holds only what the release writes and hooks add
 - - Release: a link that leads a version file out of the repository stops it
@@ -91,11 +91,12 @@ echo ">>> package-manager removed. Nix itself was not removed."
 
 - Fixed:
 
-- - Release: edits made while the editor is open stay out of the commit
+- - Release: an edit made while it runs stays out of the commit
 - - Release: after a failed signature the next release skips no version
 - - Release: when others pushed the branch, no *--retry* is named that fails
 - - Release: *latest* follows the versions of the server, also with *--retry*
 - - Release: a branch you switch to meanwhile is not pushed or closed
+- - Release: *--close* merges the released commit and no later one
 - - Release: a branch without an upstream knows the versions of the server
 - - Release: *--retry* names the command for a version below newer commits
 - - Release: a full disk no longer cuts off a changelog

@@ -58,9 +58,10 @@ The release workflow enforces strict Git safety guarantees:
 - `git push --tags` is intentionally **not** used
 - The floating `latest` tag is force-pushed only when required
 - The release commit holds only the files the release writes, and what your
-  hooks add. What somebody edits elsewhere meanwhile stays uncommitted; a change
-  of one of these files or a new commit before the first write stops the
-  release, and so does a link that leads one of them out of the repository
+  hooks add. What somebody edits elsewhere meanwhile stays uncommitted. These
+  stop the release: a change of one of these files until it is staged, a new
+  commit before the first write, and a link that leads one of them out of the
+  repository
 
 ---
 
@@ -75,23 +76,26 @@ the message says where to run it:
 | Writing a file, the commit, the signature or the version tag | nothing | solve it, then the printed `pkgmgr release`, with your text in it |
 | The push, because somebody else pushed the branch or the same version | nothing, as long as no server has yours | the same; it pulls first, and a branch without an upstream needs your merge |
 | The push, for another reason | commit and tag, here | the printed `pkgmgr release --retry` |
-| A mirror, and the branch has moved on since | a released version | the printed `git push` for that mirror, then the printed `pkgmgr release --retry` |
+| A mirror, and the branch has moved on since | a released version | the printed `git push`, then the printed `pkgmgr release --retry`; when the mirror has another tag of that name, the next version |
 | Only `latest` | a finished release, exit code 0 | the printed git commands |
 | The push, and you have committed since | commit and tag, here | the `git push` that `pkgmgr release --retry` prints |
 | The upload | a released version | the printed `pkgmgr publish`, or `pkgmgr release --retry --close` where the branch is to be closed |
-| Closing the branch | a released and published version | the printed `pkgmgr branch close` |
+| Closing the branch | a released and published version | the printed `pkgmgr branch close`, or the `git push` that deletes the branch where only origin still has it |
 
 Ctrl-C counts as a failure of the step it hits; the exit code is 130 then.
 
 When somebody switches the branch or commits while a release runs, that is never
-pushed, uploaded or closed with it.
+pushed, uploaded or closed with it: `--close` merges the released commit and no
+later one. The printed `pkgmgr release --retry --close` names the tree of its
+version, so it stops when another release is checked out by then.
 
 Only what this run has made is taken back. When somebody has put work on top of
 the release commit, or gave it a branch or tag, it stays, and the message names
 the `git revert` that takes back only the version. A file that changed after the
-release had written it, also through a hook, stays as it is, and the printed
-command asks for each part. A tag that a server has, or could have, is never
-deleted. A killed process or a power cut leaves what was made until then.
+release had written it, also through a hook, stays as it is, and so does what
+somebody else has staged; the printed command asks for each part. A tag that a
+server has, or could have, is never deleted. A killed process or a power cut
+leaves what was made until then.
 
 ---
 

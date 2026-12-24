@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -28,10 +29,13 @@ class PublishRefusedTests(unittest.TestCase):
         return code, err
 
     def test_the_printed_command_publishes_what_the_server_refused(self) -> None:
+        self.repos[1]["alias"] = "one"
+
         code, err = self._publish("--all", "--non-interactive")
 
         self.assertEqual((code, self.taken), (1, ["two", "three"]), err)
         self.assertIn("1 of 4 were not published: one.", err)
+        self.assertIn(f"go on in {os.getcwd()} with:", err)
 
         self.refused.clear()
         again = err.rpartition("  pkgmgr publish ")[2].split()
@@ -51,7 +55,8 @@ class PublishRefusedTests(unittest.TestCase):
             code, err = self._publish(*NAMES, "absent", "--non-interactive")
 
         self.assertEqual((code, self.taken), (1, ["three"]), err)
-        self.assertIn("  pkgmgr publish one two absent --non-interactive", err)
+        again = [f"github.com/acme/{name}" for name in ("one", "two", "absent")]
+        self.assertIn(f"  pkgmgr publish {' '.join(again)} --non-interactive", err)
 
     def test_one_repository_or_a_preview_needs_no_summary(self) -> None:
         for argv, code in (

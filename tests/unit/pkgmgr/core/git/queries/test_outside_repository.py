@@ -10,10 +10,16 @@ from pkgmgr.core.git.queries import (
     get_upstream_ref,
     get_upstream_remote,
 )
-from tests.support.git_sandbox import isolated_root
+from tests.support.git_sandbox import git, isolated_root
 
 
 class OutsideRepositoryTests(unittest.TestCase):
+    def test_the_root_keeps_an_odd_character_at_its_end(self) -> None:
+        folder = f"{isolated_root(self, {})}/project\u00a0"
+        git("/", "init", folder)
+
+        self.assertEqual(get_repo_root(cwd=folder), folder)
+
     def test_a_plain_folder_has_no_root_branch_commit_or_upstream(self) -> None:
         folder = isolated_root(self, {})
         for query in (
