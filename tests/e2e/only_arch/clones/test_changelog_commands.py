@@ -5,29 +5,14 @@ import runpy
 import sys
 import unittest
 
-from test_version_commands import (
-    PROJECT_ROOT,
-    _load_pkgmgr_repo_dir,
-)
+from tests.e2e._clones import cloned_pkgmgr_repo_dir
+from tests.e2e._util import PROJECT_ROOT
 
 
 class TestIntegrationChangelogCommands(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        """
-        Versuche, das pkgmgr-Repository-Verzeichnis aus der Config zu laden.
-        Wenn es im aktuellen Test-Container nicht existiert, merken wir uns
-        None und überspringen repo-spezifische Tests später sauber.
-        """
-        try:
-            repo_dir = _load_pkgmgr_repo_dir()
-        except (OSError, RuntimeError, ValueError):
-            repo_dir = None
-
-        if repo_dir is not None and not os.path.isdir(repo_dir):
-            repo_dir = None
-
-        cls.pkgmgr_repo_dir = repo_dir
+        cls.pkgmgr_repo_dir = cloned_pkgmgr_repo_dir()
 
     def _run_pkgmgr_changelog(
         self,
@@ -73,16 +58,7 @@ class TestIntegrationChangelogCommands(unittest.TestCase):
         """
         Run 'pkgmgr changelog' inside the pkgmgr repo, using the default range
         (last two SemVer tags or fallback to full history).
-
-        Wird übersprungen, wenn das pkgmgr-Repo in dieser Umgebung
-        nicht lokal vorhanden ist.
         """
-        if self.pkgmgr_repo_dir is None:
-            self.skipTest(
-                "pkgmgr repo directory not available in this environment; "
-                "skipping repo-local changelog test."
-            )
-
         self._run_pkgmgr_changelog(extra_args=[], cwd=self.pkgmgr_repo_dir)
 
     def test_changelog_explicit_range_head_history(self) -> None:
@@ -91,15 +67,7 @@ class TestIntegrationChangelogCommands(unittest.TestCase):
         Selbst wenn HEAD~5 nicht existiert, sollte der Befehl den
         GitBaseError intern behandeln und mit Exit-Code 0 beenden
         (es wird dann eine [ERROR]-Zeile gedruckt).
-
-        Wird übersprungen, wenn das pkgmgr-Repo nicht lokal vorhanden ist.
         """
-        if self.pkgmgr_repo_dir is None:
-            self.skipTest(
-                "pkgmgr repo directory not available in this environment; "
-                "skipping repo-local changelog range test."
-            )
-
         self._run_pkgmgr_changelog(
             extra_args=["HEAD~5..HEAD"],
             cwd=self.pkgmgr_repo_dir,

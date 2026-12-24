@@ -9,6 +9,10 @@ from pkgmgr.core.repository.identifier import get_repo_identifier
 REPO_KEYS = ("provider", "account", "repository")
 
 
+def own_venv(identifier: str) -> str:
+    return os.path.expanduser(f"~/.venvs/{identifier}")
+
+
 def _place(path: str) -> str:
     folder, name = os.path.split(os.path.abspath(path))
     return os.path.join(os.path.realpath(folder), name)
@@ -47,8 +51,8 @@ def _is_command(target: str, repo, repositories_base_dir: str, all_repos) -> boo
     names = command_names(
         repo, identifier, resolve_repo_dir(repositories_base_dir, repo)
     )
-    homes = ("~/.nix-profile/bin", f"~/.venvs/{identifier}/bin")
-    folders = [*os.get_exec_path(), *map(os.path.expanduser, homes)]
+    homes = (os.path.expanduser("~/.nix-profile"), own_venv(identifier))
+    folders = [*os.get_exec_path(), *(os.path.join(home, "bin") for home in homes)]
     places = {_place(os.path.join(f, name)) for f in folders if f for name in names}
     return target in places and not target.startswith("/usr/")
 
@@ -128,6 +132,25 @@ def _link_name(repo, repo_identifier: str) -> str:
     if "/" in name:
         name = repo.get("alias") or ""
     return "" if "/" in name else name
+
+
+def venv_link(repo, repo_identifier: str, bin_dir: str) -> str | None:
+    """
+    Args:
+        repo: Config entry of the repository.
+        repo_identifier: Its name, or its full identifier if others share the name.
+        bin_dir: the directory create_ink links into.
+
+    Returns:
+        Its link, if that leads into its own virtual environment. pip fills
+        this one when no better hook installed the repository, so the link must
+        neither hold these hooks back nor hide what they install.
+    """
+    link = os.path.join(bin_dir, _link_name(repo, repo_identifier))
+    programs = os.path.join(own_venv(repo_identifier), "bin")
+    if os.path.islink(link) and os.path.dirname(os.readlink(link)) == programs:
+        return link
+    return None
 
 
 def _link_alias(alias_name: str, link_path: str, command: str, quiet: bool) -> None:

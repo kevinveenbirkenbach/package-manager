@@ -167,14 +167,14 @@ class RefusedMainTests(PullRequestCase):
         printed = out
         released = ("rev-parse", "HEAD", "v0.0.1^{commit}")
         before = git(self.repo, *released)
-        git(self.canonical, "update-ref", "refs/heads/release", self.init)
+        git(self.canonical, "update-ref", "refs/heads/chore", self.init)
 
         self.assertNotEqual(self.run_printed(printed), 0)
         self.assertEqual(git(self.repo, *released), before)
 
-        git(self.canonical, "update-ref", "-d", "refs/heads/release")
+        git(self.canonical, "update-ref", "-d", "refs/heads/chore")
         self.assertEqual(self.run_printed(printed), 0)
-        squashed = self.land("release/v0.0.1", "main")
+        squashed = self.land("chore/release-v0.0.1", "main")
         code, out = self.finish()
 
         self.assertEqual((code, self._tip(self.canonical, TAGGED)), (0, squashed), out)

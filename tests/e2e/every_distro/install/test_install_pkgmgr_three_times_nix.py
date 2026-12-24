@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.e2e._util import run
+from tests.e2e._util import INSTALL, run
 
 
 class TestPkgmgrInstallThreeTimesNix(unittest.TestCase):
@@ -30,8 +30,4 @@ class TestPkgmgrInstallThreeTimesNix(unittest.TestCase):
 
             for i in range(1, 4):
                 print(f"\n=== RUN {i}/3 ===")
-                run(
-                    "nix run .#pkgmgr -- install pkgmgr --update --clone-mode shallow --no-verification",
-                    env=env,
-                    shell=True,
-                )
+                run(["nix", "run", ".#pkgmgr", "--", *INSTALL], env=env)

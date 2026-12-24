@@ -6,6 +6,8 @@ Installation pipeline orchestration for repositories.
 
 from __future__ import annotations
 
+import os
+import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -16,8 +18,8 @@ from pkgmgr.actions.install.layers import (
     classify_command_layer,
     layer_priority,
 )
-from pkgmgr.core.command.ink import create_ink
-from pkgmgr.core.command.resolve import resolve_command_for_repo
+from pkgmgr.core.command.ink import create_ink, venv_link
+from pkgmgr.core.command.resolve import command_names, resolve_command_for_repo
 
 
 @dataclass
@@ -41,6 +43,9 @@ class CommandResolver:
     def __init__(self, ctx: RepoContext) -> None:
         self._ctx = ctx
 
+    def _venv_link(self) -> str | None:
+        return venv_link(self._ctx.repo, self._ctx.identifier, self._ctx.bin_dir)
+
     def resolve(self) -> CommandState:
         repo = self._ctx.repo
         identifier = self._ctx.identifier
@@ -55,11 +60,37 @@ class CommandResolver:
         except SystemExit:
             cmd = None
 
-        if not cmd:
+        if not cmd or cmd == self._venv_link():
             return CommandState(command=None, layer=None)
 
         layer = classify_command_layer(cmd, repo_dir)
         return CommandState(command=cmd, layer=layer)
+
+    def resolve_after(self, installer: BaseInstaller) -> CommandState:
+        """
+        Args:
+            installer: the hook that has just installed the repository.
+
+        Returns:
+            The command it brought. An older link into the repository's own
+            virtual environment would hide that one, so it goes first. It comes
+            back when there is no other command, for example because the hook
+            wrote through the link.
+        """
+        link = self._venv_link()
+        old = os.readlink(link) if link and not self._ctx.preview else ""
+        if old:
+            os.remove(link)
+        state = self.resolve()
+        if state.command:
+            return state
+        command = installer.program(self._ctx)
+        ctx = self._ctx
+        names = command_names(ctx.repo, ctx.identifier, ctx.repo_dir)
+        works = shutil.which(old) and not command
+        if works and not any(map(shutil.which, names)):
+            os.symlink(old, link)
+        return CommandState(command=command, layer=None)
 
 
 class InstallationPipeline:
@@ -158,7 +189,7 @@ class InstallationPipeline:
                     )
                 continue
 
-            new_state = resolver.resolve()
+            new_state = resolver.resolve_after(installer)
             if new_state.command:
                 repo["command"] = new_state.command
                 create_ink(

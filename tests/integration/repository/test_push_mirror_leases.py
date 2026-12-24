@@ -24,7 +24,6 @@ from pkgmgr.cli.proxy import maybe_handle_proxy
 
 _REAL_RUN = subprocess.run
 GIT = shutil.which("git")
-SSH_KEYGEN = shutil.which("ssh-keygen")
 
 
 def git(cwd: str, *args: str) -> str:
@@ -35,7 +34,7 @@ def git(cwd: str, *args: str) -> str:
 
 def keygen(path: Path) -> None:
     _REAL_RUN(
-        [SSH_KEYGEN, "-q", "-t", "ed25519", "-N", "", "-f", str(path)],
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(path)],
         check=True,
     )
 
@@ -44,7 +43,6 @@ def ssh_url(path: str) -> str:
     return f"t@localhost:{path}"
 
 
-@unittest.skipUnless(GIT and SSH_KEYGEN, "git and ssh-keygen sign the commits")
 class SignedRemotesCase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

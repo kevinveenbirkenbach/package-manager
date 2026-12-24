@@ -26,7 +26,16 @@ pkgmgr install --all --preview
 For each selected repository `install` clones it when its directory is
 missing, compares it with the `verified` entry of its config, and then
 installs it. Six installers exist, in this order of preference: Makefile,
-Arch PKGBUILD, Debian control, RPM spec, Nix flake and Python.
+Arch PKGBUILD, Debian control, RPM spec, Nix flake and Python. A Makefile
+without an `install` target does not count, and neither does a
+`pyproject.toml` that only holds settings of tools.
+
+When an installer fails, the next one takes over. Python uses the pip that
+`PKGMGR_PIP` names, else the virtual environment pkgmgr runs in, else
+`~/.venvs/NAME`. Only from the last one it links the command, unless the config,
+the PATH or the folder of the links has one already. That link does not count as
+installed: the next `install` or `update` starts with the preferred installer
+again.
 
 When the comparison fails, `install` asks whether to go on. Without a yes it
 skips the repository. See

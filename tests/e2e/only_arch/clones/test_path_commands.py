@@ -21,8 +21,14 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 
+from tests.e2e._clones import clone_all_once
+
 
 class TestPathCommandsE2E(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        clone_all_once()
+
     def _run_pkgmgr_path(self, argv_tail: list[str]) -> str:
         """
         Helper to run `pkgmgr path ...` via main.py and return stdout.

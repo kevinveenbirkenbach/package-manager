@@ -12,7 +12,7 @@ import runpy
 import sys
 import unittest
 
-from test_version_commands import _load_pkgmgr_repo_dir
+from tests.e2e._clones import cloned_pkgmgr_repo_dir
 
 
 class TestIntegrationMakeCommands(unittest.TestCase):
@@ -22,8 +22,7 @@ class TestIntegrationMakeCommands(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        # Reuse the helper from the version tests to locate the pkgmgr repo
-        cls.pkgmgr_repo_dir = _load_pkgmgr_repo_dir()
+        cls.pkgmgr_repo_dir = cloned_pkgmgr_repo_dir()
 
     def _run_pkgmgr_make(self, extra_args: list[str]) -> None:
         """

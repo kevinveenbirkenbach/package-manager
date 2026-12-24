@@ -24,64 +24,8 @@ import runpy
 import sys
 import unittest
 
-from pkgmgr.core.config.load import load_config
-
-# Resolve project root (the repo where main.py lives, e.g. /src)
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-CONFIG_PATH = os.path.join(PROJECT_ROOT, "config", "config.yaml")
-
-
-def _load_pkgmgr_repo_dir() -> str:
-    """
-    Load the merged configuration (defaults + user config) and determine
-    the directory of the package-manager repository managed by pkgmgr.
-
-    We keep this lookup deliberately flexible to avoid depending on
-    specific provider/account values. We match either
-
-        repository == "package-manager"  OR
-        alias == "pkgmgr"
-
-    and then derive the repository directory from either an explicit
-    'directory' field or from the base repositories directory plus
-    provider/account/repository.
-    """
-    cfg = load_config(CONFIG_PATH) or {}
-
-    directories = cfg.get("directories", {})
-    base_repos_dir = os.path.expanduser(directories.get("repositories", ""))
-
-    candidates: list[dict] = cfg.get("repositories", []) or []
-    for repo in candidates:
-        repo_name = (repo.get("repository") or "").strip()
-        alias = (repo.get("alias") or "").strip()
-
-        if repo_name == "package-manager" or alias == "pkgmgr":
-            # Prefer an explicit directory if present.
-            repo_dir = repo.get("directory")
-            if not repo_dir:
-                provider = (repo.get("provider") or "").strip()
-                account = (repo.get("account") or "").strip()
-
-                # Best-effort reconstruction of the directory path.
-                if provider and account and repo_name:
-                    repo_dir = os.path.join(
-                        base_repos_dir, provider, account, repo_name
-                    )
-                elif repo_name:
-                    # Fallback: place directly under the base repo dir
-                    repo_dir = os.path.join(base_repos_dir, repo_name)
-                else:
-                    # If we still have nothing usable, skip this entry.
-                    continue
-
-            return os.path.expanduser(repo_dir)
-
-    raise RuntimeError(
-        "Could not locate a 'package-manager' repository entry in the merged "
-        "configuration (no entry with repository='package-manager' or "
-        "alias='pkgmgr' found)."
-    )
+from tests.e2e._clones import cloned_pkgmgr_repo_dir
+from tests.e2e._util import PROJECT_ROOT
 
 
 class TestIntegrationVersionCommands(unittest.TestCase):
@@ -96,7 +40,7 @@ class TestIntegrationVersionCommands(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         # Determine the package-manager repo directory from the merged config
-        cls.pkgmgr_repo_dir = _load_pkgmgr_repo_dir()
+        cls.pkgmgr_repo_dir = cloned_pkgmgr_repo_dir()
 
     # ------------------------------------------------------------------
     # Helper

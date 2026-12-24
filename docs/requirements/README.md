@@ -7,3 +7,4 @@ One feature per document, numbered in order of creation.
 - [003 - Every command explains itself](003-every-command-explains-itself.md)
 - [004 - Base images are pinned by digest](004-pinned-base-images.md)
 - [005 - A release goes through a pull request](005-release-through-a-pull-request.md)
+- [006 - End-to-end tests in six minutes](006-end-to-end-tests-in-six-minutes.md)

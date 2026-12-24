@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from pkgmgr.actions.branch.default_ref import ALWAYS_PROTECTED
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 from pkgmgr.core.credentials.types import CredentialError
 from pkgmgr.core.git.urls import parse_repo_from_git_url
@@ -16,6 +17,29 @@ GITHUB_API = "https://api.github.com"
 PAGE_SIZE = 100
 TIMEOUT_S = 10
 BUDGET_S = 60
+ALL_BRANCHES = "~ALL"
+LEFT_OUT = ("always", "exempt")
+RULES_QUERY = """query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    refs(refPrefix: "refs/heads/", first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        name
+        branchProtectionRule { id }
+        refUpdateRule { pattern }
+        rules(first: 100) {
+          pageInfo { hasNextPage }
+          nodes {
+            repositoryRuleset {
+              databaseId
+              conditions { refName { include } }
+            }
+          }
+        }
+      }
+    }
+  }
+}"""
 
 
 @dataclass
@@ -27,7 +51,8 @@ class ForgeFacts:
         merged_heads: head SHA of a merged PR -> the branch it was merged
             into -> PR number.
         open_heads: head branch name of an open PR -> PR number.
-        protected: branch names protected on any of the remotes.
+        protected: branch names protected on any of the remotes. A rule for
+            all branches that leaves the user of the token out protects none.
         unavailable: why the facts could not be fetched, or None.
     """
 
@@ -60,14 +85,18 @@ def github_slugs(remote_urls: dict[str, str]) -> list[tuple[str, str]]:
     return slugs
 
 
+def _check_budget(deadline: float) -> None:
+    if time.monotonic() > deadline:
+        raise HttpError(status=0, message=f"budget of {BUDGET_S}s exceeded")
+
+
 def _pages(
     http: HttpClient, headers: dict[str, str], url: str, deadline: float
 ) -> list[dict]:
     items: list[dict] = []
     page = 1
     while True:
-        if time.monotonic() > deadline:
-            raise HttpError(status=0, message=f"budget of {BUDGET_S}s exceeded")
+        _check_budget(deadline)
         resp = http.request_json(
             "GET", f"{url}&per_page={PAGE_SIZE}&page={page}", headers=headers
         )
@@ -76,6 +105,106 @@ def _pages(
         if len(batch) < PAGE_SIZE:
             return items
         page += 1
+
+
+def _sources(node: dict, withheld: bool) -> list[dict | None]:
+    """
+    Args:
+        node: a branch of the answer to RULES_QUERY.
+        withheld: whether GitHub refused a part of it. It refuses the
+            branchProtectionRule of a protected branch to all but admins.
+
+    Returns:
+        The ruleset behind every rule that holds for the branch. None stands
+        for a classic protection, a ruleset the token cannot see and all that
+        the answer leaves out.
+    """
+    rules = node["rules"]
+    classic = node["branchProtectionRule"] or node["refUpdateRule"]
+    unknown = withheld or classic or rules["pageInfo"]["hasNextPage"]
+    sources = [rule["repositoryRuleset"] for rule in rules["nodes"]]
+    return [*sources, None] if unknown else sources
+
+
+def _rulesets(
+    http: HttpClient, headers: dict[str, str], slug: tuple[str, str], deadline: float
+) -> dict[str, list[dict | None]]:
+    """
+    Args:
+        http: the client.
+        headers: the headers with the token.
+        slug: owner and name of the repository.
+        deadline: when the budget ends.
+
+    Returns:
+        Each branch with what _sources returns for it.
+    """
+    found: dict[str, list[dict | None]] = {}
+    variables = {"owner": slug[0], "name": slug[1], "after": None}
+    while True:
+        _check_budget(deadline)
+        resp = http.request_json(
+            "POST",
+            f"{GITHUB_API}/graphql",
+            headers=headers,
+            payload={"query": RULES_QUERY, "variables": variables},
+        )
+        answer = json.loads(resp.text)
+        refs = answer["data"]["repository"]["refs"]
+        withheld = {error["path"][3] for error in answer.get("errors", [])}
+        for index, node in enumerate(refs["nodes"]):
+            found[node["name"]] = _sources(node, index in withheld)
+        if not refs["pageInfo"]["hasNextPage"]:
+            return found
+        variables["after"] = refs["pageInfo"]["endCursor"]
+
+
+def _general(found: dict[str, list[dict | None]]) -> set[int]:
+    """
+    Args:
+        found: the answer of _rulesets.
+
+    Returns:
+        The numbers of the rulesets for ALL_BRANCHES.
+    """
+    return {
+        ruleset["databaseId"]
+        for rulesets in found.values()
+        for ruleset in filter(None, rulesets)
+        if ALL_BRANCHES in ruleset["conditions"]["refName"]["include"]
+    }
+
+
+def _left_open(
+    http: HttpClient, headers: dict[str, str], slug: tuple[str, str], deadline: float
+) -> set[str]:
+    """
+    Args:
+        http: the client.
+        headers: the headers with the token.
+        slug: owner and name of the repository.
+        deadline: when the budget ends.
+
+    Returns:
+        The branches held only by rules for ALL_BRANCHES that leave the user of
+        the token out; none when GitHub does not tell.
+    """
+    try:
+        found = _rulesets(http, headers, slug, deadline)
+        passed = set()
+        for number in _general(found):
+            _check_budget(deadline)
+            url = f"{GITHUB_API}/repos/{slug[0]}/{slug[1]}/rulesets/{number}"
+            resp = http.request_json("GET", url, headers=headers)
+            if json.loads(resp.text)["current_user_can_bypass"] in LEFT_OUT:
+                passed.add(number)
+        return {
+            name
+            for name, rulesets in found.items()
+            if rulesets and all(r and r["databaseId"] in passed for r in rulesets)
+        }
+    except (HttpError, ValueError, LookupError, TypeError):
+        return set()
 
 
 def fetch_forge_facts(remote_urls: dict[str, str]) -> ForgeFacts:
@@ -128,10 +257,13 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
                     merged[pr["base"]["ref"]] = pr["number"]
                 elif pr["state"] == "open":
                     facts.open_heads[pr["head"]["ref"]] = pr["number"]
-            for branch in _pages(
+            branches = _pages(
                 http, headers, f"{base}/branches?protected=true", deadline
-            ):
-                facts.protected.add(branch["name"])
+            )
+            names = {branch["name"] for branch in branches}
+            if names.difference(ALWAYS_PROTECTED):
+                names -= _left_open(http, headers, (owner, name), deadline)
+            facts.protected |= names
         except (HttpError, ValueError, KeyError, TypeError) as exc:
             return ForgeFacts(
                 unavailable=f"GitHub API failed for {owner}/{name}: {exc}"

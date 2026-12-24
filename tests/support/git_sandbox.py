@@ -4,7 +4,12 @@ import os
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import NamedTuple
 from unittest.mock import patch
+
+from pkgmgr.core.git.run import SCAN_FLAGS
 
 AUTHOR = {
     "GIT_AUTHOR_NAME": "t",
@@ -12,6 +17,8 @@ AUTHOR = {
     "GIT_COMMITTER_NAME": "t",
     "GIT_COMMITTER_EMAIL": "t@example.org",
 }
+START = 1_700_000_000
+GITLINK = "160000 "
 
 
 def git(cwd: str, *args: str) -> str:
@@ -118,3 +125,81 @@ def isolated_root(case: unittest.TestCase, env: dict[str, str]) -> str:
     environ.start()
     case.addCleanup(environ.stop)
     return root
+
+
+class Commit(NamedTuple):
+    """
+    Attributes:
+        name: how later commits and the caller call it.
+        parents: the names of its parents.
+        files: path -> content; content that starts with GITLINK is a
+            submodule commit.
+        minute: its commit date in minutes after START.
+    """
+
+    name: str
+    parents: list[str]
+    files: dict[str, str]
+    minute: int
+
+
+def _change(path: str, content: str) -> str:
+    if content.startswith(GITLINK):
+        return f"M {content} {path}\n"
+    return f"M 100644 inline {path}\ndata {len(content.encode())}\n{content}\n"
+
+
+def add_history(repo: str, commits: list[Commit]) -> dict[str, str]:
+    """
+    Args:
+        repo: the repository that gets the commits; no branch moves.
+        commits: the commits, each after its parents.
+
+    Returns:
+        The id of each commit by its name.
+    """
+    marks = {commit.name: place for place, commit in enumerate(commits, 1)}
+    stream = []
+    for commit in commits:
+        words = ["from", *["merge"] * len(commit.parents)]
+        stream += [
+            f"commit refs/import/all\nmark :{marks[commit.name]}\n",
+            f"committer t <t@example.org> {START + 60 * commit.minute} +0000\n",
+            f"data {len(commit.name.encode())}\n{commit.name}\n",
+            "" if commit.parents else f"from {'0' * 40}\n",
+            *(f"{w} :{marks[p]}\n" for w, p in zip(words, commit.parents)),
+            *(_change(path, content) for path, content in commit.files.items()),
+        ]
+    listing = os.path.join(repo, ".git", "import-marks")
+    subprocess.run(
+        ["git", "fast-import", "--quiet", "--force", f"--export-marks={listing}"],
+        cwd=repo,
+        input="".join(stream).encode(),
+        check=True,
+        capture_output=True,
+    )
+    with open(listing, encoding="utf-8") as fh:
+        ids = dict(line.split() for line in fh)
+    subprocess.run(["git", "update-ref", "-d", "refs/import/all"], cwd=repo, check=True)
+    return {name: ids[f":{mark}"] for name, mark in marks.items()}
+
+
+@contextmanager
+def git_calls() -> Iterator[list[tuple[list[str], dict[str, str] | None]]]:
+    """
+    Yields:
+        The arguments, without SCAN_FLAGS, and the environment of each git
+        process started so far.
+    """
+    calls: list[tuple[list[str], dict[str, str] | None]] = []
+    real = subprocess.run
+
+    def _run(cmd: list[str], **options: object) -> object:
+        if cmd[0] == "git":
+            scan = cmd[1 : len(SCAN_FLAGS) + 1] == list(SCAN_FLAGS)
+            args = cmd[len(SCAN_FLAGS) + 1 :] if scan else cmd[1:]
+            calls.append((args, options.get("env")))
+        return real(cmd, **options)
+
+    with patch.object(subprocess, "run", _run):
+        yield calls

@@ -13,6 +13,7 @@ from pkgmgr.core.git.queries import get_upstream_remote, list_tags
 from pkgmgr.core.version.semver import SemVer, find_latest_version
 
 MAIN_BRANCHES = ("main", "master")
+LITERAL = "--literal-pathspecs"
 
 
 def ensure_clean_and_synced(*, preview: bool = False) -> None:
@@ -98,7 +99,7 @@ def ensure_inputs_tracked(expected: str | None, files: list[str]) -> None:
     """
     if expected is None or not files:
         return
-    untracked = run(["ls-files", "--others", "--", *files])
+    untracked = run([LITERAL, "ls-files", "--others", "--", *files])
     if untracked:
         raise RuntimeError(
             f"Release inputs not in the audited tree {expected}:\n{untracked}\n"
@@ -116,7 +117,7 @@ def ensure_no_edits(files: list[str]) -> None:
         that would be staged with the version, or it is left from a try that
         failed.
     """
-    edited = run(["diff", "--name-only", "--", *files]) if files else ""
+    edited = run([LITERAL, "diff", "--name-only", "--", *files]) if files else ""
     if edited:
         raise RuntimeError(
             "The release reads or writes these files, and they have changes that are "

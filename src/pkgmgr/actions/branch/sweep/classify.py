@@ -21,7 +21,7 @@ from .model import (
     Tracking,
     Worktree,
 )
-from .probes import _describe, _du_bytes, _git
+from .probes import ANY_REMOTE, _answers, _describe, _du_bytes, _git
 from .worktrees import (
     SUBMODULES,
     _linked_meta,
@@ -31,6 +31,11 @@ from .worktrees import (
 )
 
 NO_TRACKING = (None, None, None, False)
+
+
+def _held_by(repo: Repo, sha: str, ref: str) -> bool:
+    known = _answers(repo).history.holds(ref, sha)
+    return _is_ancestor(sha, ref, repo.repo) if known is None else known
 
 
 def _is_ancestor(sha: str, ref: str, repo_root: str) -> bool:
@@ -47,13 +52,13 @@ def _in_line(repo: Repo, sha: str) -> str | None:
     for line, (tip, first_parent) in repo.lines.items():
         if sha == tip:
             continue
-        if sha in first_parent or _is_ancestor(sha, line, repo.repo):
+        if sha in first_parent or _held_by(repo, sha, line):
             return line
     return None
 
 
 def _merged_by(repo: Repo, sha: str) -> str | None:
-    if sha not in repo.first_parent and _is_ancestor(sha, repo.default, repo.repo):
+    if sha not in repo.first_parent and _held_by(repo, sha, repo.default):
         return "ancestor"
     line = _in_line(repo, sha)
     if line:
@@ -65,20 +70,35 @@ def _merged_by(repo: Repo, sha: str) -> str | None:
     return f"pr#{number}" if number else None
 
 
+def _cherry(repo: Repo, sha: str) -> str:
+    return _git(["cherry", END_OF_OPTIONS, repo.default, sha], repo.repo)
+
+
 def _patch_merged(repo: Repo, sha: str) -> bool:
-    cherry = _git(["cherry", END_OF_OPTIONS, repo.default, sha], repo.repo).splitlines()
-    if not cherry or any(not line.startswith("- ") for line in cherry):
+    answers = _answers(repo)
+    outside = answers.history.beyond(sha, repo.default)
+    if sha in answers.unlike or outside == set():
         return False
-    outside = set(
-        _git(["rev-list", END_OF_OPTIONS, f"{repo.default}..{sha}"], repo.repo).split()
-    )
-    return outside == {line[2:] for line in cherry}
+    call = answers.cherries.get(sha)
+    cherry = (call.result() if call else _cherry(repo, sha)).splitlines()
+    if {line[:2] for line in cherry} != {"- "}:
+        return False
+    return (outside or _outside(repo, sha)) == {line[2:] for line in cherry}
+
+
+def _outside(repo: Repo, sha: str) -> set[str]:
+    span = f"{repo.default}..{sha}"
+    return set(_git(["rev-list", END_OF_OPTIONS, span], repo.repo).split())
 
 
 def _last_activity(
     repo: Repo, shas: list[str], tree: Worktree | None, changed: list[str]
 ) -> int:
-    stamps = [int(_git(["log", "-1", "--format=%ct", sha], repo.repo)) for sha in shas]
+    dates = _answers(repo).history.dates
+    stamps = [
+        dates.get(sha) or int(_git(["log", "-1", "--format=%ct", sha], repo.repo))
+        for sha in shas
+    ]
     if tree and os.path.isfile(os.path.join(tree.path, ".git")):
         with open(os.path.join(tree.path, ".git"), encoding="utf-8") as fh:
             index = os.path.join(fh.read().strip().removeprefix("gitdir: "), "index")
@@ -126,20 +146,19 @@ def _count_unpushed(c: Candidate, unmerged: list[str]) -> None:
     if not (unmerged and head):
         return
     tips = {sha for shas in c.snapshot[1].values() for sha in shas.values()}
-    c.item.unpushed = (
-        0
-        if head in tips
-        else int(_git(["rev-list", "--count", head, "--not", "--remotes"], c.repo.repo))
-    )
+    if head in tips:
+        c.item.unpushed = 0
+        return
+    known = _answers(c.repo).history.count([head], ANY_REMOTE)
+    args = ["rev-list", "--count", head, "--not", "--remotes"]
+    c.item.unpushed = int(_git(args, c.repo.repo)) if known is None else known
 
 
 def _unmerged_reason(repo: Repo, tips: list[str]) -> str:
-    own = int(
-        _git(
-            ["rev-list", "--count", END_OF_OPTIONS, *tips, f"^{repo.default}"],
-            repo.repo,
-        )
-    )
+    own = _answers(repo).history.count(tips, repo.default)
+    if own is None:
+        args = ["rev-list", "--count", END_OF_OPTIONS, *tips, f"^{repo.default}"]
+        own = int(_git(args, repo.repo))
     return f"unmerged: {own} commits not in {repo.default}" if own else "no own commits"
 
 
@@ -354,7 +373,7 @@ def _local_actions(c: Candidate) -> list[str]:
 def _ancestor_action(repo: Repo, item: Item) -> list[str]:
     targets = [repo.default, *repo.lines]
     try:
-        ancestor = any(_is_ancestor(item.local_sha, ref, repo.repo) for ref in targets)
+        ancestor = any(_held_by(repo, item.local_sha, ref) for ref in targets)
     except GitRunError as exc:
         raise MergeCheckError(_describe(exc)) from exc
     if ancestor:

@@ -182,6 +182,17 @@ class PrepareTests(PullRequestCase):
 
         self.assertEqual(self.prepare()[0], 0)
 
+    def test_a_file_name_is_no_pattern_that_hides_others(self) -> None:
+        self._write({":!*.spec": "Version: 0.0.0\n"})
+        git(self.repo, "--literal-pathspecs", "add", ":!*.spec")
+        self.commit()
+        Path(self.repo, ":!*.spec").unlink()
+
+        code, out = self.prepare()
+
+        self.assertEqual((code, self._staged()), (1, []), out)
+        self.assertIn("\n:!*.spec\n", out)
+
     def test_unfinished_edits_are_not_staged(self) -> None:
         self._write({"pyproject.toml": f"{PYPROJECT}keywords = []\n"})
 

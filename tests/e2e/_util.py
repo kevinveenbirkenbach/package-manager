@@ -1,12 +1,22 @@
 import subprocess
+from pathlib import Path
+
+PROJECT_ROOT = str(Path(__file__).resolve().parents[2])
+INSTALL = [
+    "install",
+    "pkgmgr",
+    "--update",
+    "--clone-mode",
+    "shallow",
+    "--no-verification",
+]
 
 
-def run(cmd, *, cwd=None, env=None, shell=False) -> str:
+def run(cmd, *, cwd=None, env=None) -> str:
     proc = subprocess.run(
         cmd,
         cwd=cwd,
         env=env,
-        shell=shell,
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.21.0
+Version:        2.22.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,27 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Wed Dec 23 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.22.0-1
+- Changed:
+
+- - Branch: *branch cleanup* and *branch tree* are 4 to 5 times as fast
+- - Install: a Makefile without *install* no longer hides the Python package
+- - Install: a *pyproject.toml* with only tool settings is not given to pip
+- - Release: the hint for a closed *main* names a branch *chore/release-TAG*
+
+- Fixed:
+
+- - Branch: *cleanup* works again where a GitHub rule locks all branches
+- - Release: a file named like a pattern no longer hides unsaved changes
+
+- Upgrade notes:
+
+- - *install* and *update* now set up Python packages they passed over before
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Branch, Install, Release
+
 * Wed Dec 23 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.21.0-1
 - Added:
 

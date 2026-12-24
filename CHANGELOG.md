@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.22.0] - 2026-12-23
+
+Changed:
+
+- Branch: *branch cleanup* and *branch tree* are 4 to 5 times as fast
+- Install: a Makefile without *install* no longer hides the Python package
+- Install: a *pyproject.toml* with only tool settings is not given to pip
+- Release: the hint for a closed *main* names a branch *chore/release-TAG*
+
+Fixed:
+
+- Branch: *cleanup* works again where a GitHub rule locks all branches
+- Release: a file named like a pattern no longer hides unsaved changes
+
+Upgrade notes:
+
+- *install* and *update* now set up Python packages they passed over before
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): Branch, Install, Release
+
 ## [2.21.0] - 2026-12-23
 
 Added:

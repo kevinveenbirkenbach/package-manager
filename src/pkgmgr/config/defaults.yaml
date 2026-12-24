@@ -625,7 +625,7 @@ repositories:
   description: Reveal.js presentation of Infinito.Nexus with a deck each for users, investors, customers and developers.
   homepage: https://github.com/kevinveenbirkenbach/infinito-presentation
   repository: infinito-presentation
-  # Exception: its make install needs docker-compose, so --all has to skip it.
+  # Exception: a web page to serve and no program, so --all skips it.
   ignore: true
   verified:
     gpg_keys:
