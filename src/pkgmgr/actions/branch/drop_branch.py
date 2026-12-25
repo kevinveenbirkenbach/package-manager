@@ -10,6 +10,7 @@ from pkgmgr.core.git.commands import (
 )
 from pkgmgr.core.git.queries import get_current_branch
 from pkgmgr.core.prompt import confirmed
+from pkgmgr.core.text import visible
 
 from .tips import feature_branch, local_tip, only_here, origin_tip, require_tip
 
@@ -25,24 +26,21 @@ def _question(branch: str, remote: str | None, lost: int) -> str:
         if lost
         else "All its commits are on another branch or tag as well."
     )
-    return f"Delete branch '{branch}' {where} without merging it? {fate}"
+    return f"Delete branch {branch!r} {where} without merging it? {fate}"
 
 
 def drop_branch(
     name: str | None,
     base_branch: str = "main",
-    fallback_base: str = "master",
     cwd: str = ".",
     force: bool = False,
 ) -> None:
     """
-    Delete a branch locally and on origin without merging it.
-
     Args:
         name: the branch, or None for the one checked out, which switches to
             the base branch first.
-        base_branch: the branch that is never deleted.
-        fallback_base: the base when base_branch does not exist.
+        base_branch: the branch that is never deleted, as feature_branch takes
+            it.
         cwd: any directory inside the repository.
         force: skip the question.
 
@@ -51,7 +49,7 @@ def drop_branch(
             when it has commits that exist only here, or origin has some the
             local branch lacks.
     """
-    branch, base = feature_branch(name, (base_branch, fallback_base), cwd)
+    branch, base = feature_branch(name, base_branch, cwd)
     tip = local_tip(branch, cwd)
     remote = origin_tip(branch, tip, cwd)
     unpushed = only_here(branch, tip, remote, cwd)
@@ -59,7 +57,7 @@ def drop_branch(
         raise RuntimeError(
             f"Branch {branch!r} has {_commits(unpushed)} only on this computer. Push "
             "or merge it first. To throw the work away: "
-            f"git branch -D -- {shlex.quote(branch)}"
+            f"git branch -D -- {visible(shlex.quote(branch))}"
         )
     if not force and not confirmed(
         _question(branch, remote, only_here(branch, tip, None, cwd))
@@ -75,6 +73,4 @@ def drop_branch(
     try:
         delete_remote_branch("origin", branch, remote, cwd=cwd)
     except GitDeleteRemoteBranchError as exc:
-        raise RuntimeError(
-            f"Branch {branch!r} is deleted here, but stays on origin: {exc}"
-        ) from exc
+        raise RuntimeError(f"Branch {branch!r} is deleted here. {exc}") from exc

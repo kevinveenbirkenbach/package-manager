@@ -8,7 +8,6 @@ PKGMGR_NIX_USERS_SH=1
 NIX_UID=30000
 NIX_GID=30000
 
-# Ensure Nix build group and users exist (build-users-group = nixbld) - root only
 ensure_nix_build_group() {
   if ! getent group nixbld >/dev/null 2>&1; then
     echo "[init-nix] Creating group 'nixbld'..."
@@ -21,6 +20,21 @@ ensure_nix_build_group() {
       useradd -r -g nixbld -G nixbld -s /usr/sbin/nologin "nixbld$i"
     fi
   done
+}
+
+refuse_foreign_build_group() {
+  local gid
+  getent group nixbld >/dev/null || return 0
+  gid="$(getent group nixbld | cut -d: -f3)"
+  if [[ "${gid}" == "${NIX_GID}" || -v NIX_BUILD_GROUP_ID ]]; then
+    return 0
+  fi
+  {
+    echo "[init-nix] ERROR: The group nixbld exists with the GID ${gid}, and the installer of Nix does not take it."
+    echo "[init-nix] When nothing else on this computer uses it, remove it and its build users, then install again:"
+    echo "[init-nix]   getent group nixbld | grep -owE 'nixbld[0-9]+' | sudo xargs -r -n1 userdel; sudo groupdel nixbld"
+  } >&2
+  return 1
 }
 
 ensure_nix_user() {
@@ -58,7 +72,6 @@ require_fixed_nix_ids() {
   fi
 }
 
-# Container-only helper: /nix ownership + perms for single-user install as 'nix'
 ensure_nix_store_dir_for_container_user() {
   if [[ ! -d /nix ]]; then
     echo "[init-nix] Creating /nix with owner nix:nixbld..."
@@ -75,7 +88,6 @@ ensure_nix_store_dir_for_container_user() {
   fi
 }
 
-# Container-only helper: make nix profile executable/traversable for non-root
 ensure_container_profile_perms() {
   if [[ -d /home/nix ]]; then
     chmod o+rx /home/nix 2>/dev/null || true

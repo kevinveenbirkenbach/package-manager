@@ -170,8 +170,6 @@ def _update_files(
       The effective release message and the Cargo files that were updated.
     """
     preview = options.preview
-    # Exception: the changelog refuses a message its lint rejects; it goes first,
-    # so that a refused release leaves no version behind.
     changelog_message = update_changelog(
         options.changelog_path,
         version,
@@ -280,7 +278,6 @@ def _release_impl(options: ReleaseOptions) -> Released:
     refuse_unsafe_config(".")
     _refuse_closed_main(branch, options)
     ensure_clean_and_synced(preview=options.preview)
-    # Exception: the pull can bring the rule that closes main, so ask once more.
     _refuse_closed_main(branch, options)
     ensure_tree("HEAD", options.expect_tree)
 

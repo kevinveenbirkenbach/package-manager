@@ -6,6 +6,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from pkgmgr.actions.gc.graphs import drop_graphs
 from pkgmgr.actions.worktree.hooks import FINI_HOOK, hook_command, run_hook
+from pkgmgr.core.git.commands import delete_remote_branch
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.queries import push_hazards
 from pkgmgr.core.git.run import SCAN_FLAGS
@@ -146,9 +147,6 @@ def _changed_by_hook(repo: Repo, item: Item) -> str | None:
 
 def _drop_branch_config(repo_root: str, branch: str) -> str | None:
     """
-    Remove a deleted branch's `branch.<name>` section, as `branch -D` does,
-    from the config file in the repository's own git common dir.
-
     Args:
         repo_root: main worktree root of the repository.
         branch: the deleted branch; a missing section is no error.
@@ -254,17 +252,7 @@ def _delete_remotes(repo: Repo, item: Item) -> None:
     for remote, sha in item.remotes.items():
         if f"{REMOTE_BRANCH}{remote}" not in item.actions:
             continue
-        probes.run(
-            [
-                *SCAN_FLAGS,
-                "push",
-                f"--force-with-lease=refs/heads/{item.branch}:{sha}",
-                "--",
-                remote,
-                f":refs/heads/{item.branch}",
-            ],
-            cwd=repo.repo,
-        )
+        delete_remote_branch(remote, item.branch, sha, cwd=repo.repo, flags=SCAN_FLAGS)
 
 
 def _execute(repo: Repo, item: Item) -> str:
@@ -304,9 +292,6 @@ def execute(repo: Repo, item: Item) -> None:
 
 def _gone(repo: Repo) -> str:
     """
-    Check that a repository planned with scope `local` is still the one
-    planned and that its targets still resolve.
-
     Args:
         repo: the planned repository.
 
@@ -378,8 +363,6 @@ def _delete_local(repo: Repo, item: Item) -> None:
 
 def _apply(repo: Repo, item: Item) -> None:
     """
-    Execute one planned item; under scope `local` without raising.
-
     Args:
         repo: the planned repository.
         item: an eligible item; under scope `local` it ends with a done,

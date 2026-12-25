@@ -57,6 +57,38 @@ class TestRepositoryCreateParsing(unittest.TestCase):
         self.assertEqual(parts.owner, "org")
         self.assertEqual(parts.name, "repo")
 
+    def test_a_host_name_of_the_ssh_config_is_taken(self) -> None:
+        parts = parse_identifier("git@github_work:sam/tool.git")
+        self.assertEqual((parts.host, parts.owner), ("github_work", "sam"))
+
+    def test_an_address_that_would_leave_its_folder_is_refused(self) -> None:
+        for address in (
+            "github.com/../repo",
+            "../owner/repo",
+            "https://github.com/../repo",
+            "git@github.com:../repo.git",
+        ):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                parse_identifier(address)
+
+    def test_a_part_that_git_would_read_as_an_option_is_refused(self) -> None:
+        for address in (
+            "-oProxyCommand=x/owner/repo",
+            "git@-oProxyCommand=x:owner/repo",
+            "github.com/-owner/repo",
+            "github.com:22x/owner/repo",
+        ):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                parse_identifier(address)
+
+    def test_a_refusal_repeats_no_token_and_no_control_character(self) -> None:
+        for address in ("https://sam:secret@host", "https://\x1b[2Jhost"):
+            with self.subTest(address=address):
+                with self.assertRaises(ValueError) as refused:
+                    parse_identifier(address)
+                self.assertNotIn("secret", str(refused.exception))
+                self.assertNotIn("\x1b", str(refused.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

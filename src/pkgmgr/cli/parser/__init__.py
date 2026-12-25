@@ -86,6 +86,7 @@ _REGISTRARS = (
         lazy("pkgmgr.cli.parser.changelog_cmd", "add_changelog_subparser"),
     ),
     (("list",), lazy("pkgmgr.cli.parser.list_cmd", "add_list_subparser")),
+    (("unsaved",), lazy("pkgmgr.cli.parser.list_cmd", "add_unsaved_subparser")),
     (("make",), lazy("pkgmgr.cli.parser.make_cmd", "add_make_subparsers")),
     (("mirror",), lazy("pkgmgr.cli.parser.mirror_cmd", "add_mirror_subparsers")),
     (("archive",), lazy("pkgmgr.cli.parser.archive_cmd", "add_archive_subparser")),

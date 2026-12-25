@@ -9,7 +9,7 @@ import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from ..text import visible
+from ..text import visible_lines
 from .errors import GitNotRepositoryError, GitRunError
 from .urls import redact_urls
 
@@ -73,19 +73,20 @@ _STRICT_ENV: contextvars.ContextVar[bool] = contextvars.ContextVar(
 )
 
 
-def _decode(output: bytes | None) -> str:
+def _decode(output: bytes | None, errors: str) -> str:
     """
     Args:
         output: git's captured output.
+        errors: what happens to bytes that are not UTF-8, "strict" or "replace".
 
     Returns:
-        It decoded as strict UTF-8 without newline translation, so a carriage
-        return in a file name stays one.
+        It decoded without newline translation, so a carriage return in a file
+        name stays one.
 
     Raises:
-        UnicodeDecodeError: The output is not UTF-8, as text mode raised it.
+        UnicodeDecodeError: The output is not UTF-8, and errors is "strict".
     """
-    return (output or b"").decode("utf-8")
+    return (output or b"").decode("utf-8", errors)
 
 
 def _is_not_repo_error(stderr: str) -> bool:
@@ -158,6 +159,48 @@ def _plain_env() -> dict[str, str]:
     return {**os.environ, "LANGUAGE": "C"}
 
 
+def _failure(
+    exc: subprocess.TimeoutExpired | subprocess.CalledProcessError,
+    cmd: list[str],
+    cmd_str: str,
+    cwd: str,
+) -> GitRunError | GitNotRepositoryError:
+    """
+    Args:
+        exc: why git gave no answer; its command becomes cmd_str.
+        cmd: the command as it was started.
+        cmd_str: the command as it may be shown.
+        cwd: the directory it ran in.
+
+    Returns:
+        The error to raise. Its texts show no password of an address and no
+        character that would steer the terminal.
+    """
+    exc.cmd = cmd_str
+    code, stdout, stderr = -1, "", ""
+    err: GitRunError | GitNotRepositoryError
+    if isinstance(exc, subprocess.TimeoutExpired):
+        err = GitRunError(f"Git command timed out in {cwd!r}: {cmd_str}")
+    else:
+        code = exc.returncode
+        stdout = visible_lines(redact_urls(_decode(exc.stdout, "replace")))
+        stderr = visible_lines(redact_urls(_decode(exc.stderr, "replace")))
+        if _is_not_repo_error(stderr):
+            err = GitNotRepositoryError(
+                f"Not a git repository: {cwd!r}\nCommand: {cmd_str}\nSTDERR:\n{stderr}"
+            )
+        else:
+            err = GitRunError(
+                f"Git command failed in {cwd!r}: {cmd_str}\n"
+                f"Exit code: {code}\n"
+                f"STDOUT:\n{stdout}\n"
+                f"STDERR:\n{stderr}"
+            )
+    err.cwd, err.cmd, err.cmd_str, err.returncode = cwd, cmd, cmd_str, code
+    err.stdout, err.stderr = stdout, stderr
+    return err
+
+
 def run(
     args: list[str],
     *,
@@ -190,12 +233,13 @@ def run(
         Its stdout without the whitespace around it, empty for a preview.
 
     Raises:
-        GitRunError: it failed or timed out. Its text, like a preview, shows no
-            password of an address, and an escape sequence in the command only as
-            a backslash escape.
+        GitRunError: it failed or timed out. Its text and that of its cause, like
+            a preview, show no password of an address, and an escape sequence in
+            the command only as a backslash escape.
+        UnicodeDecodeError: it succeeded with output that is not UTF-8.
     """
     cmd = ["git", *SCAN_FLAGS, *args] if scan else ["git"] + args
-    cmd_str = "\n".join(map(visible, redact_urls(" ".join(cmd)).split("\n")))
+    cmd_str = visible_lines(redact_urls(" ".join(cmd)))
 
     if preview:
         print(f"[PREVIEW] Would run in {cwd!r}: {cmd_str}")
@@ -222,39 +266,7 @@ def run(
             capture_output=True,
             **hardened,
         )
-    except subprocess.TimeoutExpired as exc:
-        err = GitRunError(f"Git command timed out in {cwd!r}: {cmd_str}")
-        err.cwd, err.cmd, err.cmd_str, err.returncode = cwd, cmd, cmd_str, -1
-        err.stdout, err.stderr = "", ""
-        raise err from exc
-    except subprocess.CalledProcessError as exc:
-        stderr = _decode(exc.stderr)
-        stdout = _decode(exc.stdout)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        raise _failure(exc, cmd, cmd_str, cwd) from exc
 
-        if _is_not_repo_error(stderr):
-            err = GitNotRepositoryError(
-                f"Not a git repository: {cwd!r}\nCommand: {cmd_str}\nSTDERR:\n{stderr}"
-            )
-            err.cwd = cwd
-            err.cmd = cmd
-            err.cmd_str = cmd_str
-            err.returncode = exc.returncode
-            err.stdout = stdout
-            err.stderr = stderr
-            raise err from exc
-
-        err = GitRunError(
-            f"Git command failed in {cwd!r}: {cmd_str}\n"
-            f"Exit code: {exc.returncode}\n"
-            f"STDOUT:\n{stdout}\n"
-            f"STDERR:\n{stderr}"
-        )
-        err.cwd = cwd
-        err.cmd = cmd
-        err.cmd_str = cmd_str
-        err.returncode = exc.returncode
-        err.stdout = stdout
-        err.stderr = stderr
-        raise err from exc
-
-    return _decode(result.stdout).strip(string.whitespace)
+    return _decode(result.stdout, "strict").strip(string.whitespace)

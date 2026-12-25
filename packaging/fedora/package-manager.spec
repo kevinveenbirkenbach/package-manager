@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.23.0
+Version:        2.24.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,48 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 24 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.24.0-1
+- Added:
+
+- - Unsaved: *pkgmgr unsaved* names all work that is only on this computer
+- - Unsaved: *--json* and exit code 3 tell a script the same
+
+- Changed:
+
+- - Delete: refuses a repository with a damaged branch, note or stash as well
+- - Delete: refuses one with a second repository in one of its folders
+- - Delete: refuses one with content of Git LFS or git-annex
+- - Delete: finds commits on any ref, and names that differ only in case
+- - Install: a file at the place of a link or an alias stays and is named
+- - Install: a made-up alias never takes the name of a program on the PATH
+- - Install: a failure no longer suggests to skip the verification
+- - Config: *config init* exits 1 when its folder is missing
+- - Create: refuses a host, an owner or a port that is none
+- - Create: the first commit holds every file, *MIRRORS* too
+
+- Fixed:
+
+- - Install: *sudo make install* works on a fresh Ubuntu with systemd
+- - Install: names the setting that a Python project with many folders lacks
+- - Create: finds its templates however pkgmgr was installed
+- - Update: names a package whose checkout is gone, and what to do next
+- - Branch: a deletion counts as done when no server has the branch any more
+- - Release: a printed command leaves no commit without a branch
+- - Release: a refusal in another character set ends as a normal message
+- - Release: the check of the changelog starts no program of the repository
+- - Publish: only a tag named exactly like a version counts as one
+- - Install: a *venv.py* in the current folder is not started any more
+- - Config: *config init* starts no program that a found folder names
+- - Uninstall: *make uninstall* works and says that the system package stays
+
+- Upgrade notes:
+
+- - An old group *nixbld* can stop *make install*, which names the way out
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): Unsaved, Install, Create
+
 * Thu Dec 24 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.23.0-1
 - Added:
 

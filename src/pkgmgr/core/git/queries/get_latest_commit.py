@@ -6,19 +6,13 @@ from ..run import run
 
 def get_latest_commit(cwd: str = ".") -> str | None:
     """
-    Return the latest commit hash for the repository in `cwd`.
-
-    Equivalent to:
-      git log -1 --format=%H
+    Args:
+        cwd: a folder that somebody else may have written.
 
     Returns:
-      The commit hash string, or None if it cannot be determined
-      (e.g. not a git repo, no commits, or other git failure).
+        The last commit there, None without one or when git cannot read it.
     """
     try:
-        output = run(["log", "-1", "--format=%H"], cwd=cwd)
+        return run(["log", "-1", "--format=%H"], cwd=cwd, scan=True) or None
     except GitBaseError:
         return None
-
-    output = output.strip()
-    return output or None

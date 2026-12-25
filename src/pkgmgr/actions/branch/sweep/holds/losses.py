@@ -3,25 +3,42 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+from dataclasses import dataclass
 
 from pkgmgr.core.text import visible
 
+from ..changes import listed
 from ..model import MOUNTS_UNREADABLE
-from ..probes import _git, _inside
+from ..probes import _inside
 
 MOUNTINFO = "/proc/self/mountinfo"
+CHANGED = "changed"
+NEW = "new"
+COMMITS = "commits"
+WORKTREES = "worktrees"
+IGNORED = "ignored"
+CLOSED = "closed"
+SUBMODULES = "submodules"
+STASH = "stash"
+OPERATION = "operation"
+HISTORY = "history"
+LARGE = "large"
+MOUNT = "mount"
+UNREADABLE = "unreadable"
 OCTAL = re.compile(r"\\([0-7]{3})")
 GIT_DIR_NAMES = {"HEAD", "objects", "refs"}
 IN_PROGRESS = {
     "rebase-merge": "rebase",
     "rebase-apply": "rebase or am",
     "MERGE_HEAD": "merge",
+    "MERGE_AUTOSTASH": "merge",
     "CHERRY_PICK_HEAD": "cherry-pick",
     "REVERT_HEAD": "revert",
     "sequencer": "cherry-pick or revert",
     "BISECT_START": "bisect",
+    "NOTES_MERGE_PARTIAL": "notes merge",
 }
-IGNORED = (
+IGNORED_FILES = (
     "ls-files",
     "-t",
     "--others",
@@ -33,6 +50,8 @@ IGNORED = (
 REBUILT_DIRS = {"node_modules", "__pycache__"}
 REBUILT_MARKS = {"CACHEDIR.TAG", "pyvenv.cfg"}
 BYTECODE = ".pyc"
+LIKE_A_SECRET = "looks like a secret"
+A_CHECKOUT = "is a git checkout"
 SECRET_PATTERNS = (
     ".env",
     ".env.*",
@@ -95,6 +114,24 @@ SECRET_PATTERNS = (
 )
 
 
+@dataclass(frozen=True)
+class Loss:
+    """
+    Args:
+        kind: what would be lost, one of the kinds above: CLOSED is an ignored
+            path nobody can read, HISTORY the git history of submodules, LARGE
+            the files of Git LFS or git-annex, and UNREADABLE a checkout whose
+            state nobody can tell.
+        name: the path, branch or operation as it is, so not fit for a
+            terminal; None when the kind has none.
+        text: the words for people.
+    """
+
+    kind: str
+    name: str | None
+    text: str
+
+
 def matches(name: str, patterns: tuple[str, ...]) -> bool:
     lower = name.lower()
     return any(fnmatch.fnmatchcase(lower, pattern) for pattern in patterns)
@@ -139,7 +176,7 @@ def mount_points() -> list[str] | None:
         return None
 
 
-def operation(git_dir: str) -> str | None:
+def operation(git_dir: str) -> Loss | None:
     """
     Args:
         git_dir: the worktree's own git directory.
@@ -150,7 +187,7 @@ def operation(git_dir: str) -> str | None:
     """
     return next(
         (
-            f"{name} in progress"
+            Loss(OPERATION, name, f"{name} in progress")
             for entry, name in IN_PROGRESS.items()
             if os.path.lexists(os.path.join(git_dir, entry))
         ),
@@ -158,7 +195,7 @@ def operation(git_dir: str) -> str | None:
     )
 
 
-def submodule_history(git_dir: str) -> str | None:
+def submodule_history(git_dir: str) -> Loss | None:
     """
     Args:
         git_dir: the own git directory of a checkout.
@@ -170,10 +207,11 @@ def submodule_history(git_dir: str) -> str | None:
     modules = os.path.join(git_dir, "modules")
     if not os.path.isdir(modules):
         return None
-    return f"nothing checks the history of present or removed submodules in {modules}"
+    text = f"nothing checks the history of present or removed submodules in {modules}"
+    return Loss(HISTORY, modules, text)
 
 
-def mounted(tree: str) -> str | None:
+def mounted(tree: str) -> Loss | None:
     """
     Args:
         tree: the root of a worktree about to be removed.
@@ -184,38 +222,42 @@ def mounted(tree: str) -> str | None:
     """
     points = mount_points()
     if points is None:
-        return MOUNTS_UNREADABLE
+        return Loss(MOUNT, None, MOUNTS_UNREADABLE)
     inside = next((point for point in points if _inside(point, tree)), None)
-    return f"{inside} is a mount point" if inside else None
+    return Loss(MOUNT, inside, f"{inside} is a mount point") if inside else None
 
 
-def ignored(tree: str, disposable: list[str]) -> list[str]:
+def ignored(tree: str, disposable: list[str]) -> list[Loss]:
     """
     Args:
         tree: the root of a worktree about to be removed.
         disposable: ignored paths, relative to tree, that may go.
 
     Returns:
-        The ignored paths nothing brings back, one entry per ignored file or
-        directory git lists: a secret's name outside a cache or dependency
-        directory, a git directory, or an entry that cannot be read.
+        The ignored paths nothing brings back, at most one entry per ignored
+        file or directory git lists: a secret's name outside a cache or dependency
+        directory or a git directory, both IGNORED, or an entry that cannot be
+        read, which is CLOSED.
 
     Raises:
         GitBaseError: when git cannot list the ignored paths.
         UnicodeDecodeError: when one of their names is not UTF-8.
     """
-    records = _git(list(IGNORED), tree).split("\0")
-    paths = sorted(record[2:].rstrip("/") for record in records if record)
+    paths = sorted(path.rstrip("/") for path in listed(tree, IGNORED_FILES))
     found = (_loss(tree, path, disposable) for path in paths if path not in disposable)
-    return [visible(loss) for loss in found if loss]
+    return list(dict.fromkeys(loss for loss in found if loss))
 
 
-def _loss(tree: str, relative: str, disposable: list[str]) -> str | None:
+def _named(kind: str, path: str, why: str) -> Loss:
+    return Loss(kind, path, visible(f"{path} {why}"))
+
+
+def _loss(tree: str, relative: str, disposable: list[str]) -> Loss | None:
     full = os.path.join(tree, relative)
     if os.path.islink(full):
         return None
     if is_secret(os.path.basename(relative)):
-        return f"{relative} looks like a secret"
+        return _named(IGNORED, relative, LIKE_A_SECRET)
     return _loss_below(tree, full, disposable) if os.path.isdir(full) else None
 
 
@@ -223,7 +265,7 @@ def _kept(place: str, names: list[str], disposable: list[str]) -> list[str]:
     return [name for name in names if f"{place}/{name}" not in disposable]
 
 
-def _loss_below(tree: str, start: str, disposable: list[str]) -> str | None:
+def _loss_below(tree: str, start: str, disposable: list[str]) -> Loss | None:
     unread: list[OSError] = []
     rebuilt: list[str] = []
     for top, dirs, files in os.walk(start, onerror=unread.append):
@@ -231,14 +273,15 @@ def _loss_below(tree: str, start: str, disposable: list[str]) -> str | None:
         dirs[:] = _kept(place, dirs, disposable)
         names = [*dirs, *_kept(place, files, disposable)]
         if holds_git_dir(names):
-            return f"{place} is a git checkout"
+            return _named(IGNORED, place, A_CHECKOUT)
         if os.path.basename(top) in REBUILT_DIRS or REBUILT_MARKS.intersection(files):
             rebuilt.append(top)
         name = None if _within(top, rebuilt) else _irreplaceable_in(top, names)
         if name:
-            return f"{os.path.join(place, name)} looks like a secret"
+            return _named(IGNORED, os.path.join(place, name), LIKE_A_SECRET)
     if unread:
-        return f"{os.path.relpath(unread[0].filename, tree)} cannot be read"
+        closed = os.path.relpath(unread[0].filename, tree)
+        return _named(CLOSED, closed, "cannot be read")
     return None
 
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import sys
+from functools import cache
 
 from pkgmgr.core.command.resolve import command_names
 from pkgmgr.core.repository.dir import resolve_repo_dir
@@ -153,25 +155,150 @@ def venv_link(repo, repo_identifier: str, bin_dir: str) -> str | None:
     return None
 
 
-def _link_alias(alias_name: str, link_path: str, command: str, quiet: bool) -> None:
+@cache
+def _warn_once(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
+def _same_place(path: str, other: str) -> bool:
+    """
+    Args:
+        path: a file or link.
+        other: another one.
+
+    Returns:
+        Whether both are the same entry of the same folder, whatever links lead
+        to this folder.
+    """
+    folder, name = os.path.split(os.path.abspath(path))
+    other_folder, other_name = os.path.split(os.path.abspath(other))
+    return name == other_name and os.path.realpath(folder) == os.path.realpath(
+        other_folder
+    )
+
+
+def _is_taken(place: str, repo_identifier: str) -> bool:
+    """
+    Args:
+        place: where a link of the repository goes.
+        repo_identifier: Its name, or its full identifier if others share the name.
+
+    Returns:
+        Whether a file or folder lies there. It stays, and stderr names it.
+    """
+    if os.path.islink(place) or not os.path.exists(place):
+        return False
+    _warn_once(
+        f"[WARN] '{place}' is not a link, so it stays, and {repo_identifier} got no "
+        "link there. Move or rename it, then run "
+        f"'pkgmgr install {repo_identifier}' again."
+    )
+    return True
+
+
+def _alias_place(
+    repo, repo_identifier: str, link_path: str, command: str, quiet: bool
+) -> str | None:
+    """
+    Args:
+        repo: config entry of the repository.
+        repo_identifier: its name, or its full identifier if others share the name.
+        link_path: the place of its link.
+        command: the target of this link.
+        quiet: whether to print nothing about an alias that needs no link.
+
+    Returns:
+        Where the link of its alias goes, or None without an alias, when the
+        alias already is the command, and when something else lies there.
+    """
+    alias_name = repo.get("alias")
+    if not alias_name:
+        return None
     alias_link_path = os.path.join(os.path.dirname(link_path), alias_name)
-    if os.path.abspath(alias_link_path) in (
-        os.path.abspath(link_path),
-        os.path.abspath(command),
-    ):
+    if _same_place(alias_link_path, link_path) or _same_place(alias_link_path, command):
         if not quiet:
             print(f"Alias '{alias_name}' already is the command. Skipping its link.")
-        return
+        return None
+    return None if _is_taken(alias_link_path, repo_identifier) else alias_link_path
 
+
+def _set_link(place: str, target: str) -> None:
+    if os.path.islink(place):
+        os.remove(place)
+    os.symlink(target, place)
+
+
+def _link_alias(alias_link_path: str, link_path: str, quiet: bool) -> None:
+    alias_name = os.path.basename(alias_link_path)
     try:
-        if os.path.exists(alias_link_path) or os.path.islink(alias_link_path):
-            os.remove(alias_link_path)
-        os.symlink(link_path, alias_link_path)
+        _set_link(alias_link_path, link_path)
         if not quiet:
             print(f"Alias '{alias_name}' created → {os.path.basename(link_path)}")
     except OSError as e:
         if not quiet:
             print(f"Error creating alias '{alias_name}': {e}")
+
+
+def _why_no_link(
+    command: str | None, link_name: str, repo_identifier: str
+) -> str | None:
+    """
+    Args:
+        command: the command of the repository, or None without one.
+        link_name: the file name of its link, "" if it needs an alias first.
+        repo_identifier: its name, or its full identifier if others share the name.
+
+    Returns:
+        Why there is nothing to link, or None.
+    """
+    if not command:
+        return f"No command resolved for '{repo_identifier}'. Skipping link."
+    if not link_name:
+        return (
+            f"No link created: '{repo_identifier}' can only be linked under an "
+            "alias. Add 'alias: <short name>' to its config entry and install it "
+            "again."
+        )
+    return None
+
+
+def _keep_command(
+    repo, repo_identifier: str, link_path: str, quiet: bool, preview: bool
+) -> None:
+    """
+    Args:
+        repo: config entry of a repository whose command lies at link_path.
+        repo_identifier: its name, or its full identifier if others share the name.
+        link_path: the place of its link, which stays: linked to itself it would
+            be gone. A missing alias is added, unless a program lies there.
+        quiet: whether to print no progress.
+        preview: whether to name the alias only.
+    """
+    if not quiet:
+        print(
+            f"[pkgmgr] Command for '{repo_identifier}' already lives at "
+            f"'{link_path}'. Skipping symlink creation to avoid a "
+            "self-referential link."
+        )
+    alias_name = repo.get("alias")
+    if not alias_name or not os.path.islink(link_path):
+        return
+    alias_link_path = os.path.join(os.path.dirname(link_path), alias_name)
+    if _is_taken(alias_link_path, repo_identifier) or os.path.lexists(alias_link_path):
+        return
+    if preview:
+        print(f"[Preview] Would link {alias_link_path} → {link_path}")
+        return
+    _link_alias(alias_link_path, link_path, quiet)
+
+
+def _make_executable(command: str, repo_dir: str, quiet: bool) -> None:
+    try:
+        if os.path.realpath(command).startswith(os.path.realpath(repo_dir) + os.sep):
+            os.chmod(command, 0o700)
+    except OSError as e:
+        if not quiet:
+            print(f"Failed to set permissions on '{command}': {e}")
 
 
 def create_ink(
@@ -183,93 +310,48 @@ def create_ink(
     preview: bool = False,
 ) -> None:
     """
-    Create a symlink for the repository's command.
-
-    Important:
-    This function is intentionally kept *simple*. All decision logic for
-    choosing the command lives inside resolve_command_for_repo().
-
-    Behavior:
-      - If repo["command"] is defined → create a symlink to it, named like the
-        repository, or like its alias if other repositories share the name.
-      - If repo["command"] is missing or None → do NOT create a link.
-
-    Safety:
-      - If the resolved command path is identical to the final link target,
-        we skip symlink creation to avoid self-referential symlinks that
-        would break shell resolution ("too many levels of symbolic links").
+    Args:
+        repo: config entry of the repository; without a `command` it gets no link.
+        repositories_base_dir: base directory of repositories without a
+            `directory` setting.
+        bin_dir: the directory of the link, which is named like the repository, or
+            like its alias if others share the name.
+        all_repos: every configured repository.
+        quiet: print no progress. A file in the way and a preview are still named.
+        preview: only print what would be linked.
     """
-
     repo_identifier = get_repo_identifier(repo, all_repos)
     repo_dir = resolve_repo_dir(repositories_base_dir, repo)
 
     command = repo.get("command")
-    if not command:
-        if not quiet:
-            print(f"No command resolved for '{repo_identifier}'. Skipping link.")
-        return
-
     link_name = _link_name(repo, repo_identifier)
-    if not link_name:
+    obstacle = _why_no_link(command, link_name, repo_identifier)
+    if obstacle:
         if not quiet:
-            print(
-                f"No link created: '{repo_identifier}' can only be linked under an "
-                "alias. Add 'alias: <short name>' to its config entry and install it "
-                "again."
-            )
+            print(obstacle)
         return
 
     link_path = os.path.join(bin_dir, link_name)
-
-    # ------------------------------------------------------------------
-    # Safety guard: avoid self-referential symlinks
-    #
-    # Example of a broken situation we must avoid:
-    #   - command        = ~/.local/bin/package-manager
-    #   - link_path      = ~/.local/bin/package-manager
-    #   - create_ink() removes the real binary and creates a symlink
-    #     pointing to itself → zsh: too many levels of symbolic links
-    #
-    # If the resolved command already lives exactly at the target path,
-    # we treat it as "already installed" and skip any modification.
-    # ------------------------------------------------------------------
-    if os.path.abspath(command) == os.path.abspath(link_path):
-        if not quiet:
-            print(
-                f"[pkgmgr] Command for '{repo_identifier}' already lives at "
-                f"'{link_path}'. Skipping symlink creation to avoid a "
-                "self-referential link."
-            )
+    if _same_place(command, link_path):
+        _keep_command(repo, repo_identifier, link_path, quiet, preview)
+        return
+    if _is_taken(link_path, repo_identifier):
         return
 
     if preview:
         print(f"[Preview] Would link {link_path} → {command}")
+        _alias_place(repo, repo_identifier, link_path, command, quiet)
         return
 
-    # Mark local repo scripts as executable if needed
-    try:
-        if os.path.realpath(command).startswith(os.path.realpath(repo_dir) + os.sep):
-            os.chmod(command, 0o700)
-    except OSError as e:
-        if not quiet:
-            print(f"Failed to set permissions on '{command}': {e}")
+    _make_executable(command, repo_dir, quiet)
 
-    # Create bin directory
     os.makedirs(bin_dir, exist_ok=True)
 
-    # Remove existing
-    if os.path.exists(link_path) or os.path.islink(link_path):
-        os.remove(link_path)
-
-    # Create the link
-    os.symlink(command, link_path)
+    _set_link(link_path, command)
 
     if not quiet:
         print(f"Symlink created: {link_path} → {command}")
 
-    # ------------------------------------------------------------
-    # Optional alias support (same as before)
-    # ------------------------------------------------------------
-    alias_name = repo.get("alias")
-    if alias_name:
-        _link_alias(alias_name, link_path, command, quiet)
+    alias_link_path = _alias_place(repo, repo_identifier, link_path, command, quiet)
+    if alias_link_path:
+        _link_alias(alias_link_path, link_path, quiet)

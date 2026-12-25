@@ -61,6 +61,21 @@ class LossFixture(WorktreeFixture):
         return said.getvalue()
 
 
+class TestStoppedMerges(LossFixture, unittest.TestCase):
+    def test_a_merge_that_stopped_keeps_the_worktree(self) -> None:
+        git_dir = git(self.merged_wt, "rev-parse", "--absolute-git-dir")
+        head = git(self.merged_wt, "rev-parse", "HEAD")
+        for name, words in (
+            ("MERGE_AUTOSTASH", "merge in progress"),
+            ("NOTES_MERGE_PARTIAL", "notes merge in progress"),
+        ):
+            with self.subTest(name):
+                mark = self._write(git_dir, name, text=f"{head}\n")
+                self.assertIn(words, self._merged().skip or "")
+                os.unlink(mark)
+        self.assertTrue(self._merged().eligible)
+
+
 class TestIgnoredFiles(LossFixture, unittest.TestCase):
     def _lock_data_directory(self) -> None:
         locked = os.path.dirname(self._write(self.merged_wt, "data", "pg", "base"))

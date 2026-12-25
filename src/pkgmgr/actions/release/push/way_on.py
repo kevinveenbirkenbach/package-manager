@@ -50,8 +50,21 @@ def _dropping(tag: str, target: str) -> str:
 
 
 def _first_to(branch: str) -> str:
-    switch = f"{git_here()} switch {shlex.quote(branch)} &&\n  "
-    return "  " if branch == "HEAD" else f"  {switch}"
+    """
+    Args:
+        branch: the released branch, HEAD for a release without one.
+
+    Returns:
+        The commands that go there. Work on a detached HEAD stops them, because no
+        branch would hold it afterwards, and so does a branch when the release was
+        made without one.
+    """
+    if branch == "HEAD":
+        return f"  {git_here()} rev-parse --abbrev-ref HEAD | grep -x HEAD &&\n  "
+    return (
+        f"  {git_here()} symbolic-ref HEAD &&\n"
+        f"  {git_here()} switch {shlex.quote(branch)} &&\n  "
+    )
 
 
 def _on_it(released: Released) -> str:
@@ -132,7 +145,7 @@ def _through_a_pull_request(
         "there on a branch of its own:\n"
         f"{_on_it(released)}"
         f"{git_here()} push origin HEAD:refs/heads/chore/release-{tag} &&\n"
-        f"  {_dropping(tag, f'origin/{branch}')}\n"
+        f"  {_dropping(tag, f'refs/remotes/origin/{branch}')}\n"
         f"After its merge run '{finish}' in {here()}."
     )
 

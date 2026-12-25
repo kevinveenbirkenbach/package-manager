@@ -48,32 +48,23 @@ def named_versions(changelog: str) -> list[SemVer]:
 
 
 def _at_end_of_file(entry: str) -> str:
-    """Return *entry* without the blank line that separates it from a next one."""
     return entry.rstrip("\n") + "\n"
 
 
 def _insert_after_h1(existing: str, entry: str) -> str:
-    """Place *entry* after the H1 (and any intro prose), above the first H2.
-
-    If the file has no H1 we synthesise ``# Changelog`` so the resulting
-    document is markdown-lint-clean (MD041 first-line-h1).
-    If the file has no H2 yet we append *entry* after the H1 block.
-    Existing behaviour for legacy headerless files (file starts with
-    ``## ``) is preserved: *entry* is prepended unchanged.
+    """
+    Returns:
+        existing with entry above its first H2. A file without an H1 gets one,
+        and one that starts with an H2 gets entry in front.
     """
     if not existing.strip():
         return f"# Changelog\n\n{_at_end_of_file(entry)}"
 
     if not H1_RE.search(existing):
-        # Legacy layout: file starts with `## [version]` and has no H1.
-        # Synthesise the H1 so the merged file is lint-clean.
         return f"# Changelog\n\n{entry}{existing.lstrip()}"
 
-    # File has an H1. Find the first H2 (existing release section).
     h2_match = H2_RE.search(existing)
     if h2_match is None:
-        # H1 + optional intro but no release entries yet — append entry
-        # after a single blank line.
         suffix = (
             ""
             if existing.endswith("\n\n")
@@ -81,7 +72,6 @@ def _insert_after_h1(existing: str, entry: str) -> str:
         )
         return f"{existing}{suffix}{_at_end_of_file(entry)}"
 
-    # Insert new entry just before the first H2.
     head = existing[: h2_match.start()].rstrip("\n") + "\n\n"
     tail = existing[h2_match.start() :]
     return f"{head}{entry}{tail}"

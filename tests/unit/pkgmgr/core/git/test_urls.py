@@ -6,15 +6,12 @@ from pkgmgr.core.git.urls import (
     api_host,
     is_git_remote_url,
     parse_repo_from_git_url,
+    redact_urls,
     same_repository,
 )
 
 
 class TestUrls(unittest.TestCase):
-    """
-    Unit tests for URL parsing helpers used in mirror setup/provisioning.
-    """
-
     def test_only_a_web_port_belongs_to_the_host_of_the_api(self) -> None:
         for url, host in (
             ("https://GIT.example:3000/alice/repo.git", "git.example:3000"),
@@ -30,6 +27,24 @@ class TestUrls(unittest.TestCase):
         ):
             with self.subTest(url=url):
                 self.assertEqual(api_host(url), host)
+
+    def test_a_message_never_shows_the_password_of_an_address(self) -> None:
+        for password in ("secret", "se@cret"):
+            with self.subTest(password=password):
+                shown = redact_urls(f"push https://me:{password}@host/x.git now")
+                self.assertEqual(shown, "push https://***@host/x.git now")
+
+    def test_an_address_never_looks_like_one_of_another_server(self) -> None:
+        for address in (
+            "https://evil.example?x@github.com/me/tool.git",
+            "https://evil.example#git@github.com/me/tool.git",
+            "https://git@evil.example?x@github.com/me/tool.git",
+            "https://me:se#cret@github.com/me/tool.git",
+        ):
+            with self.subTest(address=address):
+                self.assertEqual(
+                    redact_urls(f"push {address} now"), "push https://*** now"
+                )
 
     def test_two_addresses_of_one_repository_are_recognised(self) -> None:
         url = "https://git.example/group/team/repo.git"

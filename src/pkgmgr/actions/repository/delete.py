@@ -4,16 +4,53 @@ import os
 import shutil
 import sys
 
-from pkgmgr.actions.repository.guards.unsaved import unsaved_work
+from pkgmgr.actions.branch.sweep.holds.losses import (
+    CHANGED,
+    CLOSED,
+    COMMITS,
+    IGNORED,
+    NEW,
+    SUBMODULES,
+    WORKTREES,
+    Loss,
+)
+from pkgmgr.actions.repository.guards.unsaved import first_names, unsaved_work
 from pkgmgr.core.prompt import confirmed
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
+
+HEADINGS = {
+    "changed or untracked files": (CHANGED, NEW),
+    "commits or git notes that are on no remote, in": (COMMITS,),
+    "other checkouts that need its git history": (WORKTREES,),
+    "ignored files that nothing brings back": (IGNORED, CLOSED),
+    "submodules, whose own work is not checked": (SUBMODULES,),
+}
+
+
+def _reasons(losses: list[Loss]) -> list[str]:
+    """
+    Args:
+        losses: what the working copy holds.
+
+    Returns:
+        One phrase per kind of work.
+    """
+    named = {
+        heading: [loss.text for loss in losses if loss.kind in kinds]
+        for heading, kinds in HEADINGS.items()
+    }
+    headed = set().union(*HEADINGS.values())
+    return [
+        *(f"{heading}: {first_names(t)}" for heading, t in named.items() if t),
+        *(loss.text for loss in losses if loss.kind not in headed),
+    ]
 
 
 def _may_go(identifier: str, repo_dir: str) -> bool:
     losses = unsaved_work(repo_dir)
     if losses:
-        listed = "".join(f"\n  - {loss}" for loss in losses)
+        listed = "".join(f"\n  - {reason}" for reason in _reasons(losses))
         print(
             f"Refusing to delete '{repo_dir}' of {identifier}. It may hold work that "
             f"exists nowhere else:{listed}\n"

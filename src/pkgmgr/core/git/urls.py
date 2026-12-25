@@ -5,6 +5,7 @@ from urllib.parse import SplitResult, urlsplit
 
 PUSH_SCHEMES = ("https", "ssh")
 DEFAULT_PORTS = {"http": 80, "https": 443}
+_UNCLEAR = re.compile(r"(?<=://)[^/\s]*[?#][^/\s]*@\S*")
 _USERINFO = re.compile(r"(?<=://)(?!git@)[^/?#\s]*@")
 _SCP_URL = re.compile(
     r"[A-Za-z0-9_][A-Za-z0-9._-]*@(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\]):\S+"
@@ -18,9 +19,11 @@ def redact_urls(text: str) -> str:
 
     Returns:
         The text with the userinfo of every scheme URL, which may carry a
-        password or token, replaced by `***`; the plain user `git` stays.
+        password or token, replaced by `***`; the plain user `git` stays. Of a
+        URL with `?` or `#` before the `@` only the scheme stays: git ends the
+        host at that character, so what follows the `@` would name another one.
     """
-    return _USERINFO.sub("***@", text)
+    return _USERINFO.sub("***@", _UNCLEAR.sub("***", text))
 
 
 def _scheme_url_allowed(url: str) -> bool:
@@ -53,15 +56,13 @@ def url_allowed(url: str) -> bool:
 
 def is_git_remote_url(url: str) -> bool:
     """
-    True only for URLs that should become git remotes / push URLs.
+    Args:
+        url: an address of a mirror.
 
-    Accepted:
-      - git@host:owner/repo(.git)                (SCP-like SSH)
-      - ssh://git@host(:port)/owner/repo(.git)   (SSH URL)
-      - https://host/owner/repo.git              (HTTPS git remote)
-      - http://host/owner/repo.git               (rare, but possible)
-    Everything else (e.g. PyPI project page) stays metadata only, also
-    git@host/path, which git reads as a folder on this computer.
+    Returns:
+        Whether it may become a git remote: `git@host:owner/repo`, an ssh URL,
+        or an http(s) URL that ends with `.git`. A page of PyPI is none, and
+        neither is `git@host/path`, which git reads as a folder on this computer.
     """
     if url.startswith(("git@", "ssh://")):
         return url_allowed(url)
@@ -145,16 +146,13 @@ def same_repository(url: str, other: str) -> bool:
 
 def parse_repo_from_git_url(url: str) -> tuple[str, str | None, str | None]:
     """
-    Parse (host, owner, repo_name) from common Git remote URLs.
-
-    Supports:
-      - ssh://git@host:2201/owner/repo.git
-      - https://host/owner/repo.git
-      - git@host:owner/repo.git
-      - host/owner/repo(.git) (best-effort)
+    Args:
+        url: an ssh or http(s) URL, `git@host:owner/repo` or `host/owner/repo`,
+            with or without `.git`.
 
     Returns:
-      (host, owner, repo_name) with owner/repo possibly None if not derivable.
+        The host, the owner and the name of the repository; owner and name are
+        None when the URL does not give both.
     """
     host, path = _host_and_path(url.strip())
     parts = [part for part in path.split("/") if part]

@@ -46,7 +46,7 @@ def _measure(path: str, st: os.stat_result) -> tuple[TreeStats | None, int, floa
 
 def _mount_hold(path: str) -> tuple[str, str] | None:
     mount = mounted(path)
-    return (MEDIUM, mount) if mount else None
+    return (MEDIUM, mount.text) if mount else None
 
 
 def _contents(path: str, stats: TreeStats, cwds: dict) -> tuple[str, str] | None:

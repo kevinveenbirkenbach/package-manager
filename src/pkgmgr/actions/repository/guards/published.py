@@ -20,7 +20,6 @@ from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries import get_config_values
 from pkgmgr.core.git.urls import url_allowed
 
-# Exception: color.ui=always or diff.submodule=log would leave patch-id nothing to read
 _PATCHES = (
     "log",
     "--no-walk",
@@ -175,7 +174,8 @@ def unpushed_signatures(target: Target, published: list[str]) -> dict[str, str]:
     if not related:
         raise PushRefusedError(
             f"{target.repo_dir}: no {target.remote}/{target.branch}, no upstream "
-            f"and no {target.remote}/main or {target.remote}/master to sign against"
+            f"and no {target.remote}/main or {target.remote}/master to sign against. "
+            f"When {target.remote} is still empty, add --no-sign to this first push"
         )
     lines = tgit(
         target.tdir, "log", "--format=%H %G?", target.head, "--not", *published

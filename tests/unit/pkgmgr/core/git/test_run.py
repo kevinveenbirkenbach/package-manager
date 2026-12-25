@@ -5,6 +5,7 @@ import os
 import pwd
 import subprocess
 import tempfile
+import traceback
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import MagicMock, patch
@@ -199,11 +200,58 @@ class TestGitRun(unittest.TestCase):
             self.assertIn("https://***@a.test/x.git", shown)
             self.assertNotIn("hunter2", shown)
 
-    def test_failure_raises_giterror_with_details(self) -> None:
-        # Build a CalledProcessError with stdout/stderr populated
-        import subprocess as sp
+    def _traceback(self, error: Exception) -> str:
+        parts = traceback.format_exception(type(error), error, error.__traceback__)
+        return "".join(parts)
 
-        exc = sp.CalledProcessError(
+    def test_a_hook_that_names_the_address_shows_no_password(self) -> None:
+        said = "echo to https://me:hunter2@a.test/x.git"
+        for stream in ("&1", "&2"):
+            with self.subTest(stream=stream):
+                fake_programs(self, {"git": f"{said} >{stream}; exit 1"})
+
+                with self.assertRaises(GitRunError) as raised:
+                    run(["push"])
+
+                shown = self._traceback(raised.exception)
+                self.assertIn("to https://***@a.test/x.git", shown)
+                self.assertNotIn("hunter2", shown)
+
+    def test_what_git_says_does_not_steer_the_terminal(self) -> None:
+        said = "printf 'a\\tb\\033[2J\\302\\233c\\r\\nd\\n'"
+        for stream in ("&1", "&2"):
+            with self.subTest(stream=stream):
+                fake_programs(self, {"git": f"{said} >{stream}; exit 1"})
+
+                with self.assertRaises(GitRunError) as raised:
+                    run(["push"])
+
+                self.assertIn("a       b\\x1b[2J\\x9bc\nd\n", f"{raised.exception}\n")
+
+    def test_an_answer_that_is_not_utf8_shows_no_password_either(self) -> None:
+        fake_programs(self, {"git": "printf 'zur\\374ck' >&2; exit 128"})
+
+        with self.assertRaises(GitRunError) as raised:
+            run(["ls-remote", "https://me:hunter2@a.test/x.git"])
+
+        shown = self._traceback(raised.exception)
+        self.assertIn("zur\ufffdck", shown)
+        self.assertNotIn("hunter2", shown)
+
+    def test_a_command_that_never_ends_shows_no_password(self) -> None:
+        fake_programs(self, {"git": "exec /bin/sleep 9"})
+
+        with (
+            patch("pkgmgr.core.git.run.SCAN_TIMEOUT", 0.1),
+            self.assertRaises(GitRunError) as raised,
+        ):
+            run(["ls-remote", "https://me:hunter2@a.test/x.git"], scan=True)
+
+        shown = self._traceback(raised.exception)
+        self.assertNotIn("hunter2", shown)
+
+    def test_failure_raises_giterror_with_details(self) -> None:
+        exc = subprocess.CalledProcessError(
             returncode=128,
             cmd=["git", "status"],
             output=b"OUT!",

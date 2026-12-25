@@ -15,16 +15,7 @@ EnsureStatus = Literal[
 
 
 @dataclass(frozen=True)
-class ProviderHint:
-    """Optional hint to force a provider kind."""
-
-    kind: str | None = None  # e.g. "gitea" or "github"
-
-
-@dataclass(frozen=True)
 class RepoSpec:
-    """Desired remote repository."""
-
     host: str
     owner: str
     name: str
@@ -41,28 +32,28 @@ class EnsureResult:
 
 
 class RemoteProvisioningError(RuntimeError):
-    """Base class for remote provisioning errors."""
+    pass
 
 
 class AuthError(RemoteProvisioningError):
-    """Authentication failed (401)."""
+    pass
 
 
 class PermissionError(RemoteProvisioningError):
-    """Permission denied (403)."""
+    pass
 
 
 class NotFoundError(RemoteProvisioningError):
-    """Resource not found (404)."""
+    pass
 
 
 class PolicyError(RemoteProvisioningError):
-    """Provider/org policy prevents the operation."""
+    pass
 
 
 class NetworkError(RemoteProvisioningError):
-    """Network/transport errors."""
+    pass
 
 
 class UnsupportedProviderError(RemoteProvisioningError):
-    """No provider matched for the given host."""
+    pass

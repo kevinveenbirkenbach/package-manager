@@ -196,14 +196,13 @@ class CreateRepoService:
             print(f"[Preview] Would ensure directory exists: {planner.repo_dir}")
 
         self._render(planner, identifier, preview, resume)
-        committed = self.git.init_repo(planner.repo_dir, preview=preview)
-
         self.mirrors.write_defaults(
             repo_dir=planner.repo_dir,
             primary=planner.primary_remote,
             name=parts.name,
             preview=preview,
         )
+        committed = self.git.init_repo(planner.repo_dir, preview=preview)
 
         self.mirrors.setup(
             repo=repo,

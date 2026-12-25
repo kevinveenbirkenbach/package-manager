@@ -16,7 +16,7 @@ from pkgmgr.core.prompt import confirmed
 from .tips import feature_branch, local_tip, origin_tip, require_tip
 
 
-def _closable(name: str | None, bases: tuple[str, str], cwd: str) -> tuple[str, str]:
+def _closable(name: str | None, base: str, cwd: str) -> tuple[str, str]:
     """
     Returns:
         The branch and the base branch it can be merged into.
@@ -25,7 +25,7 @@ def _closable(name: str | None, bases: tuple[str, str], cwd: str) -> tuple[str, 
         RuntimeError: as feature_branch raises it, or the base takes changes only
             through a pull request.
     """
-    branch, base = feature_branch(name, bases, cwd)
+    branch, base = feature_branch(name, base, cwd)
     way = "Merge it there; 'pkgmgr branch cleanup --apply' removes merged branches."
     refuse_closed_main(base, way, cwd)
     return branch, base
@@ -57,24 +57,20 @@ def _merge_and_delete(branch: str, base: str, tip: str, cwd: str) -> None:
         delete_remote_branch("origin", branch, remote, cwd=cwd)
     except GitDeleteRemoteBranchError as exc:
         raise RuntimeError(
-            f"Branch {branch!r} is merged and deleted here, but stays on origin: {exc}"
+            f"Branch {branch!r} is merged and deleted here. {exc}"
         ) from exc
 
 
 def close_branch(
     name: str | None,
     base_branch: str = "main",
-    fallback_base: str = "master",
     cwd: str = ".",
     force: bool = False,
 ) -> None:
     """
-    Merge a feature branch into the base branch and delete it afterwards.
-
     Args:
         name: the branch, or None for the one checked out.
-        base_branch: the branch to merge into.
-        fallback_base: the base when base_branch does not exist.
+        base_branch: the branch to merge into, as feature_branch takes it.
         cwd: any directory inside the repository.
         force: skip the question.
 
@@ -84,9 +80,9 @@ def close_branch(
             either got some while closing, or when the base takes changes only
             through a pull request.
     """
-    branch, base = _closable(name, (base_branch, fallback_base), cwd)
+    branch, base = _closable(name, base_branch, cwd)
     if not force and not confirmed(
-        f"Merge branch '{branch}' into '{base}' and delete it afterwards?"
+        f"Merge branch {branch!r} into {base!r} and delete it afterwards?"
     ):
         raise RuntimeError(f"Branch {branch!r} was not closed, nothing was changed.")
     _merge_and_delete(branch, base, local_tip(branch, cwd), cwd)
@@ -102,5 +98,5 @@ def close_branch_at(branch: str, tip: str) -> None:
         RuntimeError: as close_branch raises it; a branch that has other commits by
             now stays.
     """
-    _, base = _closable(branch, ("main", "master"), ".")
+    _, base = _closable(branch, "main", ".")
     _merge_and_delete(branch, base, tip, ".")

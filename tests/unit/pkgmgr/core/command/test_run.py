@@ -41,14 +41,11 @@ class TestRunCommand(unittest.TestCase):
             "import sys; print('oops', file=sys.stderr); sys.exit(2)",
         ]
 
-        with (
-            patch.object(run_mod.sys, "exit", side_effect=SystemExit(2)) as exit_mock,
-            self.assertRaises(SystemExit) as ctx,
-        ):
+        with self.assertRaises(SystemExit) as ctx:
             run_mod.run_command(cmd, allow_failure=False)
 
         self.assertEqual(ctx.exception.code, 2)
-        exit_mock.assert_called_once_with(2)
+        self.assertIn("oops", ctx.exception.output)
 
     def test_failure_does_not_exit_when_allowed(self) -> None:
         cmd = [

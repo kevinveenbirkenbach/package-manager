@@ -1,44 +1,11 @@
-# src/pkgmgr/core/remote_provisioning/ensure.py
 from __future__ import annotations
 
-from dataclasses import dataclass
+from pkgmgr.core.credentials.resolver import TokenResolver
 
-from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
-
+from .access import USUAL, AccessOptions, named_error, token_of
 from .http.errors import HttpError
 from .registry import ProviderRegistry, choose_provider
-from .types import (
-    AuthError,
-    EnsureResult,
-    NetworkError,
-    PermissionError,
-    ProviderHint,
-    RepoSpec,
-)
-
-
-@dataclass(frozen=True)
-class EnsureOptions:
-    """Options controlling remote provisioning."""
-
-    preview: bool = False
-    interactive: bool = True
-    allow_prompt: bool = True
-    save_prompt_token_to_keyring: bool = True
-
-
-def _raise_mapped_http_error(exc: HttpError, host: str) -> None:
-    """Map HttpError into domain-specific error types."""
-    if exc.status == 0:
-        raise NetworkError(f"Network error while talking to {host}: {exc}") from exc
-    if exc.status == 401:
-        raise AuthError(f"Authentication failed for {host} (401).") from exc
-    if exc.status == 403:
-        raise PermissionError(f"Permission denied for {host} (403).") from exc
-
-    raise NetworkError(
-        f"HTTP error from {host}: status={exc.status}, message={exc}, body={exc.body}"
-    ) from exc
+from .types import EnsureResult, RepoSpec
 
 
 def _would_create(spec: RepoSpec) -> EnsureResult:
@@ -52,40 +19,31 @@ def _would_create(spec: RepoSpec) -> EnsureResult:
 
 def ensure_remote_repo(
     spec: RepoSpec,
-    provider_hint: ProviderHint | None = None,
-    options: EnsureOptions | None = None,
+    options: AccessOptions = USUAL,
     registry: ProviderRegistry | None = None,
     token_resolver: TokenResolver | None = None,
 ) -> EnsureResult:
-    """Ensure that the remote repository exists (create if missing).
-
-    - Uses TokenResolver (ENV -> keyring -> prompt)
-    - Selects provider via ProviderRegistry (or provider_hint override)
-    - In preview mode it only says what it would do, without a token
-    - Maps HTTP errors to domain-specific errors
     """
-    opts = options or EnsureOptions()
-    reg = registry or ProviderRegistry.default()
-    resolver = token_resolver or TokenResolver()
-    provider = choose_provider(reg, spec.host, provider_hint)
+    Args:
+        spec: the repository that has to be there afterwards.
+        options: whether this is a preview, which needs no token, and who may be
+            asked for one.
+        registry: the known providers.
+        token_resolver: finds the token of the host.
 
-    if opts.preview:
+    Returns:
+        Whether it was made or was there before; for a preview what would be done.
+
+    Raises:
+        AuthError, PermissionError, NetworkError: the host refused it or does not
+            answer.
+    """
+    provider = choose_provider(registry, spec.host)
+    if options.preview:
         return _would_create(spec)
 
-    token_opts = ResolutionOptions(
-        interactive=opts.interactive,
-        allow_prompt=opts.allow_prompt,
-        save_prompt_token_to_keyring=opts.save_prompt_token_to_keyring,
-    )
-    token = resolver.get_token(
-        provider_kind=getattr(provider, "kind", "unknown"),
-        host=spec.host,
-        owner=spec.owner,
-        options=token_opts,
-    )
-
+    token = token_of(spec, provider, options, token_resolver)
     try:
-        return provider.ensure_repo(token.token, spec)
+        return provider.ensure_repo(token, spec)
     except HttpError as exc:
-        _raise_mapped_http_error(exc, host=spec.host)
-        return EnsureResult(status="failed", message="Unreachable error mapping.")
+        raise named_error(exc, spec.host) from exc

@@ -186,6 +186,14 @@ class RefusedMainTests(PullRequestCase):
 
         self.assertEqual((code, self._tip(self.canonical, TAGGED)), (0, squashed), out)
 
+    def test_a_tag_named_like_the_servers_main_does_not_move_main(self) -> None:
+        git(self.canonical, "update-ref", "refs/tags/origin/main", "refs/heads/feat")
+        self.assertNotEqual(self._tip(self.canonical, "refs/heads/feat"), self.init)
+
+        self.assertEqual(self.run_printed(self.fail_on_main()), 0)
+
+        self.assertEqual(git(self.repo, "rev-parse", "refs/heads/main"), self.init)
+
     def test_the_printed_finish_publishes_only_what_was_asked_for(self) -> None:
         out = self.fail_on_main("--no-publish", "--close")
         self.assertEqual(self.run_printed(out), 0)

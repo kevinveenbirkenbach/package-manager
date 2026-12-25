@@ -37,6 +37,16 @@ the PATH or the folder of the links has one already. That link does not count as
 installed: the next `install` or `update` starts with the preferred installer
 again.
 
+Only a link is ever replaced. When a file or folder of yours lies where the link
+or the alias goes, it stays, and pkgmgr names it on stderr. Move or rename it
+and run `install` again to get the link. A program of that name on your PATH
+stays as well, but pkgmgr takes it for the command of the repository and may
+then skip the installation. Rename it if it is something else.
+
+When pip fails because setuptools cannot tell which folders of a project belong
+to its package, one line after the output of pip says so, and what the owner of
+the project can add to its `pyproject.toml`.
+
 When the comparison fails, `install` asks whether to go on. Without a yes it
 skips the repository. See
 [verified repositories](config.md#verified-repositories).
@@ -49,7 +59,7 @@ failures and exits 1.
 | `--update` | run the installers again although the command is installed already |
 | `--clone-mode ssh\|https\|shallow` | how a missing repository is cloned; default `ssh` |
 | `--no-verification` | skip the comparison with the `verified` entry |
-| `--quiet` | leave out warnings and info messages, also the list of failures |
+| `--quiet` | leave out most warnings and info messages, also the list of failures |
 | `--silent` | ask nothing and exit 0 although a repository failed. One that is not what its `verified` entry pins is skipped, and a failed ssh clone is not tried again over https |
 | `--dependencies` | has no effect: no installer reads it |
 
@@ -73,6 +83,11 @@ A repository that fails does not stop the others. At the end pkgmgr lists
 the failures and exits 1, unless `--silent` is given. `--quiet` also
 leaves out that list.
 
+When a repository was installed by Nix, its checkout is gone and the clone
+fails, the installed package stays as it is. pkgmgr names it, together with the
+command that removes it and the one that brings the checkout back once the
+server answers.
+
 `--system` also upgrades all packages of the operating system after the
 repositories, with `sudo` and without a question. It runs only when every
 repository succeeded or `--silent` is given. A name or a filter that matches
@@ -94,6 +109,10 @@ repository directory stays.
 - `make deinstall` runs only when the makefile of the repository has that
   target. pkgmgr reads the makefile as text for that. When the text cannot tell,
   for example because the makefile includes others, the question says so.
+- It never removes a package from the Nix profile. When the checkout of the
+  repository is gone, it names the package and the command that removes it. With
+  a checkout, `nix profile list` shows the package and `nix profile remove NAME`
+  removes it.
 
 Any answer but yes changes nothing in that repository. pkgmgr goes on with the
 next one and exits 1 at the end. A link that cannot be removed or a failed
@@ -117,19 +136,24 @@ It refuses a repository that may hold work found nowhere else, and names what
 it found:
 
 - changed or untracked files, or a stash
-- commits of a branch or of a detached HEAD, or git notes, that were on no
-  remote at the last fetch
+- commits of a branch, of a detached HEAD or of another ref, or git notes, that
+  were on no remote at the last fetch
 - linked worktrees that need its git history
 - submodules, because nobody checks the work inside them
+- content of Git LFS or git-annex, because git cannot tell whether a server has
+  it
 - ignored files that nothing brings back, such as `.env` or a key, by the same
   rule as [a cleanup of worktrees](../branches/worktree.md#what-a-cleanup-keeps);
   the pin `worktree-disposable` does not count here
-- a rebase, merge or bisect that is not finished
+- a repository inside this one, in an ignored or in a tracked folder
+- a rebase, merge, cherry-pick, revert, bisect or merge of notes that is not
+  finished
 - a file system that is mounted in it
 
 A directory that is a symbolic link, no git repository or only a folder inside
-another one is refused as well. Save what you need elsewhere, or remove the
-directory by hand.
+another one is refused as well. So is one that
+[cannot be read](unsaved.md#what-it-cannot-read), for example because a branch
+file is damaged. Save what you need elsewhere, or remove the directory by hand.
 
 Two things it does not notice, so check them yourself:
 
@@ -140,6 +164,9 @@ Two things it does not notice, so check them yourself:
 Otherwise `delete` asks one question per repository. After a yes it checks
 again and deletes the directory. A refusal, any answer but yes and a failed
 deletion exit 1 after every repository was attempted.
+
+To see such work in all repositories without deleting anything, run
+[`pkgmgr unsaved`](unsaved.md).
 
 `--list` prints which directories would go and which are refused, and asks
 nothing. With `--preview` the question is still asked. After a yes pkgmgr

@@ -14,4 +14,4 @@ def get_tags(cwd: str = ".") -> list[str]:
     Raises:
         GitBaseError: it is no repository, or git could not read it.
     """
-    return run(["tag"], cwd=cwd).splitlines()
+    return [name for name in run(["tag"], cwd=cwd).split("\n") if name]

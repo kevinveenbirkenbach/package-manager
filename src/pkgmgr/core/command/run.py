@@ -8,6 +8,18 @@ import subprocess
 import sys
 
 
+class CommandFailedError(SystemExit):
+    """
+    Args:
+        code: the exit code of the command.
+        output: what it wrote to stderr and then to stdout.
+    """
+
+    def __init__(self, code: int, output: str) -> None:
+        super().__init__(code)
+        self.output = output
+
+
 def _stream(process: subprocess.Popen) -> tuple[str, str]:
     """
     Args:
@@ -68,14 +80,19 @@ def run_command(
     announced: bool = False,
 ) -> subprocess.CompletedProcess:
     """
-    Run a command with live output while capturing stdout/stderr.
+    Args:
+        cmd: a program with its arguments, which no shell reads.
+        cwd: directory to run it in.
+        preview: only print the command.
+        allow_failure: return although it failed.
+        announced: the caller has printed the "Running in" line already.
 
-    - Output is streamed live to the terminal.
-    - Output is captured in memory.
-    - On failure, captured stdout/stderr are printed again so errors are never lost.
-    - Command is executed exactly once.
-    - No shell reads it, so a file name is never taken for a command.
-    - announced: the caller has printed the "Running in" line already.
+    Returns:
+        Its exit code and all it wrote, which the terminal has shown meanwhile.
+
+    Raises:
+        CommandFailedError: it failed and allow_failure is not set; what it wrote is
+            printed once more.
     """
     display = shlex.join(cmd)
     where = cwd or "."
@@ -102,6 +119,6 @@ def run_command(
             print(stderr, end="", file=sys.stderr)
 
         print(f"Command failed with exit code {returncode}. Exiting.")
-        sys.exit(returncode)
+        raise CommandFailedError(returncode, f"{stderr}\n{stdout}")
 
     return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr=stderr)

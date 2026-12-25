@@ -72,6 +72,44 @@ class TestState(TempRootCase):
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
 
+    def test_a_state_the_disk_does_not_take_leaves_the_old_one_whole(self) -> None:
+        store = StateStore(self.root / "credentials.json")
+        store.put("pypi", {"pending": True})
+
+        with (
+            mock.patch("os.fsync", side_effect=OSError("disk full")),
+            self.assertRaisesRegex(OSError, "disk full"),
+        ):
+            store.put("ssh", {"pending": False})
+
+        self.assertEqual(store.load(), {"pypi": {"pending": True}})
+        self.assertEqual(os.listdir(self.root), ["credentials.json"])
+
+    def test_a_state_others_can_read_becomes_private_again(self) -> None:
+        path = self.root / "credentials.json"
+        store = StateStore(path)
+        store.put("pypi", {"pending": True})
+        path.chmod(0o644)
+
+        store.put("ssh", {"pending": False})
+
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_a_link_in_place_of_the_state_goes_and_its_target_keeps_its_rights(
+        self,
+    ) -> None:
+        target = self.root / "target.json"
+        target.write_text("{}", encoding="utf-8")
+        target.chmod(0o644)
+        path = self.root / "credentials.json"
+        path.symlink_to(target)
+
+        StateStore(path).put("ssh", {"pending": False})
+
+        self.assertFalse(path.is_symlink())
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o644)
+
 
 class TestEnvFiles(TempRootCase):
     def _write(self, relative: str, text: str) -> Path:

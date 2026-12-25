@@ -7,9 +7,10 @@
 pkgmgr merges the configuration from files:
 
 1. The default files: every `*.yml` and `*.yaml` file in
-   `~/.config/pkgmgr/` except `config.yaml`. When that directory holds
-   none, pkgmgr uses the defaults that ship with it. The name of a file,
-   without its ending, becomes a category of its repositories.
+   `~/.config/pkgmgr/` except `config.yaml`. When none of them holds a
+   repository or a section `directories`, pkgmgr uses the defaults that ship
+   with it. The name of a file, without its ending, becomes a category of its
+   repositories.
 2. The user config `~/.config/pkgmgr/config.yaml`, merged over the
    defaults. It can add repositories and change fields. It cannot delete a
    repository that a default file defines.
@@ -79,6 +80,9 @@ creates the directory when it is missing. It exits with the exit code of
 entry for every directory the config does not know yet. A new entry gets
 `ignore: true`, a generated alias and the current commit as verified
 commit. Clear the flag with `pkgmgr config ignore <identifier> --set false`.
+
+When the base directory `directories.repositories` does not exist, `init`
+changes nothing, prints an error and exits 1.
 
 ### delete and ignore
 

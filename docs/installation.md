@@ -16,7 +16,7 @@ cd package-manager
 Install it:
 
 ```bash
-make install
+sudo make install
 ```
 
 ### System dependencies (optional)

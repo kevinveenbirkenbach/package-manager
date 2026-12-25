@@ -1,21 +1,14 @@
-"""
-Utilities for working with semantic versions (SemVer).
-
-This module is intentionally small and self-contained so it can be
-used by release/version/changelog commands without pulling in any
-heavy dependencies.
-"""
-
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+
+_VERSION = re.compile(r"v?(\d{1,18})\.(\d{1,18})\.(\d{1,18})", re.ASCII)
 
 
 @dataclass(frozen=True, order=True)
 class SemVer:
-    """Simple semantic version representation (MAJOR.MINOR.PATCH)."""
-
     major: int
     minor: int
     patch: int
@@ -23,36 +16,28 @@ class SemVer:
     @classmethod
     def parse(cls, value: str) -> SemVer:
         """
-        Parse a version string like '1.2.3' or 'v1.2.3' into a SemVer.
+        Args:
+            value: a version such as `1.2.3` or `v1.2.3`.
 
-        Raises ValueError if the format is invalid.
+        Returns:
+            That version.
+
+        Raises:
+            ValueError: it has another form. A space around it counts as well:
+                a tag with one more character is another tag.
         """
-        text = value.strip()
-        text = text.removeprefix("v")
-
-        parts = text.split(".")
-        if len(parts) != 3:
+        found = _VERSION.fullmatch(value)
+        if found is None:
             raise ValueError(f"Not a valid semantic version: {value!r}")
-
-        try:
-            major = int(parts[0])
-            minor = int(parts[1])
-            patch = int(parts[2])
-        except ValueError as exc:
-            raise ValueError(
-                f"Semantic version components must be integers: {value!r}"
-            ) from exc
-
-        if major < 0 or minor < 0 or patch < 0:
-            raise ValueError(
-                f"Semantic version components must be non-negative: {value!r}"
-            )
-
-        return cls(major=major, minor=minor, patch=patch)
+        return cls(*map(int, found.groups()))
 
     def to_tag(self, with_prefix: bool = True) -> str:
         """
-        Convert the version into a tag string: 'v1.2.3' (default) or '1.2.3'.
+        Args:
+            with_prefix: whether a `v` stands in front.
+
+        Returns:
+            The version as text.
         """
         core = f"{self.major}.{self.minor}.{self.patch}"
         return f"v{core}" if with_prefix else core
@@ -62,16 +47,7 @@ class SemVer:
 
 
 def is_semver_tag(tag: str) -> bool:
-    """
-    Return True if the given tag string looks like a SemVer tag.
-
-    Accepts both '1.2.3' and 'v1.2.3' formats.
-    """
-    try:
-        SemVer.parse(tag)
-        return True
-    except ValueError:
-        return False
+    return _VERSION.fullmatch(tag) is not None
 
 
 def extract_semver_from_tags(
@@ -80,27 +56,20 @@ def extract_semver_from_tags(
     minor: int | None = None,
 ) -> list[tuple[str, SemVer]]:
     """
-    Filter and parse tags that match SemVer, optionally restricted
-    to a specific MAJOR or MAJOR.MINOR line.
+    Args:
+        tags: names of tags.
+        major: the only major version to look at, None for all.
+        minor: the only minor version to look at, None for all.
 
-    Returns a list of (tag_string, SemVer) pairs.
+    Returns:
+        Each tag that is a version, with that version.
     """
-    result: list[tuple[str, SemVer]] = []
-    for tag in tags:
-        try:
-            ver = SemVer.parse(tag)
-        except ValueError:
-            # Ignore non-SemVer tags
-            continue
-
-        if major is not None and ver.major != major:
-            continue
-        if minor is not None and ver.minor != minor:
-            continue
-
-        result.append((tag, ver))
-
-    return result
+    versions = [(tag, SemVer.parse(tag)) for tag in tags if is_semver_tag(tag)]
+    return [
+        (tag, version)
+        for tag, version in versions
+        if major in (None, version.major) and minor in (None, version.minor)
+    ]
 
 
 def find_latest_version(
@@ -109,38 +78,26 @@ def find_latest_version(
     minor: int | None = None,
 ) -> tuple[str, SemVer] | None:
     """
-    Find the latest SemVer tag from the given tags.
+    Args:
+        tags: names of tags.
+        major: the only major version to look at, None for all.
+        minor: the only minor version to look at, None for all.
 
-    If `major` is given, only consider that MAJOR line.
-    If `minor` is given as well, only consider that MAJOR.MINOR line.
-
-    Returns a tuple (tag_string, SemVer) or None if no SemVer tag matches.
+    Returns:
+        The tag with the highest version and that version, None when no tag is
+        a version.
     """
     candidates = extract_semver_from_tags(tags, major=major, minor=minor)
-    if not candidates:
-        return None
-
-    # SemVer is orderable thanks to dataclass(order=True)
-    tag, ver = max(candidates, key=lambda item: item[1])
-    return tag, ver
+    return max(candidates, key=lambda item: item[1], default=None)
 
 
 def bump_major(version: SemVer) -> SemVer:
-    """
-    Bump MAJOR: MAJOR+1.0.0
-    """
     return SemVer(major=version.major + 1, minor=0, patch=0)
 
 
 def bump_minor(version: SemVer) -> SemVer:
-    """
-    Bump MINOR: MAJOR.MINOR+1.0
-    """
     return SemVer(major=version.major, minor=version.minor + 1, patch=0)
 
 
 def bump_patch(version: SemVer) -> SemVer:
-    """
-    Bump PATCH: MAJOR.MINOR.PATCH+1
-    """
     return SemVer(major=version.major, minor=version.minor, patch=version.patch + 1)

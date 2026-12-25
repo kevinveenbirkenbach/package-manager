@@ -9,9 +9,8 @@ from pkgmgr.core.remote_provisioning import (
     ensure_remote_repo,
     set_repo_visibility,
 )
-from pkgmgr.core.remote_provisioning.ensure import EnsureOptions
+from pkgmgr.core.remote_provisioning.access import AccessOptions
 from pkgmgr.core.remote_provisioning.types import EnsureResult
-from pkgmgr.core.remote_provisioning.visibility import VisibilityOptions
 from pkgmgr.core.text import visible
 
 NOT_DONE = {
@@ -61,10 +60,8 @@ def _attempt(
 
 def provision(*, url: str, private: bool, description: str, preview: bool) -> bool:
     """
-    Create the repository behind url if it does not exist.
-
     Args:
-        url: its git URL.
+        url: the git URL of a repository, which is created if it does not exist.
         private: the visibility a new one gets.
         description: the description a new one gets.
         preview: change nothing.
@@ -72,7 +69,7 @@ def provision(*, url: str, private: bool, description: str, preview: bool) -> bo
     Returns:
         Whether it exists now; the outcome is printed.
     """
-    options = EnsureOptions(preview=preview)
+    options = AccessOptions(preview=preview)
     return _attempt(
         "REMOTE ENSURE",
         url,
@@ -84,10 +81,8 @@ def provision(*, url: str, private: bool, description: str, preview: bool) -> bo
 
 def set_visibility(*, url: str, private: bool, description: str, preview: bool) -> bool:
     """
-    Make the repository behind url private or public.
-
     Args:
-        url: its git URL.
+        url: the git URL of a repository.
         private: the wanted visibility.
         description: its description.
         preview: change nothing.
@@ -95,7 +90,7 @@ def set_visibility(*, url: str, private: bool, description: str, preview: bool) 
     Returns:
         Whether it has that visibility now; the outcome is printed.
     """
-    options = VisibilityOptions(preview=preview)
+    options = AccessOptions(preview=preview)
     return _attempt(
         "REMOTE VISIBILITY",
         url,

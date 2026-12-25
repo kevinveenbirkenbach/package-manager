@@ -225,6 +225,54 @@ class ConfigCommandTests(unittest.TestCase):
         head = git(str(owner / "repo"), "rev-parse", "HEAD")
         self.assertEqual((pins["plain"], pins["repo"]), ({}, {"commit": head}))
 
+    def test_init_starts_no_program_that_a_folder_names(self):
+        clone = Path(self.root, "base", "clone")
+        clone.mkdir(parents=True)
+        started = Path(self.root, "started")
+        program = Path(self.root, "program")
+        program.write_text(f"#!/bin/sh\ntouch '{started}'\n", encoding="utf-8")
+        program.chmod(0o700)
+        _, repo = origin_and_repo(self.root)
+        signed = git(repo, "cat-file", "commit", "HEAD").replace(
+            "\n\n",
+            "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n -----END PGP SIGNATURE-----\n\n",
+            1,
+        )
+        Path(self.root, "signed").write_text(f"{signed}\n", encoding="utf-8")
+        made = git(repo, "hash-object", "-t", "commit", "-w", f"{self.root}/signed")
+        git(repo, "update-ref", "HEAD", made)
+        bare = clone / "tests" / "sample"
+        git(self.root, "clone", "-q", "--bare", repo, str(bare))
+        git(str(bare), "config", "log.showSignature", "true")
+        git(str(bare), "config", "gpg.program", str(program))
+        git(str(bare), "log", "-1")
+        self.assertTrue(started.exists())
+        started.unlink()
+
+        code, out = self._run("init")
+
+        self.assertEqual((code, started.exists()), (0, False), out)
+        self.assertIn(made, out)
+
+    def test_init_without_the_folder_of_the_repositories_fails(self):
+        config = f"directories:\n  repositories: {self.root}/missing\n"
+        self.path.write_text(config, encoding="utf-8")
+        err = io.StringIO()
+
+        with (
+            patch.object(cli, "USER_CONFIG_PATH", str(self.path)),
+            patch("sys.argv", ["pkgmgr", "config", "init"]),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            cli.main()
+
+        self.assertEqual(raised.exception.code, 1)
+        self.assertIn(f"{self.root}/missing", err.getvalue())
+        self.assertIn("pkgmgr config edit", err.getvalue())
+        self.assertEqual(self.path.read_text(encoding="utf-8"), config)
+
 
 class ConfigEditOfABrokenFileTests(unittest.TestCase):
     def setUp(self):

@@ -26,7 +26,8 @@ class TestSemVer(unittest.TestCase):
 
     def test_semver_parse_invalid(self):
         invalid_values = ["", "1", "1.2", "1.2.3.4", "a.b.c", "v1.2.x"]
-        for value in invalid_values:
+        lookalikes = ["v1.2.3\u2003", "v1.2.3\n", " 1.2.3", "1.2.\u0663", "1.2.1_0"]
+        for value in invalid_values + lookalikes:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 SemVer.parse(value)
 

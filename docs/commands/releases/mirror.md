@@ -30,6 +30,10 @@ Everybody who can change a repository can change its `MIRRORS` file. So
 that only the file names, or that replaces a mirror of your config. Without a
 yes they do not use it and exit 1.
 
+pkgmgr hides the login in an address it prints. Of one with `?` or `#` before the
+`@` it shows only `https://***`. Git takes the part before that character as the
+server, so the rest would name a wrong one.
+
 `pkgmgr mirror merge file config mytool` takes the addresses of the file into
 your own config. After that the question is gone.
 

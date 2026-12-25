@@ -17,6 +17,8 @@ SPECIAL = "special"
 INDEX = ("ls-files", "--stage", "-v", "-z")
 STAGED = ("diff-index", "--cached", "-z", "--no-renames", "--ignore-submodules=all")
 UNTRACKED = ("ls-files", "-t", "--others", "--exclude-standard", "-z")
+IGNORE_CASE = ("config", "--type=bool", "--default=false", "--get", "core.ignorecase")
+EXACT_CASE = ("-c", "core.ignorecase=false")
 SYMLINK_MODE = "120000"
 EXECUTABLE_MODE = "100755"
 REGULAR_MODE = "100644"
@@ -104,8 +106,22 @@ def _edited(tree: str, index: dict, skipped: set[str]) -> set[str]:
     }
 
 
-def _listed(tree: str, listing: list[str]) -> list[str]:
-    return [record[2:] for record in _git(listing, tree).split("\0") if record]
+def listed(tree: str, listing: tuple[str, ...]) -> list[str]:
+    """
+    Args:
+        tree: the worktree root.
+        listing: a `git ls-files -t -z` of files that are not tracked.
+
+    Returns:
+        The paths it names. Where git ignores case, also those it names when it
+        does not: it hides a file whose name differs from a tracked one in case
+        alone, and a pattern may match by one of the two rules only.
+    """
+    rules: list[tuple[str, ...]] = [()]
+    if _git(list(IGNORE_CASE), tree) == "true":
+        rules.append(EXACT_CASE)
+    records = [_git([*rule, *listing], tree).split("\0") for rule in rules]
+    return list(dict.fromkeys(name[2:] for names in records for name in names if name))
 
 
 def _ignored(tree: str, paths: list[str]) -> set[str]:
@@ -117,7 +133,6 @@ def _ignored(tree: str, paths: list[str]) -> set[str]:
     Returns:
         Those that git ignores; none when it cannot be asked about a name.
     """
-    # Exception: run() strips the output, and with it a space that starts a name.
     try:
         listed = run(
             ["check-ignore", "-z", "--stdin"],
@@ -144,8 +159,8 @@ def _closed(tree: str) -> list[str]:
         about them and lists nothing, so without this they look like no file.
         An ignored one belongs to the ignored files, which are read apart.
     """
-    listed = _listed(tree, [*UNTRACKED, "--directory"])
-    folders = [path.rstrip("/") for path in listed if path.endswith("/")]
+    paths = listed(tree, (*UNTRACKED, "--directory"))
+    folders = [path.rstrip("/") for path in paths if path.endswith("/")]
     closed: list[str] = []
     while folders:
         folder = folders.pop()
@@ -163,7 +178,7 @@ def _closed(tree: str) -> list[str]:
 
 
 def _untracked(tree: str) -> list[str]:
-    return _listed(tree, list(UNTRACKED)) + _closed(tree)
+    return listed(tree, UNTRACKED) + _closed(tree)
 
 
 def _absent(tree: str, flagged: set[str]) -> set[str]:
