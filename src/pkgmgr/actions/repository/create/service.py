@@ -6,7 +6,7 @@ from typing import Any
 from pkgmgr.core.git.queries import get_config_value
 
 from .config_writer import ConfigRepoWriter, _configured
-from .git_bootstrap import GitBootstrapper
+from .git_bootstrap import GitBootstrapper, refuse_wrong_checked_out_branch
 from .marker import begin, finish, unfinished
 from .mirrors import MirrorBootstrapper
 from .model import RepoParts
@@ -54,7 +54,8 @@ def _resume(planner: CreateRepoPlanner) -> bool:
 
     Raises:
         SystemExit: when repo_dir exists, is no empty directory and holds
-            no marker.
+            no marker, or a resumed create has another branch checked out
+            while main exists.
     """
     repo_dir = planner.repo_dir
     try:
@@ -66,6 +67,7 @@ def _resume(planner: CreateRepoPlanner) -> bool:
     if unoccupied:
         return False
     if os.path.isdir(repo_dir) and unfinished(repo_dir):
+        refuse_wrong_checked_out_branch(repo_dir)
         print(f"[INFO] Resuming the interrupted create in '{repo_dir}'.")
         return True
     raise SystemExit(
