@@ -88,7 +88,7 @@ class TestPythonInstaller(unittest.TestCase):
             patch.dict(os.environ, {"HOME": self.ctx.repo_dir, "PKGMGR_PIP": ""}),
         ):
             self.installer.run(self.ctx)
-        *create, _folder = run_command.call_args_list[0].args[0]
+        create = run_command.call_args_list[0].args[0][:-1]
 
         shown = subprocess.run(
             [*create, "--help"], cwd=self.repo_dir, check=True, capture_output=True

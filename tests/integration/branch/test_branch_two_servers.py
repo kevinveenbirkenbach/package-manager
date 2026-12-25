@@ -170,7 +170,7 @@ class TestTwoServers(BranchFixture, unittest.TestCase):
         os.makedirs(os.path.dirname(hook), exist_ok=True)
         with open(hook, "w", encoding="utf-8") as fh:
             fh.write("#!/bin/sh\nexit 1\n")
-        os.chmod(hook, 0o755)
+        os.chmod(hook, 0o700)
 
         code, said = self._run(["branch", "cleanup", "--apply"])
 
