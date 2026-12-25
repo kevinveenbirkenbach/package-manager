@@ -22,6 +22,7 @@ create_repo = lazy("pkgmgr.actions.repository.create", "create_repo")
 deinstall_repos = lazy("pkgmgr.actions.repository.deinstall", "deinstall_repos")
 delete_repos = lazy("pkgmgr.actions.repository.delete", "delete_repos")
 list_repositories = lazy("pkgmgr.actions.repository.list", "list_repositories")
+show_unsaved = lazy("pkgmgr.actions.repository.guards.answer", "show_unsaved")
 CHANGES_SELECTED_REPOSITORIES = frozenset({"install", "deinstall", "delete"})
 
 
@@ -42,17 +43,10 @@ def handle_repos_command(
     ctx: CLIContext,
     selected: list[Repository],
 ) -> None:
-    """
-    Handle core repository commands (install/deinstall/delete/list/path/shell/create).
-    """
-
     if args.command in CHANGES_SELECTED_REPOSITORIES and not selected:
         report_empty_selection(args.command, args)
         return
 
-    # ------------------------------------------------------------
-    # install
-    # ------------------------------------------------------------
     if args.command == "install":
         install_repos(
             selected,
@@ -69,9 +63,6 @@ def handle_repos_command(
         )
         return
 
-    # ------------------------------------------------------------
-    # deinstall
-    # ------------------------------------------------------------
     if args.command == "deinstall":
         deinstall_repos(
             selected,
@@ -82,9 +73,6 @@ def handle_repos_command(
         )
         return
 
-    # ------------------------------------------------------------
-    # delete
-    # ------------------------------------------------------------
     if args.command == "delete":
         delete_repos(
             selected,
@@ -95,23 +83,14 @@ def handle_repos_command(
         )
         return
 
-    # ------------------------------------------------------------
-    # path
-    # ------------------------------------------------------------
     if args.command == "path":
         _print_paths(args, ctx, selected)
         return
 
-    # ------------------------------------------------------------
-    # shell
-    # ------------------------------------------------------------
     if args.command == "shell":
         _run_shell(args, ctx, selected)
         return
 
-    # ------------------------------------------------------------
-    # create
-    # ------------------------------------------------------------
     if args.command == "create":
         if not args.identifiers:
             fail(
@@ -123,9 +102,6 @@ def handle_repos_command(
         _create_all(args, ctx)
         return
 
-    # ------------------------------------------------------------
-    # list
-    # ------------------------------------------------------------
     if args.command == "list":
         list_repositories(
             selected,
@@ -138,6 +114,28 @@ def handle_repos_command(
         return
 
     fail(f"unknown command {args.command}; see `pkgmgr --help`.", 2)
+
+
+def handle_unsaved(args, ctx: CLIContext, selected: list[Repository]) -> None:
+    """
+    Args:
+        args: the parsed arguments of `unsaved`.
+        ctx: the CLI context.
+        selected: the repositories to look at.
+
+    Raises:
+        SystemExit: with code 1 when nothing is selected, else as show_unsaved
+            raises it.
+    """
+    if not selected:
+        fail_without_selection("unsaved", args)
+    show_unsaved(
+        selected,
+        ctx.repositories_base_dir,
+        ctx.all_repositories,
+        named=bool(args.identifiers),
+        json_wanted=args.json,
+    )
 
 
 def _print_paths(args, ctx: CLIContext, selected: list[Repository]) -> None:

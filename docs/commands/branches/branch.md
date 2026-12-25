@@ -40,6 +40,13 @@ refuses the base branch, and a branch with commits that exist only on this
 computer. Its question says how many commits are on no other branch or tag.
 `-f` skips the question, not the checks.
 
+When origin has several push addresses, `close`, `drop` and `cleanup` delete the
+branch on each of these servers. It is fine when a server does not have the
+branch. When a server still has it, has other commits of it or cannot be
+checked, the command exits 1 and says so with its address. pkgmgr looks for the
+branch only where it fetches, so it does not find one that is left on another
+push address. Delete that one by hand: `git push --delete ADDRESS BRANCH`.
+
 `close` and `drop` refuse a branch while origin has commits of it that your
 local branch lacks. Any answer but yes changes nothing. Every refusal exits
 1.

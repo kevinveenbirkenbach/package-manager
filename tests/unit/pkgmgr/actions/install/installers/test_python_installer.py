@@ -1,6 +1,9 @@
+import io
 import os
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -75,6 +78,25 @@ class TestPythonInstaller(unittest.TestCase):
         self.assertEqual(run_command.call_args.args[0][-2:], ["install", "."])
         self.assertEqual(run_command.call_args.kwargs["cwd"], self.ctx.repo_dir)
 
+    def test_no_file_of_the_current_folder_runs_for_a_new_environment(self) -> None:
+        self._pyproject("[project]\nname = 'tool'\n")
+        ran = self.repo_dir / "ran"
+        (self.repo_dir / "venv.py").write_text(f"open({str(ran)!r}, 'w')\n")
+        with (
+            patch(RUN) as run_command,
+            patch.object(self.installer, "_in_virtualenv", return_value=False),
+            patch.dict(os.environ, {"HOME": self.ctx.repo_dir, "PKGMGR_PIP": ""}),
+        ):
+            self.installer.run(self.ctx)
+        create = run_command.call_args_list[0].args[0][:-1]
+
+        shown = subprocess.run(
+            [*create, "--help"], cwd=self.repo_dir, check=True, capture_output=True
+        )
+
+        self.assertIn(b"ENV_DIR", shown.stdout)
+        self.assertFalse(ran.exists())
+
     def test_the_configured_pip_may_have_arguments(self) -> None:
         self._pyproject("[project]\nname = 'tool'\n")
         with (
@@ -86,6 +108,52 @@ class TestPythonInstaller(unittest.TestCase):
         self.assertEqual(
             run_command.call_args.args[0], ["python3", "-m", "pip", "install", "."]
         )
+
+    def _failing(self, said: str) -> list[str]:
+        """
+        Args:
+            said: what pip prints on stderr before it ends with exit code 3.
+
+        Returns:
+            The lines on stderr, those of pip included.
+        """
+        self._pyproject("[project]\nname = 'tool'\n")
+        pip = self.repo_dir / "pip"
+        pip.write_text(f"#!/bin/sh\ncat >&2 <<'EOF'\n{said}\nEOF\nexit 3\n")
+        pip.chmod(0o700)
+        err = io.StringIO()
+        with (
+            patch.dict(os.environ, {"PKGMGR_PIP": str(pip)}),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as stopped,
+        ):
+            self.installer.run(self.ctx)
+        self.assertEqual(stopped.exception.code, 3)
+        return err.getvalue().splitlines()
+
+    def test_folders_setuptools_cannot_tell_apart_end_in_one_clear_line(self) -> None:
+        for kind, setting in (
+            ("packages", "[tool.setuptools.packages.find]"),
+            ("modules", "[tool.setuptools]"),
+        ):
+            with self.subTest(kind):
+                pip = (
+                    f"error: Multiple top-level {kind} discovered in a flat-layout: "
+                    "['web', 'data']."
+                )
+
+                *_, last = self._failing(pip)
+
+                self.assertIn("data, web", last)
+                self.assertIn("pyproject.toml", last)
+                self.assertIn(f"the table {setting} with the line", last)
+
+    def test_any_other_failure_of_pip_is_shown_once_more_at_the_end(self) -> None:
+        lines = self._failing("ERROR: No matching distribution found")
+
+        self.assertEqual(lines.count("ERROR: No matching distribution found"), 2)
+        self.assertNotIn("pyproject.toml", "".join(lines))
 
 
 if __name__ == "__main__":

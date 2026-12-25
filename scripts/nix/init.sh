@@ -27,7 +27,6 @@ source "${SCRIPT_DIR}/lib/nix_conf_file.sh"
 echo "[init-nix] Starting Nix initialization..."
 
 main() {
-  # Fast path: already available
   if command -v nix >/dev/null 2>&1; then
     echo "[init-nix] Nix already available on PATH: $(command -v nix)"
     ensure_nix_on_path
@@ -62,9 +61,6 @@ main() {
     echo "[init-nix] No container detected."
   fi
 
-  # -------------------------------------------------------------------------
-  # Container + root: dedicated "nix" user, single-user install
-  # -------------------------------------------------------------------------
   if [[ "$IN_CONTAINER" -eq 1 && "${EUID:-0}" -eq 0 ]]; then
     echo "[init-nix] Container + root: installing as 'nix' user (single-user)."
 
@@ -76,21 +72,14 @@ main() {
 
     ensure_nix_on_path
 
-    # Ensure stable global symlink(s) (sudo secure_path friendly)
     ensure_global_nix_symlinks "/home/nix/.nix-profile/bin/nix"
 
-    # Ensure non-root users can traverse and execute nix user profile
     ensure_container_profile_perms
 
-  # -------------------------------------------------------------------------
-  # Host (no container)
-  # -------------------------------------------------------------------------
   else
     if command -v systemctl >/dev/null 2>&1; then
       echo "[init-nix] Host with systemd: using multi-user install (--daemon)."
-      if [[ "${EUID:-0}" -eq 0 ]]; then
-        ensure_nix_build_group
-      fi
+      refuse_foreign_build_group
       install_nix_with_retry "daemon"
     else
       echo "[init-nix] No systemd detected: using single-user install (--no-daemon)."
@@ -101,9 +90,6 @@ main() {
     fi
   fi
 
-  # -------------------------------------------------------------------------
-  # After install: PATH + symlink(s)
-  # -------------------------------------------------------------------------
   ensure_nix_on_path
 
   if [[ "${EUID:-0}" -eq 0 ]]; then
@@ -119,7 +105,6 @@ main() {
     ensure_user_nix_symlink "$nix_bin_post"
   fi
 
-  # Final verification (must succeed for CI)
   if ! command -v nix >/dev/null 2>&1; then
     echo "[init-nix] ERROR: nix not found after installation."
     echo "[init-nix] DEBUG: resolved nix path = ${nix_bin_post:-<empty>}"

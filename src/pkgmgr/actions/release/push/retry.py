@@ -27,7 +27,7 @@ def _unsent(remote: str) -> str:
         The newest version tag before HEAD when the servers have none of that name,
         else empty.
     """
-    tags = run(["tag", "--merged", "HEAD", "--list", "v*"]).split()
+    tags = run(["tag", "--merged", "HEAD", "--list", "v*"]).split("\n")
     newest = find_latest_version(tags)
     if newest is None:
         return ""

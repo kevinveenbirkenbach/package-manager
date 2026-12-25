@@ -5,8 +5,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-from pkgmgr.core.git.queries import get_repo_root
-
 try:
     from jinja2 import (
         Environment,
@@ -156,8 +154,4 @@ class TemplateRenderer:
 
     @staticmethod
     def _resolve_templates_dir() -> str:
-        here = Path(__file__).resolve().parent
-        root = get_repo_root(cwd=str(here))
-        if not root:
-            raise RuntimeError("Could not determine repository root for templates.")
-        return os.path.join(root, "templates", "default")
+        return str(Path(__file__).resolve().parent / "skeleton")

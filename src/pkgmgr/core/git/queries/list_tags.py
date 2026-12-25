@@ -5,12 +5,12 @@ from ..run import run
 
 def list_tags(pattern: str = "*", *, cwd: str = ".") -> list[str]:
     """
-    List tags matching a pattern.
+    Args:
+        pattern: what the names have to match, as `git tag --list` reads it.
+        cwd: the repository to read.
 
-    Equivalent to:
-      git tag --list <pattern>
+    Returns:
+        The tags of that kind, each name as it is.
     """
-    out = run(["tag", "--list", pattern], cwd=cwd)
-    if not out:
-        return []
-    return [line.strip() for line in out.splitlines() if line.strip()]
+    found = run(["tag", "--list", pattern], cwd=cwd)
+    return [name for name in found.split("\n") if name]

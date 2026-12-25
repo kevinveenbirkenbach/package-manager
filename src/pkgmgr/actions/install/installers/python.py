@@ -1,4 +1,3 @@
-# src/pkgmgr/actions/install/installers/python.py
 from __future__ import annotations
 
 import os
@@ -12,12 +11,49 @@ from pkgmgr.actions.install.context import RepoContext
 from pkgmgr.actions.install.installers.base import BaseInstaller
 from pkgmgr.core.command.ink import own_venv
 from pkgmgr.core.command.resolve import command_names
-from pkgmgr.core.command.run import run_command
+from pkgmgr.core.command.run import CommandFailedError, run_command
 
 if sys.version_info >= (3, 11):
     import tomllib
 else:
     import tomli as tomllib
+
+
+FLAT_LAYOUT = re.compile(
+    r"Multiple top-level (packages|modules) discovered in a flat-layout: \[(.*)\]"
+)
+REMEDIES = {
+    "packages": (
+        "folders",
+        '[tool.setuptools.packages.find] with the line include = ["NAME*"]',
+    ),
+    "modules": (
+        "Python files",
+        '[tool.setuptools] with the line py-modules = ["NAME"]',
+    ),
+}
+
+
+def _unclear_layout(identifier: str, output: str) -> str | None:
+    """
+    Args:
+        identifier: the repository pip could not install.
+        output: what pip printed.
+
+    Returns:
+        What its owner has to add when setuptools found several packages and
+        no setting that names the right ones; None after any other failure.
+    """
+    found = FLAT_LAYOUT.search(output)
+    if found is None:
+        return None
+    kind, remedy = REMEDIES[found[1]]
+    names = ", ".join(sorted(re.findall(r"'([^']+)'", found[2])))
+    return (
+        f"[ERROR] {identifier} does not say which of the {kind} {names} belong to its "
+        "package. The owner of the project can add to pyproject.toml the table "
+        f"{remedy}, where NAME is the right one of them."
+    )
 
 
 def _table(data: dict, name: str) -> dict:
@@ -109,14 +145,33 @@ class PythonInstaller(BaseInstaller):
         pip_cmd = self._pip_cmd(ctx)
         venv_dir = own_venv(ctx.identifier)
         if pip_cmd[0].startswith(venv_dir + os.sep) and not os.path.exists(venv_dir):
-            run_command([sys.executable, "-m", "venv", venv_dir], preview=ctx.preview)
-        run_command([*pip_cmd, "install", "."], cwd=ctx.repo_dir, preview=ctx.preview)
+            create = [sys.executable, "-I", "-m", "venv", venv_dir]
+            run_command(create, preview=ctx.preview)
+        self._pip_install(ctx, pip_cmd)
 
         if ctx.force_update:
-            # test-visible marker
             print(f"[python-installer] repo '{ctx.identifier}' successfully upgraded.")
 
         print(f"[python-installer] Installation finished for {ctx.identifier}.")
+
+    def _pip_install(self, ctx: RepoContext, pip_cmd: list[str]) -> None:
+        """
+        Args:
+            ctx: the repository to install.
+            pip_cmd: the pip that installs it.
+
+        Raises:
+            CommandFailedError: pip failed. When it could not tell the folders
+                of the project apart, stderr says what its owner has to add.
+        """
+        command = [*pip_cmd, "install", "."]
+        try:
+            run_command(command, cwd=ctx.repo_dir, preview=ctx.preview)
+        except CommandFailedError as failed:
+            unclear = _unclear_layout(ctx.identifier, failed.output)
+            if unclear:
+                print(unclear, file=sys.stderr)
+            raise
 
     def program(self, ctx: RepoContext) -> str | None:
         """

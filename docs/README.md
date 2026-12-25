@@ -23,6 +23,7 @@ Repositories on this machine:
 | --- | --- |
 | [config](commands/repositories/config.md) | `config show`, `add`, `edit`, `init`, `delete`, `ignore`, `update` |
 | [list](commands/repositories/list.md) | `list` |
+| [unsaved](commands/repositories/unsaved.md) | `unsaved` |
 | [install](commands/repositories/install.md) | `install`, `update`, `deinstall`, `delete` |
 | [create](commands/repositories/create.md) | `create` |
 | [navigation](commands/repositories/navigation.md) | `path`, `shell`, `explore`, `terminal`, `code` |

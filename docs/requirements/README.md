@@ -9,3 +9,6 @@ One feature per document, numbered in order of creation.
 - [005 - A release goes through a pull request](005-release-through-a-pull-request.md)
 - [006 - End-to-end tests in six minutes](006-end-to-end-tests-in-six-minutes.md)
 - [007 - A stopped release names one way on](007-a-stopped-release-names-one-way-on.md)
+- [008 - pkgmgr does what it says at seven known places](008-known-limits.md)
+- [009 - A newcomer gets through the first steps](009-a-newcomer-gets-through.md)
+- [010 - One command shows what is not saved yet](010-one-command-shows-what-is-not-saved.md)

@@ -9,6 +9,28 @@ from pkgmgr.core.command.run import run_command
 from pkgmgr.core.prompt import confirmed
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.version.installed import NixRunner, remembering_nix
+
+
+def _names_package(identifier: str, repo_dir: str, run_nix: NixRunner) -> bool:
+    """
+    Args:
+        identifier: a selected repository.
+        repo_dir: its directory.
+        run_nix: runs the nix command.
+
+    Returns:
+        Whether that directory is gone while the Nix profile still holds what
+        was installed from it, which is printed.
+    """
+    if os.path.isdir(repo_dir):
+        return False
+
+    from pkgmgr.actions.install.installers.nix.without_checkout import (
+        report_without_checkout,
+    )
+
+    return report_without_checkout(identifier, repo_dir, run_nix)
 
 
 def _remove_link(identifier: str, link: str, preview: bool) -> bool:
@@ -81,6 +103,7 @@ def deinstall_repos(
     Args:
         selected_repos: the repositories that lose their command links and run
             `make deinstall`, each after one question; no leaves one as it is.
+            What the Nix profile holds of one without a checkout is only named.
         repositories_base_dir: base directory of repositories without a
             `directory` setting.
         bin_dir: the directory that holds the command links.
@@ -92,6 +115,7 @@ def deinstall_repos(
             declined, a link could not be removed or `make deinstall` failed.
     """
     failed = False
+    run_nix = remembering_nix()
     for repo in selected_repos:
         identifier = get_repo_identifier(repo, all_repos)
         repo_dir = resolve_repo_dir(repositories_base_dir, repo)
@@ -106,6 +130,8 @@ def deinstall_repos(
                 f"The link '{link}' to '{target}' stays: nothing shows that pkgmgr made "
                 f"it for {identifier}. Remove it by hand if you do not need it."
             )
+        if _names_package(identifier, repo_dir, run_nix) and not links:
+            continue
         if not _deinstall(identifier, repo_dir, links, preview):
             failed = True
     if failed:

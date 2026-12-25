@@ -1,23 +1,22 @@
 [build-system]
 requires = [
-  "setuptools>=68",
+  "setuptools>=77",
   "wheel"
 ]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "kpmx"
-version = "2.23.0"
+version = "2.24.0"
 description = "Kevin's package-manager tool (pkgmgr)"
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
 
 authors = [
   { name = "Kevin Veen-Birkenbach", email = "info@veen.world" }
 ]
 
-# Base runtime dependencies
 dependencies = [
   "PyYAML>=6.0",
   "tomli; python_version < \"3.11\"",
@@ -37,14 +36,9 @@ fuzz = [
   "atheris>=2.3.0"
 ]
 
-# CLI entrypoint: this is the "pkgmgr" command
 [project.scripts]
 pkgmgr = "pkgmgr.cli:main"
 
-# -----------------------------
-# setuptools configuration
-# -----------------------------
-# Source layout: all packages live under "src/"
 [tool.setuptools]
 package-dir = { "" = "src" }
 include-package-data = true
@@ -58,8 +52,8 @@ include = ["pkgmgr*"]
 "pkgmgr.config" = ["*.yml", "*.yaml", "keys/*.asc"]
 "pkgmgr.actions.review" = ["*.j2", "*.LICENSE"]
 "pkgmgr.actions.repository.configure" = ["profiles/*.yml"]
+"pkgmgr.actions.repository.create" = ["skeleton/*.j2", "skeleton/.*.j2"]
 
-# Docstrings hold only Args/Returns/Raises sections, without a summary line.
 [tool.ruff.lint]
 extend-select = ["D"]
 ignore = ["D1", "D200", "D202", "D205", "D212", "D415"]

@@ -7,17 +7,17 @@ from pkgmgr.core.git.queries import (
     resolve_base_branch,
 )
 from pkgmgr.core.git.run import run
+from pkgmgr.core.text import visible
 
 DETACHED = "HEAD"
 
 
-def feature_branch(
-    name: str | None, bases: tuple[str, str], cwd: str
-) -> tuple[str, str]:
+def feature_branch(name: str | None, base: str, cwd: str) -> tuple[str, str]:
     """
     Args:
         name: the branch as given, or None for the one checked out.
-        bases: the preferred and the fallback base branch.
+        base: the base branch that was asked for; master counts as main where
+            there is no main.
         cwd: any directory inside the repository.
 
     Returns:
@@ -29,7 +29,7 @@ def feature_branch(
     branch = name or get_current_branch(cwd=cwd)
     if not branch or branch == DETACHED:
         raise RuntimeError("No branch is checked out here. Name the branch.")
-    base = resolve_base_branch(*bases, cwd=cwd)
+    base = resolve_base_branch(base, cwd=cwd)
     if branch == base:
         raise RuntimeError(
             f"{base!r} is the base branch and is never deleted. Name another branch."
@@ -86,15 +86,14 @@ def _on_origin(branch: str, cwd: str) -> str | None:
 
 def origin_tip(branch: str, tip: str, cwd: str) -> str | None:
     """
-    Read the branch on origin as it is now, not as the last fetch left it.
-
     Args:
         branch: a branch name.
         tip: its local commit.
         cwd: any directory inside the repository.
 
     Returns:
-        Its commit on origin, or None when origin or the branch is missing.
+        Its commit on origin as it is now, not as the last fetch left it, or None
+        when origin or the branch is missing.
 
     Raises:
         RuntimeError: origin has commits of the branch that tip lacks.
@@ -107,8 +106,9 @@ def origin_tip(branch: str, tip: str, cwd: str) -> str | None:
         run(["merge-base", "--is-ancestor", remote, tip], cwd=cwd)
     except GitRunError as exc:
         raise RuntimeError(
-            f"origin/{branch} has commits that your local branch {branch!r} does not "
-            f"have, so nothing was changed. Run 'git pull' on {branch!r} and try again."
+            f"origin/{visible(branch)} has commits that your local branch {branch!r} "
+            "does not have, so nothing was changed. Run 'git pull' on "
+            f"{branch!r} and try again."
         ) from exc
     return remote
 

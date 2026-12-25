@@ -53,9 +53,13 @@ def _forge_skip(repo: Repo, item: Item, tree: Worktree | None) -> str | None:
     return None if local and item.merged_by == "ancestor" else FORGE_UNAVAILABLE
 
 
+def _said(loss: losses.Loss | None) -> str | None:
+    return loss.text if loss else None
+
+
 def _operation_skip(c: Candidate, tree: Worktree) -> str | None:
     meta = _linked_meta(c.snapshot[4], tree.path)
-    return losses.operation(meta) if meta else None
+    return _said(losses.operation(meta)) if meta else None
 
 
 def _tree_skip(c: Candidate, tree: Worktree) -> str | None:
@@ -103,7 +107,7 @@ def _ignored_loss(repo: Repo, tree: str) -> str | None:
     if not found:
         return None
     more = f", and {len(found) - 1} more" if len(found) > 1 else ""
-    return f"ignored {found[0]}{more}"
+    return f"ignored {found[0].text}{more}"
 
 
 def new_loss(repo: Repo, item: Item) -> str | None:
@@ -116,7 +120,8 @@ def new_loss(repo: Repo, item: Item) -> str | None:
         The mount or ignored file of its worktree that would be lost and that
         the plan did not name, else None.
     """
-    loss = losses.mounted(item.worktree) or _ignored_loss(repo, item.worktree)
+    mounted = _said(losses.mounted(item.worktree))
+    loss = mounted or _ignored_loss(repo, item.worktree)
     return loss if loss and loss not in item.reason else None
 
 
@@ -127,7 +132,7 @@ def _submodule_loss(item: Item) -> str | None:
         git_dir = _git(["rev-parse", "--absolute-git-dir"], item.worktree)
     except GitRunError as exc:
         return f"{STATUS_FAILED}: {_describe(exc)}"
-    return losses.submodule_history(git_dir)
+    return _said(losses.submodule_history(git_dir))
 
 
 def _loss_skip(repo: Repo, item: Item) -> None:
@@ -144,7 +149,7 @@ def _loss_skip(repo: Repo, item: Item) -> None:
     """
     if "worktree" not in item.actions or item.skip not in (None, FORGE_UNAVAILABLE):
         return
-    mounted = losses.mounted(item.worktree)
+    mounted = _said(losses.mounted(item.worktree))
     if mounted:
         item.skip = mounted
         return

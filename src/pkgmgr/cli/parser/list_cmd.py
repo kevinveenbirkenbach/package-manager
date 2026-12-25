@@ -58,3 +58,53 @@ def add_list_subparser(
             "alias, homepage and description."
         ),
     )
+
+
+def add_unsaved_subparser(
+    subparsers: argparse._SubParsersAction,
+) -> None:
+    """
+    Args:
+        subparsers: the top-level subparsers that get ``unsaved``.
+    """
+    parser = subparsers.add_parser(
+        "unsaved",
+        help="Print which repositories hold work that is only on this computer.",
+        description=(
+            "Print one line for each repository or linked worktree that holds "
+            "work which exists only on this computer: changed and new files, "
+            "commits and git notes on no remote, stashes, ignored files that "
+            "look like a secret, a repository inside this one, and a rebase or "
+            "merge that stopped half way. "
+            "Without a selection it looks at every cloned repository of the "
+            "config, also at one marked ignore. Reads only.\n\n"
+            "It asks no server: a commit counts as saved when a remote had it "
+            "at the last fetch. The last lines name what it does not check.\n\n"
+            "Exit codes: 0 nothing is unsaved, 3 something is, 1 something "
+            "could not be read, a named repository is not cloned or a filter "
+            "matches nothing, "
+            "2 usage error or a name that is not in the config."
+        ),
+        epilog=examples(
+            "pkgmgr unsaved",
+            "pkgmgr unsaved mytool",
+            "pkgmgr unsaved --string infinito --json",
+        ),
+    )
+    parser.add_argument(
+        "identifiers",
+        nargs="*",
+        help="Identifier(s) for repositories. Default: all of them.",
+    )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Select every repository in the config, which is the default here.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print every repository with its state and every name as JSON.",
+    )
+    add_identifier_arguments(parser)
+    parser.set_defaults(all=True, include_ignored=True)

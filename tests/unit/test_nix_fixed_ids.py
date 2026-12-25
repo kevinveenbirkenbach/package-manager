@@ -88,5 +88,19 @@ class CreationTests(unittest.TestCase):
         self.assertFalse([c for c in created if FIXED_UID in c or FIXED_GID in c])
 
 
+class ForeignBuildGroupTests(unittest.TestCase):
+    def test_a_group_with_another_number_stops_with_the_way_out(self) -> None:
+        result = _call("refuse_foreign_build_group", FIXED_UID, "995")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("995", result.stderr)
+        self.assertIn("groupdel nixbld", result.stderr)
+
+    def test_the_group_of_the_nix_installer_passes(self) -> None:
+        result = _call("refuse_foreign_build_group", FIXED_UID, FIXED_GID)
+
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,15 +5,21 @@ from ..run import run
 
 
 class GitTagsAtRefQueryError(GitQueryError):
-    """Raised when querying tags for a ref fails."""
+    pass
 
 
 def get_tags_at_ref(ref: str, *, cwd: str = ".") -> list[str]:
     """
-    Return all git tags pointing at a given ref.
+    Args:
+        ref: what names a commit.
+        cwd: the repository to read.
 
-    Equivalent to:
-      git tag --points-at <ref>
+    Returns:
+        The tags of that commit, each name as it is. git allows characters in
+        one that Python takes for a space or for the end of a line.
+
+    Raises:
+        GitTagsAtRefQueryError: git could not read them.
     """
     try:
         output = run(["tag", "--points-at", ref], cwd=cwd)
@@ -21,8 +27,4 @@ def get_tags_at_ref(ref: str, *, cwd: str = ".") -> list[str]:
         raise GitTagsAtRefQueryError(
             f"Failed to query tags at ref {ref!r}.",
         ) from exc
-
-    if not output:
-        return []
-
-    return [line.strip() for line in output.splitlines() if line.strip()]
+    return [name for name in output.split("\n") if name]

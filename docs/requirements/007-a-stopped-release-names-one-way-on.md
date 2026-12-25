@@ -155,8 +155,9 @@ PYTHONPATH=$PWD/src python -m pytest -q tests/integration/release tests/integrat
       and another branch that somebody switched to gets no tag
       (*test_a_branch_that_somebody_switched_to_gets_no_tag*). Work on a
       detached HEAD gets a branch before the printed command leaves it
-      (*test_work_on_a_detached_head_gets_a_branch*). A commit of somebody else
-      stays too
+      (*test_work_on_a_detached_head_gets_a_branch*), or stops it
+      (*test_the_way_back_leaves_no_work_without_a_branch*). A commit of
+      somebody else stays too
       (*test_a_commit_that_somebody_made_before_the_release_one_stays*,
       *test_a_commit_in_the_place_of_the_release_one_stays*), and so does an
       edit in a file that the release had written

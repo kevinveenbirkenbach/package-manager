@@ -1,16 +1,23 @@
 from __future__ import annotations
 
+import io
+import json
 import shutil
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.release.files import changelog_lint
 from pkgmgr.actions.release.files.changelog_lint import (
+    ChangelogLintError,
     lint_changelog_context,
     lint_changelog_entry,
     transform_changelog_message,
 )
 from pkgmgr.actions.release.files.changelog_md import _insert_after_h1
+from tests.support.programs import fake_programs
 
 _OLD_ASTERISK_FILE = "# Changelog\n\n## [1.0.0] - 2026-01-01\n\n* old bullet\n"
 
@@ -62,6 +69,102 @@ class TestLintChangelogEntry(unittest.TestCase):
         with patch.object(changelog_lint.shutil, "which", return_value=None):
             findings = lint_changelog_entry("CHANGELOG.md", entry)
         self.assertTrue(any("MD004" in finding for finding in findings), findings)
+
+
+class TestRulesOfTheRepository(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.folder = Path(scratch.name)
+        self.changelog = str(self.folder / "CHANGELOG.md")
+        self.calls = fake_programs(
+            self,
+            {
+                "markdownlint-cli2": "read -r rules < .markdownlint-cli2.jsonc\n"
+                'echo "entry.md:3 MD013 $PWD $rules"\n'
+                '[ -e node_modules/rules.json ] && echo "entry.md:4 MD999 package"\n'
+                "exit 1"
+            },
+        )
+
+    def _applied(self, name: str, text: str) -> tuple[Path, dict]:
+        """
+        Args:
+            name: a file with settings of the repository.
+            text: its content.
+
+        Returns:
+            The folder the linter ran in and the settings it found there.
+        """
+        file = self.folder / name
+        file.write_text(text)
+        (finding,) = lint_changelog_entry(self.changelog, "- a bullet")
+        file.unlink()
+        folder, settings = finding.partition("MD013 ")[2].split(" ", 1)
+        return Path(folder), json.loads(settings)
+
+    def test_only_the_rules_reach_the_linter(self) -> None:
+        plugin = "customRules: [./rule.cjs]\n"
+        for name, text in (
+            (".markdownlint.jsonc", '{ // why\n "MD013": {"line_length": 100,},\n}'),
+            (".markdownlint.json", '{"MD013": /* why */ {"line_length": 100}}'),
+            (".markdownlint.yml", "MD013:\n  line_length: 100\n"),
+            (
+                ".markdownlint-cli2.jsonc",
+                '{"config": {"MD013": {"line_length": 100}}, "customRules": ["./x"]}',
+            ),
+            (
+                ".markdownlint-cli2.yaml",
+                f"config:\n  MD013:\n    line_length: 100\n{plugin}",
+            ),
+        ):
+            with self.subTest(name):
+                folder, settings = self._applied(name, text)
+                self.assertEqual(settings, {"config": {"MD013": {"line_length": 100}}})
+                self.assertNotEqual(folder.resolve(), self.folder.resolve())
+
+    def test_rules_may_extend_those_of_another_file(self) -> None:
+        (self.folder / "base.json").write_text("{}")
+
+        _, settings = self._applied(".markdownlint.yaml", "extends: base.json\n")
+
+        base = str((self.folder / "base.json").resolve())
+        self.assertEqual(settings, {"config": {"extends": base}})
+
+    def test_rules_may_extend_a_package_of_the_repository(self) -> None:
+        (self.folder / "node_modules").mkdir()
+        (self.folder / "node_modules" / "rules.json").write_text("{}")
+        (self.folder / ".markdownlint.yaml").write_text("extends: rules.json\n")
+
+        *_, last = lint_changelog_entry(self.changelog, "- a bullet")
+
+        self.assertIn("MD999", last)
+
+    def test_rules_that_are_a_program_do_not_run(self) -> None:
+        for name, beside in (
+            (".markdownlint-cli2.cjs", "README.md"),
+            (".markdownlint.mjs", "README.md"),
+            (".markdownlint.cjs", ".markdownlint-cli2.jsonc"),
+        ):
+            with self.subTest(name), redirect_stdout(io.StringIO()) as out:
+                (self.folder / name).write_text("process.exit(1)\n")
+                (self.folder / beside).write_text('{"globs": ["*.md"]}')
+
+                findings = lint_changelog_entry(self.changelog, "* a bullet")
+                context = lint_changelog_context(self.changelog, "", "* a bullet")
+
+                (self.folder / name).unlink()
+                self.assertEqual((len(findings), context, self.calls()), (1, [], []))
+                self.assertIn(name, out.getvalue())
+
+    def test_settings_nobody_can_read_stop_the_release(self) -> None:
+        for name, text in (
+            (".markdownlint.json", "{"),
+            (".markdownlint-cli2.yaml", "config: [\n"),
+        ):
+            with self.subTest(name), self.assertRaisesRegex(ChangelogLintError, name):
+                self._applied(name, text)
+            (self.folder / name).unlink()
 
 
 @unittest.skipUnless(

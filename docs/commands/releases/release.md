@@ -48,6 +48,12 @@ These stop a release before its first change:
   `--no-publish` is given
 - a `.github/repository.yml` that closes the main branch for every push, when
   the release would push there
+- a changelog entry that `markdownlint-cli2` refuses, when that is installed
+
+That check applies the rules of the repository, but starts no program of it. Of
+a `.markdownlint-cli2.jsonc` it takes the part `config` alone. Where the rules
+are a program themselves, such as `.markdownlint.cjs`, a few rules of pkgmgr
+apply instead, and a warning says so.
 
 ## Arguments
 

@@ -17,7 +17,7 @@ TOOLS_COMMANDS = frozenset({"explore", "terminal", "code", "workspace"})
 RUN_IN_CHECKOUT = frozenset(
     {"changelog", "make", "publish", "release", "shell", "version"}
 )
-OWN_LIST = frozenset({"delete", "list", "release"})
+OWN_LIST = frozenset({"delete", "list", "release", "unsaved"})
 maybe_handle_proxy = lazy("pkgmgr.cli.proxy", "maybe_handle_proxy")
 handle_mirror_command = lazy("pkgmgr.cli.commands.mirror", "handle_mirror_command")
 handle_repos_command = lazy("pkgmgr.cli.commands.repos", "handle_repos_command")
@@ -116,6 +116,7 @@ _HANDLERS_WITH_SELECTION = {
     "mirror": _handle_mirror,
     "publish": lazy("pkgmgr.cli.commands.publish", "handle_publish"),
     "release": lazy("pkgmgr.cli.commands.release", "handle_release"),
+    "unsaved": lazy("pkgmgr.cli.commands.repos", "handle_unsaved"),
     "update": _run_update,
     "version": lazy("pkgmgr.cli.commands.version", "handle_version"),
 }

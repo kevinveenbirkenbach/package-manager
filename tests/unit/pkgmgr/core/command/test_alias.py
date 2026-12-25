@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from pkgmgr.core.command.alias import generate_alias
+from tests.support.programs import fake_programs
 from tests.support.time_limit import time_limit
 
 
@@ -55,6 +56,13 @@ class GenerateAliasTests(unittest.TestCase):
             taken.add(alias)
 
         self.assertEqual(len(taken), 60)
+
+    def test_a_program_on_the_path_keeps_its_name(self) -> None:
+        fake_programs(self, {"ls": "", "mv": ""})
+
+        for name, program in (("loose", "ls"), ("move", "mv")):
+            with self.subTest(name=name):
+                self.assertNotEqual(self._alias(name, "sam", set()), program)
 
     def test_an_entry_without_an_owner_gets_an_alias(self) -> None:
         taken = {self._alias("bcdfghjklmnp", "", set())}

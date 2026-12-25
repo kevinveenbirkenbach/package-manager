@@ -182,7 +182,8 @@ def _clone_reason(path: str, lenders: dict[str, list[str]]) -> str:
     unpushed = _git(list(UNPUSHED), path)
     if unpushed != "0":
         return f"{unpushed} commits on no remote-tracking ref"
-    return submodule_history(os.path.join(path, ".git")) or KEPT_CLONE
+    history = submodule_history(os.path.join(path, ".git"))
+    return history.text if history else KEPT_CLONE
 
 
 def _objects_item(root: str, lenders: dict[str, list[str]]) -> dict:

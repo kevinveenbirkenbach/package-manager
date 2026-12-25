@@ -123,8 +123,25 @@ class RetryTests(PullRequestCase):
         _, out = self.pkgmgr("release", "--retry", "--no-publish")
 
         self.assertIn("cannot be sent any more", out)
+        git(self.repo, "switch", "-q", "-c", "theirs")
+        theirs = self.left_behind()
+        self.assertNotEqual(self.run_printed(out), 0)
+        self.assertEqual(self.left_behind(), theirs)
+
+        git(self.repo, "switch", "-q", "--detach")
         self.assertEqual(self.run_printed(out), 0)
         self.assertEqual(self.left_behind(), before)
+
+    def test_the_way_back_leaves_no_work_without_a_branch(self) -> None:
+        self._taken()
+        _, out = self.pkgmgr("release", "--retry", "--no-publish")
+        git(self.repo, "switch", "-q", "--detach")
+        self._commit("precious", None, "-S")
+        mine = self.left_behind()
+
+        self.assertNotEqual(self.run_printed(out), 0)
+
+        self.assertEqual((self.branch(), self.left_behind()), ("HEAD", mine))
 
     def test_a_retry_with_a_tag_that_is_taken_names_the_way_back(self) -> None:
         before = self._taken()
@@ -177,6 +194,7 @@ class RetryTests(PullRequestCase):
 
         self._refused_by(self.canonical)
         self._commit("later", None, "-S")
+        git(self.repo, "tag", "v9.9.9\u2003")
 
         code, out = self.pkgmgr("release", "--retry")
 

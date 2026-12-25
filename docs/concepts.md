@@ -25,12 +25,15 @@ repositories share a name.
 
 | You give | The command acts on |
 | --- | --- |
-| nothing | the repository whose directory holds the current directory; `list` shows all |
+| nothing | the repository whose directory holds the current directory; `list` and `unsaved` show all |
 | identifiers | exactly these repositories, also ones marked `ignore` |
 | `--all` | every repository in the config that is not marked `ignore` |
 | `--string TEXT` | repositories whose provider, account, repository, alias, description or directory matches |
 | `--category TEXT ...` | repositories whose category matches every pattern |
 | `--tag TEXT` | repositories with a tag that matches; repeat it and every pattern must match |
+
+[`unsaved`](commands/repositories/unsaved.md) looks at entries marked `ignore`
+in every case, also with `--all` and with a filter.
 
 A pattern matches when the value contains the text. Write `/regex/` to match
 a regular expression. Case is ignored.
@@ -133,8 +136,6 @@ handled:
 - Under `--all` or a filter, the git, docker and make commands skip a
   repository whose directory is missing and print a line about it.
 - `install` and `update` with `--silent` exit 0 although a repository failed.
-- `config init` prints an error and exits 0 when the base directory is
-  missing.
 
 A yes-or-no question that gets no answer, for example because the input is
 closed, counts as no. A question for a value, such as a name, stops the
@@ -153,8 +154,8 @@ command whose questions you know.
 
 Commands that other tools read print JSON with `--json`:
 `pkgmgr --version --json`, `worktree flow`, `worktree up`, the cleanup
-commands, `credentials rotate list` and `actions pending`. `branch tree`
-prints JSON without an option.
+commands, `credentials rotate list`, `actions pending` and `unsaved`.
+`branch tree` prints JSON without an option.
 `pkgmgr path` prints one directory per line on stdout and everything else
 on stderr.
 

@@ -27,7 +27,7 @@ and runs the tools you already use: Git, Docker and Make.
 ```bash
 git clone https://github.com/kevinveenbirkenbach/package-manager.git
 cd package-manager
-make install
+sudo make install
 ```
 
 `make install` builds the package for your distribution and installs it.

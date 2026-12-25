@@ -1,16 +1,3 @@
-# src/pkgmgr/actions/install/__init__.py
-
-"""
-High-level entry point for repository installation.
-
-Responsibilities:
-
-  - Ensure the repository directory exists (clone if necessary).
-  - Verify the repository (GPG / commit checks).
-  - Build a RepoContext object.
-  - Delegate the actual installation decision logic to InstallationPipeline.
-"""
-
 from __future__ import annotations
 
 import os
@@ -22,6 +9,9 @@ from pkgmgr.actions.install.installers.makefile import (
 )
 from pkgmgr.actions.install.installers.nix import (
     NixFlakeInstaller,
+)
+from pkgmgr.actions.install.installers.nix.without_checkout import (
+    report_without_checkout,
 )
 from pkgmgr.actions.install.installers.os_packages import (
     ArchPkgbuildInstaller,
@@ -35,6 +25,7 @@ from pkgmgr.core.prompt import confirmed
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 from pkgmgr.core.repository.verify import verify_repository
+from pkgmgr.core.version.installed import remembering_nix
 
 Repository = dict[str, Any]
 
@@ -59,10 +50,9 @@ def _ensure_repo_dir(
     silent: bool,
 ) -> str | None:
     """
-    Compute and, if necessary, clone the repository directory; the caller
-    verifies it. A silent run asks nothing about a clone that failed.
-
-    Returns the absolute repository path or None if cloning ultimately failed.
+    Returns:
+        The absolute path of the repository, which nobody has verified yet, or
+        None when cloning failed.
     """
     repo_dir = resolve_repo_dir(repositories_base_dir, repo)
 
@@ -74,6 +64,7 @@ def _ensure_repo_dir(
         clone_repos([repo], repositories_base_dir, all_repos, options)
         if not os.path.exists(repo_dir):
             print(f"Cloning failed for repository {identifier}. Skipping installation.")
+            report_without_checkout(identifier, repo_dir, remembering_nix())
             return None
 
     return repo_dir
@@ -121,9 +112,6 @@ def _create_context(
     update_dependencies: bool,
     force_update: bool,
 ) -> RepoContext:
-    """
-    Build a RepoContext instance for the given repository.
-    """
     return RepoContext(
         repo=repo,
         identifier=identifier,
@@ -155,14 +143,21 @@ def install_repos(
     emit_summary: bool = True,
 ) -> None:
     """
-    Install one or more repositories according to the configured installers
-    and the CLI layer precedence rules.
-
-    If force_update=True, installers of the currently active layer are allowed
-    to run again (upgrade/refresh), even if that layer is already loaded.
-
-    If silent=True, repository failures are downgraded to warnings and the
-    overall command never exits non-zero because of per-repository failures.
+    Args:
+        selected_repos: the repositories to install.
+        repositories_base_dir: the directory of all checkouts.
+        bin_dir: the directory of the command links.
+        all_repos: every configured repository, for the names they get.
+        no_verification: take a repository whose pin does not fit.
+        preview: print the commands instead of running them.
+        quiet: print less.
+        clone_mode: how a missing repository is cloned.
+        update_dependencies: reaches the installers, and none of them reads it.
+        force_update: run the installers of the active layer again, even when
+            that layer is loaded already.
+        silent: a repository that fails gives a warning, and the exit code of
+            the command stays 0.
+        emit_summary: name all that failed at the end.
     """
     pipeline = InstallationPipeline(INSTALLERS)
     failures: list[tuple[str, str]] = []

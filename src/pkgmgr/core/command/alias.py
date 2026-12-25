@@ -1,32 +1,35 @@
 import hashlib
 import os
 import re
+import shutil
 
 
 def generate_alias(repo, bin_dir, existing_aliases):
     """
-    Generate an alias for a repository based on its repository name.
+    Args:
+        repo: config entry of the repository.
+        bin_dir: the directory of the links.
+        existing_aliases: the aliases that are taken.
 
-    Steps:
-      1. Keep only consonants from the repository name (letters from BCDFGHJKLMNPQRSTVWXYZ).
-      2. Collapse consecutive identical consonants.
-      3. Truncate to at most 12 characters.
-      4. If that alias conflicts (already in existing_aliases or a file exists in bin_dir),
-         then prefix with the first letter of provider and account.
-      5. If still conflicting, end it with a three-character hash of provider, account
-         and repository, then with a number counted up until the alias is unique.
+    Returns:
+        The consonants of its name, at most 12 characters. When that is taken, is a
+        file in bin_dir or would hide a program on the PATH, it starts with the first
+        letters of provider and account, then ends with a hash of all three, then
+        with a number.
     """
     repo_name = repo.get("repository")
-    # Keep only consonants.
     consonants = re.sub(r"[^bcdfghjklmnpqrstvwxyzBCDFGHJKLMNPQRSTVWXYZ]", "", repo_name)
-    # Collapse consecutive identical consonants.
     collapsed = re.sub(r"(.)\1+", r"\1", consonants)
     base_alias = collapsed[:12] if len(collapsed) > 12 else collapsed
     candidate = base_alias.lower()
 
     def conflict(alias):
         alias_path = os.path.join(bin_dir, alias)
-        return alias in existing_aliases or os.path.exists(alias_path)
+        return (
+            alias in existing_aliases
+            or os.path.exists(alias_path)
+            or shutil.which(alias) is not None
+        )
 
     if not conflict(candidate):
         return candidate
