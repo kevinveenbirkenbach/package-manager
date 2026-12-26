@@ -8,18 +8,25 @@ permissions:
 
 jobs:
   test-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      NIX_CONFIG: |
-        access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
-        http2 = false
     steps:
-      - name: Checkout repository
+      - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Show Docker version
+      - name: 🐳 Show Docker version
         run: docker version
 
-      - name: Run integration tests via make (Arch container)
+      - name: 🧪 Run integration tests via make (Arch container)
+        env:
+          NIX_CONFIG: |
+            access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
+            http2 = false
         run: make test-integration PKGMGR_DISTRO="arch"
+
+      - name: 🧪 Run the tests that start containers
+        env:
+          TESTS_MUST_RUN: 1
+        run: bash scripts/test/test-host.sh tests/docker

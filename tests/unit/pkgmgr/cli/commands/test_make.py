@@ -4,6 +4,7 @@ import os
 import unittest
 
 from tests.support.cli import CheckoutCase
+from tests.support.programs import needs_programs
 
 
 class MakeTests(CheckoutCase):
@@ -26,6 +27,7 @@ class MakeTests(CheckoutCase):
                 self.assertEqual((code, self._made()), (0, []))
                 self.assertIn(f"make {argv[0]}", out)
 
+    @needs_programs("make")
     def test_without_the_flag_make_runs_for_real(self) -> None:
         self.assertEqual(self._run("make", "install", "demo")[0], 0)
 

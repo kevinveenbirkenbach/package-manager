@@ -4,7 +4,6 @@ import io
 import json
 import os
 import shlex
-import shutil
 import sys
 import time
 import unittest
@@ -15,6 +14,7 @@ from pkgmgr.actions.branch import gc
 from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.actions.worktree import hooks
 from tests.integration.test_branch_gc import GcFixture, git
+from tests.support.programs import needs_programs
 
 
 class WorktreeFixture(GcFixture):
@@ -279,7 +279,7 @@ class TestCleanupScopes(WorktreeFixture, unittest.TestCase):
                 )
                 self.assertTrue(os.path.isfile(os.path.join(path, written)))
 
-    @unittest.skipUnless(shutil.which("make"), "make is not available")
+    @needs_programs("make")
     def test_makefile_hooks_never_run_unpinned(self) -> None:
         marker = os.path.join(self.root, "fini-ran")
         planted = f"worktree-fini:\n\ttouch {marker}\n"

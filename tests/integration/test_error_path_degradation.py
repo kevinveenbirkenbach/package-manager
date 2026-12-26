@@ -12,7 +12,6 @@ exception types listed in the handlers are the ones actually raised.
 
 from __future__ import annotations
 
-import importlib.util
 import io
 import os
 import subprocess
@@ -22,11 +21,9 @@ import urllib.error
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-BAD_UTF8 = b"\xff\xfe\x00\x80version = 1"
+from tests.support.programs import needs_module
 
-# tomli is only a dependency below Python 3.11, so the fallback branch is
-# only exercisable where it is actually installed.
-HAS_TOMLI = importlib.util.find_spec("tomli") is not None
+BAD_UTF8 = b"\xff\xfe\x00\x80version = 1"
 
 
 def _write(path: str, data: bytes | str) -> str:
@@ -122,7 +119,7 @@ class TestVersionSourceDegradation(unittest.TestCase):
         _write(os.path.join(self.dir, "meta", "main.yml"), "a: [1,\nb: }{")
         self.assertIsNone(read_ansible_galaxy_version(self.dir))
 
-    @unittest.skipUnless(HAS_TOMLI, "tomli is not installed")
+    @needs_module("tomli")
     def test_missing_tomllib_falls_back_to_tomli(self) -> None:
         import builtins
 
@@ -631,7 +628,7 @@ class TestNixIndexParsingDegradation(unittest.TestCase):
 class TestTomliFallbackDegradation(unittest.TestCase):
     """second tomllib import guard in version/source.py"""
 
-    @unittest.skipUnless(HAS_TOMLI, "tomli is not installed")
+    @needs_module("tomli")
     def test_project_name_falls_back_to_tomli(self) -> None:
         import builtins
 

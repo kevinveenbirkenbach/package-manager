@@ -11,6 +11,7 @@ from pkgmgr.actions.gc.graphs import drop_graphs, graphs
 from pkgmgr.actions.gc.risk.graph_items import delete_graph, graph_items
 from tests.support.code_graph import write_graph
 from tests.support.git_sandbox import git, isolated_root
+from tests.support.programs import needs_normal_user
 
 
 def touch(path: str, data: bytes = b"") -> str:
@@ -106,7 +107,7 @@ class TestGraphs(unittest.TestCase):
         with patch.dict(os.environ, {"GIT_COMMON_DIR": self.tmp}):
             self.assertEqual(graph_items(), ([], []))
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads a mode 0 directory")
+    @needs_normal_user
     def test_unreadable_git_metadata_is_medium_and_kept(self) -> None:
         locked = os.path.join(self.tmp, "locked")
         git(self.tmp, "init", "-q", locked)

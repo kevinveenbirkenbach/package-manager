@@ -5,7 +5,7 @@ import shutil
 import unittest
 from unittest.mock import patch
 
-from tests.integration.cli.unsaved.case import EXCLUDE, UnsavedCase
+from tests.integration.cli.unsaved._case import EXCLUDE, UnsavedCase
 from tests.integration.repository.test_repository_delete import write
 from tests.support.cli import run_cli
 from tests.support.git_sandbox import git, removed_submodule

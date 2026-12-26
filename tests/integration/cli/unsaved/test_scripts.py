@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 import pkgmgr.cli
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
-from tests.integration.cli.unsaved.case import UnsavedCase
+from tests.integration.cli.unsaved._case import UnsavedCase
 from tests.integration.repository.test_repository_delete import write
 from tests.support.cli import run_cli
 

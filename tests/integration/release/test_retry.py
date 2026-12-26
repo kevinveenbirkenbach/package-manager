@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.publish import PublishError
-from tests.integration.release.case import TAG, PullRequestCase, git
+from tests.integration.release._case import TAG, PullRequestCase, git
 from tests.integration.repository.test_push_mirror_leases import ssh_url
 
 LATEST = "refs/tags/latest^{commit}"

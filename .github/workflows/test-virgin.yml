@@ -22,16 +22,16 @@ jobs:
       MODE: ${{ matrix.mode }}
       DISTRO: ${{ matrix.distro }}
     steps:
-      - name: Checkout repository
+      - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Show Docker version
+      - name: 🐳 Show Docker version
         run: docker version
 
-      - name: Pull base image (${{ matrix.distro }})
+      - name: 📦 Pull base image (${{ matrix.distro }})
         run: docker pull "ghcr.io/kevinveenbirkenbach/base-${DISTRO}:latest"
 
-      - name: Virgin ${{ matrix.distro }} pkgmgr test (${{ matrix.mode }})
+      - name: 🧪 Virgin ${{ matrix.distro }} pkgmgr test (${{ matrix.mode }})
         run: bash scripts/test/virgin/run.sh "$MODE" "$DISTRO"
 
   computer-make:
@@ -42,38 +42,38 @@ jobs:
         access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
         http2 = false
     steps:
-      - name: Checkout repository
+      - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install as the README says
+      - name: 🛠️ Install as the README says
         run: sudo --preserve-env=NIX_CONFIG make install
 
-      - name: Start it as a normal user
+      - name: 🚀 Start it as a normal user
         run: /usr/bin/pkgmgr --version
 
-      - name: Install it a second time
+      - name: 🔁 Install it a second time
         run: sudo --preserve-env=NIX_CONFIG make install
 
-      - name: Uninstall what belongs to the user
+      - name: 🧹 Uninstall what belongs to the user
         run: make uninstall
 
   computer-pipx:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout repository
+      - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install the package alone
+      - name: 📦 Install the package alone
         run: pipx install .
 
-      - name: Create a project outside of the repository
+      - name: 🌱 Create a project outside of the repository
         working-directory: ${{ runner.temp }}
         run: |
           git config --global user.name sam
           git config --global user.email sam@example.invalid
           pkgmgr create github.com/sam/mytool
 
-      - name: Build the created project
+      - name: 🏗️ Build the created project
         working-directory: ${{ runner.temp }}
         run: pipx run build --wheel --outdir wheels ~/Repositories/github.com/sam/mytool

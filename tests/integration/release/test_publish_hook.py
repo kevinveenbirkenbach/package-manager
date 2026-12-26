@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from pkgmgr.actions.release.git_ops import ensure_clean_and_synced
 from pkgmgr.cli.context import CLIContext
+from tests.support.programs import needs_programs
 
 GIT = shutil.which("git")
 
@@ -85,7 +86,7 @@ class TestIntegrationReleasePublishHook(unittest.TestCase):
             m_publish.assert_not_called()
 
 
-@unittest.skipUnless(GIT, "git builds the clones under test")
+@needs_programs("git")
 class TestReleaseCwdCheckout(unittest.TestCase):
     def _sh(self, cwd: str, *argv: str) -> None:
         subprocess.run([GIT, *argv], cwd=cwd, check=True, capture_output=True)

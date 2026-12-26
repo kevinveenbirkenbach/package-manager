@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import os
 import unittest
 from pathlib import Path
 
-from tests.integration.release.case import DYNAMIC, PYPROJECT, PullRequestCase, git
+from tests.integration.release._case import DYNAMIC, PYPROJECT, PullRequestCase, git
+from tests.support.programs import needs_normal_user
 
 CARGO = 'name = "proj"\nversion = "0.0.0"\n'
 
@@ -92,7 +92,7 @@ class PrepareTests(PullRequestCase):
 
         self._refused_without_a_change()
 
-    @unittest.skipIf(os.geteuid() == 0, "root writes into a read-only file")
+    @needs_normal_user
     def test_a_closed_file_leaves_no_version_in_the_others(self) -> None:
         Path(self.repo, "pyproject.toml").chmod(0o400)
 

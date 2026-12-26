@@ -3,7 +3,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import subprocess
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
@@ -18,14 +17,6 @@ from pkgmgr.actions.branch.sweep import probes
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.cli.parser import create_parser
 from tests.support.git_sandbox import git, isolated_root, origin_and_repo
-
-
-def docker_available() -> bool:
-    try:
-        subprocess.run(["docker", "info"], check=True, capture_output=True)
-    except (FileNotFoundError, subprocess.CalledProcessError):
-        return False
-    return True
 
 
 class GcFixture:
@@ -136,48 +127,13 @@ class GcFixture:
     def _items(self, plan: gc.Repo) -> dict[str, gc.Item]:
         return {item.branch: item for item in plan.items if item.branch}
 
-
-class TestBranchGc(GcFixture, unittest.TestCase):
-    def test_execute_removes_worktree_and_branches(self) -> None:
+    def _merged(self) -> tuple[gc.Repo, gc.Item, str]:
         plan = self._plan(host_ns=True, cwds={})
-        item = self._items(plan)["merged"]
         meta = os.path.join(self.repo, ".git", "worktrees", "wt-merged")
+        return plan, self._items(plan)["merged"], meta
 
-        with patch.object(probes, "_process_cwds", return_value={}):
-            gc.execute(plan, item)
-
-        self.assertEqual(item.result, "done")
-        self.assertFalse(os.path.exists(self.merged_wt))
-        self.assertFalse(os.path.exists(meta))
-        self.assertEqual(git(self.repo, "branch", "--list", "merged"), "")
-        self.assertEqual(git(self.origin, "branch", "--list", "merged"), "")
-
-    @unittest.skipUnless(docker_available(), "docker is not available")
-    def test_execute_removes_foreign_owned_worktree_via_container(self) -> None:
-        with open(os.path.join(self.repo, ".git", "info", "exclude"), "a") as fh:
-            fh.write("node_modules/\n")
-        subprocess.run(
-            [
-                "docker",
-                "run",
-                "--rm",
-                "-v",
-                f"{self.merged_wt}:/w",
-                gc.CLEANUP_IMAGE,
-                "sh",
-                "-c",
-                (
-                    "mkdir -p /w/node_modules/pkg && touch /w/node_modules/pkg/index.js"
-                    " && chown -R 65534:65534 /w/node_modules"
-                ),
-            ],
-            check=True,
-            capture_output=True,
-        )
-        self.assertTrue(gc_execute._foreign_owned(self.merged_wt))
-        plan = self._plan(host_ns=True, cwds={})
-        item = self._items(plan)["merged"]
-        meta = os.path.join(self.repo, ".git", "worktrees", "wt-merged")
+    def _remove_merged(self) -> None:
+        plan, item, meta = self._merged()
 
         with patch.object(probes, "_process_cwds", return_value={}):
             gc.execute(plan, item)
@@ -187,10 +143,14 @@ class TestBranchGc(GcFixture, unittest.TestCase):
         self.assertFalse(os.path.exists(meta))
         self.assertEqual(git(self.repo, "branch", "--list", "merged"), "")
 
+
+class TestBranchGc(GcFixture, unittest.TestCase):
+    def test_execute_removes_worktree_and_branches(self) -> None:
+        self._remove_merged()
+        self.assertEqual(git(self.origin, "branch", "--list", "merged"), "")
+
     def test_metadata_kept_when_checkout_survives_removal(self) -> None:
-        plan = self._plan(host_ns=True, cwds={})
-        item = self._items(plan)["merged"]
-        meta = os.path.join(self.repo, ".git", "worktrees", "wt-merged")
+        plan, item, meta = self._merged()
 
         with (
             patch.object(probes, "_process_cwds", return_value={}),

@@ -11,7 +11,7 @@ from pkgmgr.core.git.queries.get_latest_signing_key import (
 
 class TestGetLatestSigningKey(unittest.TestCase):
     @patch(
-        "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
+        "subprocess.run",
         return_value=subprocess.CompletedProcess(
             args=["git", "log", "-1", "--format=%G? %GK"],
             returncode=0,
@@ -37,7 +37,7 @@ class TestGetLatestSigningKey(unittest.TestCase):
             with (
                 self.subTest(status=status),
                 patch(
-                    "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
+                    "subprocess.run",
                     return_value=result,
                 ),
                 self.assertRaisesRegex(
@@ -47,7 +47,7 @@ class TestGetLatestSigningKey(unittest.TestCase):
                 get_latest_signing_key(commit="c0ffee")
 
     @patch(
-        "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
+        "subprocess.run",
         return_value=subprocess.CompletedProcess(
             args=["git", "log", "-1", "--format=%G? %GK"],
             returncode=1,
@@ -60,7 +60,7 @@ class TestGetLatestSigningKey(unittest.TestCase):
             get_latest_signing_key(cwd="/tmp/repo")
 
     @patch(
-        "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
+        "subprocess.run",
         return_value=subprocess.CompletedProcess(
             args=["git", "log", "-1", "--format=%G? %GK"],
             returncode=128,
@@ -73,7 +73,7 @@ class TestGetLatestSigningKey(unittest.TestCase):
             get_latest_signing_key(cwd="/tmp/no-repo")
 
     @patch(
-        "pkgmgr.core.git.queries.get_latest_signing_key.subprocess.run",
+        "subprocess.run",
         return_value=subprocess.CompletedProcess(
             args=["git", "log", "-1", "--format=%G? %GK"],
             returncode=0,

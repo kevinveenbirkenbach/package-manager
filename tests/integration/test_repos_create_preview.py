@@ -1,25 +1,16 @@
 from __future__ import annotations
 
-import importlib
 import io
 import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from pkgmgr.cli.commands import repos
+
 
 class TestIntegrationReposCreatePreview(unittest.TestCase):
     def test_repos_create_preview_wires_create_repo(self) -> None:
-        # Import lazily to avoid hard-failing if the CLI module/function name differs.
-        try:
-            repos_mod = importlib.import_module("pkgmgr.cli.commands.repos")
-        except ImportError as exc:
-            raise unittest.SkipTest(f"CLI module not available: {exc}") from exc
-
-        handle = getattr(repos_mod, "handle_repos_command", None)
-        if handle is None:
-            self.skipTest("handle_repos_command not found in pkgmgr.cli.commands.repos")
-
         ctx = SimpleNamespace(
             repositories_base_dir="/tmp/Repositories",
             binaries_dir="/tmp/bin",
@@ -43,7 +34,7 @@ class TestIntegrationReposCreatePreview(unittest.TestCase):
             redirect_stdout(out),
             patch("pkgmgr.cli.commands.repos.create_repo") as create_repo,
         ):
-            handle(args, ctx, selected=[])
+            repos.handle_repos_command(args, ctx, selected=[])
 
         create_repo.assert_called_once()
         called = create_repo.call_args.kwargs

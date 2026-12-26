@@ -21,6 +21,7 @@ from pkgmgr.cli.parser import create_parser
 from pkgmgr.core.credentials.types import NoCredentialsError
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.run import CALLER_CONFIG, DEFAULT_CONFIG
+from tests.support.programs import patch_in
 
 GITHUB_URL = "https://github.com/example/demo.git"
 AUTHOR = {
@@ -79,10 +80,8 @@ class TestBranchCleanupLocal(unittest.TestCase):
         os.chdir(self.root)
         self.home = os.path.join(self.root, "home")
         os.makedirs(self.home)
-        for patcher in (
-            patch.dict(os.environ, {"HOME": self.home}),
-            patch("pkgmgr.core.git.run._passwd_home", return_value=self.home),
-        ):
+        passwd = patch_in("pkgmgr.core.git.run", "_passwd_home", return_value=self.home)
+        for patcher in (patch.dict(os.environ, {"HOME": self.home}), passwd):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.origin = os.path.join(self.root, "origin.git")
@@ -1574,7 +1573,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
         hostile = os.path.join(self.root, "hostile-home")
         os.makedirs(hostile)
 
-        with patch("pkgmgr.core.git.run._passwd_home", return_value=home):
+        with patch_in("pkgmgr.core.git.run", "_passwd_home", return_value=home):
             run = self._cleanup(
                 "local",
                 apply=True,

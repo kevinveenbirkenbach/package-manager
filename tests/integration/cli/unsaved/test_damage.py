@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from pkgmgr.actions.branch.sweep.worktrees import _worktrees
 from pkgmgr.actions.repository.guards import checkouts
-from tests.integration.cli.unsaved.case import UnsavedCase
+from tests.integration.cli.unsaved._case import UnsavedCase
 from tests.integration.repository.test_repository_delete import write
 from tests.support.cli import run_cli
 from tests.support.git_sandbox import git

@@ -2,15 +2,18 @@ import unittest
 from unittest.mock import patch
 
 from pkgmgr.actions.branch.open_branch import open_branch
+from tests.support.programs import patch_in
 
 
 class TestOpenBranch(unittest.TestCase):
-    @patch("pkgmgr.actions.branch.open_branch.resolve_base_branch", return_value="main")
-    @patch("pkgmgr.actions.branch.open_branch.fetch")
-    @patch("pkgmgr.actions.branch.open_branch.checkout")
-    @patch("pkgmgr.actions.branch.open_branch.pull")
-    @patch("pkgmgr.actions.branch.open_branch.create_branch")
-    @patch("pkgmgr.actions.branch.open_branch.push_upstream")
+    @patch_in(
+        "pkgmgr.actions.branch.open_branch", "resolve_base_branch", return_value="main"
+    )
+    @patch_in("pkgmgr.actions.branch.open_branch", "fetch")
+    @patch_in("pkgmgr.actions.branch.open_branch", "checkout")
+    @patch_in("pkgmgr.actions.branch.open_branch", "pull")
+    @patch_in("pkgmgr.actions.branch.open_branch", "create_branch")
+    @patch_in("pkgmgr.actions.branch.open_branch", "push_upstream")
     def test_open_branch_executes_git_commands(
         self,
         push_upstream,
@@ -29,12 +32,14 @@ class TestOpenBranch(unittest.TestCase):
         push_upstream.assert_called_once_with("origin", "feature-x", cwd=".")
 
     @patch("builtins.input", return_value="auto-branch")
-    @patch("pkgmgr.actions.branch.open_branch.resolve_base_branch", return_value="main")
-    @patch("pkgmgr.actions.branch.open_branch.fetch")
-    @patch("pkgmgr.actions.branch.open_branch.checkout")
-    @patch("pkgmgr.actions.branch.open_branch.pull")
-    @patch("pkgmgr.actions.branch.open_branch.create_branch")
-    @patch("pkgmgr.actions.branch.open_branch.push_upstream")
+    @patch_in(
+        "pkgmgr.actions.branch.open_branch", "resolve_base_branch", return_value="main"
+    )
+    @patch_in("pkgmgr.actions.branch.open_branch", "fetch")
+    @patch_in("pkgmgr.actions.branch.open_branch", "checkout")
+    @patch_in("pkgmgr.actions.branch.open_branch", "pull")
+    @patch_in("pkgmgr.actions.branch.open_branch", "create_branch")
+    @patch_in("pkgmgr.actions.branch.open_branch", "push_upstream")
     def test_open_branch_prompts_for_name(
         self,
         push_upstream,

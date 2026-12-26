@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import unittest
 
-from tests.integration.cli.unsaved.case import EXCLUDE, UnsavedCase
+from tests.integration.cli.unsaved._case import EXCLUDE, UnsavedCase
 from tests.integration.repository.test_repository_delete import write
 from tests.support.git_sandbox import git
 

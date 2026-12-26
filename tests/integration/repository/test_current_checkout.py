@@ -8,6 +8,7 @@ from pathlib import Path
 
 from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import AUTHOR, git, isolated_root, origin_and_repo
+from tests.support.programs import needs_programs
 
 
 class CurrentCheckoutTests(unittest.TestCase):
@@ -65,6 +66,7 @@ class CurrentCheckoutTests(unittest.TestCase):
         self.assertEqual(git(str(self.main), "rev-parse", "main"), before)
         self.assertEqual(self._text(self.main), "unfinished work")
 
+    @needs_programs("make")
     def test_make_and_shell_run_in_the_checkout_around_them(self) -> None:
         for checkout in (self.main, self.worktree):
             rule = "install:\n\ttouch made\n"

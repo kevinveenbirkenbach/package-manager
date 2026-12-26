@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -10,6 +9,7 @@ from contextlib import redirect_stdout
 from types import SimpleNamespace
 
 from pkgmgr.cli.commands.publish import handle_publish
+from tests.support.programs import needs_programs
 
 
 def _run(cmd: list[str], cwd: str) -> None:
@@ -22,11 +22,9 @@ def _run(cmd: list[str], cwd: str) -> None:
     )
 
 
+@needs_programs("git")
 class TestIntegrationPublish(unittest.TestCase):
     def setUp(self) -> None:
-        if shutil.which("git") is None:
-            self.skipTest("git is required for this integration test")
-
         self.tmp = tempfile.TemporaryDirectory()
         self.repo_dir = self.tmp.name
 

@@ -13,6 +13,7 @@ from pkgmgr.actions.branch.sweep.holds import losses
 from pkgmgr.actions.worktree.hooks import DISPOSABLE, FINI_HOOK
 from tests.integration.worktree.test_worktree import WorktreeFixture
 from tests.support.git_sandbox import git, removed_submodule
+from tests.support.programs import needs_normal_user
 
 TREE_SCOPES = ("worktree", "all")
 
@@ -106,7 +107,7 @@ class TestIgnoredFiles(LossFixture, unittest.TestCase):
 
         self.assertTrue(self._merged().eligible)
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads a mode 0 directory")
+    @needs_normal_user
     def test_an_unreadable_ignored_directory_keeps_the_worktree(self) -> None:
         self._ignore("data/")
         self._lock_data_directory()
@@ -115,7 +116,7 @@ class TestIgnoredFiles(LossFixture, unittest.TestCase):
 
         self.assertIn("data/pg", item.skip or "")
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads a mode 0 directory")
+    @needs_normal_user
     def test_an_unreadable_untracked_directory_keeps_the_worktree(self) -> None:
         os.makedirs(os.path.join(self.merged_wt, "empty"))
         self.assertTrue(self._merged().eligible)
@@ -133,7 +134,7 @@ class TestIgnoredFiles(LossFixture, unittest.TestCase):
         pins = self._pinned(DISPOSABLE, ["data/pg"])
         self.assertTrue(self._merged(hooks=pins).eligible)
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads a mode 0 directory")
+    @needs_normal_user
     def test_a_pin_fits_a_closed_directory_that_starts_with_a_space(self) -> None:
         self._ignore(" data/")
         locked = os.path.join(self.merged_wt, " data")

@@ -3,7 +3,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
 import unittest
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from unittest.mock import patch
@@ -14,12 +13,13 @@ from pkgmgr.actions.branch.sweep import classify, probes
 from pkgmgr.actions.branch.sweep import execute as gc_execute
 from pkgmgr.core.git import run
 from tests.support.git_sandbox import AUTHOR, isolated_root
+from tests.support.programs import needs_programs
 
 MERGED = 12
 REGISTRATIONS = 40
 
 
-@unittest.skipUnless(shutil.which("git"), "git builds the repository under test")
+@needs_programs("git")
 class TestHeldBranchesReadOnce(unittest.TestCase):
     def setUp(self) -> None:
         self.root = isolated_root(self, AUTHOR)

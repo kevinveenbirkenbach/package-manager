@@ -13,6 +13,7 @@ from pkgmgr.actions.repository import _trusted
 from pkgmgr.actions.repository import push as push_module
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries import get_config_values
+from tests.support.programs import needs_programs
 
 GIT = shutil.which("git")
 CREDENTIAL = "pw-value"
@@ -32,7 +33,7 @@ def _target(branch: str) -> _trusted.Target:
 
 
 class TestTrustedReviewFixes(unittest.TestCase):
-    @unittest.skipUnless(GIT, "git reads the config")
+    @needs_programs("git")
     def test_config_value_with_a_newline_stays_one_value(self) -> None:
         value = "https://a.example/x\nhttps://b.example/y"
         env = {

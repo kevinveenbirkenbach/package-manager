@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import unittest
 
@@ -44,9 +43,6 @@ class TestPublishHelpE2E(unittest.TestCase):
         self.assertIn("publish", out)
 
     def test_nix_run_pkgmgr_publish_help(self) -> None:
-        if shutil.which("nix") is None:
-            self.skipTest("nix is not available in this environment")
-
         out = _run_help(
             ["nix", "run", ".#pkgmgr", "--", "publish", "--help"],
             "nix run .#pkgmgr -- publish --help",
@@ -55,9 +51,6 @@ class TestPublishHelpE2E(unittest.TestCase):
         self.assertIn("publish", out)
 
     def test_nix_run_pkgmgr_help_mentions_publish(self) -> None:
-        if shutil.which("nix") is None:
-            self.skipTest("nix is not available in this environment")
-
         out = _run_help(
             ["nix", "run", ".#pkgmgr", "--", "--help"],
             "nix run .#pkgmgr -- --help",

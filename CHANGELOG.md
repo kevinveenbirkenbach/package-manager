@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.24.1] - 2026-12-26
+
+Fixed:
+
+- Create: a resumed *create --remote* never renames another branch to *main*
+- Version: finds a package with a dot or an underscore on Python 3.9 too
+- Tests: a test that did not run turns the checks red and is named
+- Images: Arch and Ubuntu start from their newest base
+
+Contributors:
+
+- [Oussama El Mir](https://github.com/osamaPY): Create
+- [Kevin Veen-Birkenbach](https://veen.world): Version, Tests, Images
+
 ## [2.24.0] - 2026-12-24
 
 Added:

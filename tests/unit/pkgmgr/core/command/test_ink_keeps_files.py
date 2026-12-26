@@ -19,7 +19,7 @@ class TestKeptFiles(unittest.TestCase):
         self.bin.mkdir()
         self.program = self.root / "base" / "github.com" / "me" / "demo" / "main.sh"
         self.program.parent.mkdir(parents=True)
-        self.program.write_text("#!/bin/sh\n", encoding="utf-8")
+        self.program.touch()
 
     def _link(self, preview: bool = False, **settings: str) -> tuple[str, str]:
         repo = {
