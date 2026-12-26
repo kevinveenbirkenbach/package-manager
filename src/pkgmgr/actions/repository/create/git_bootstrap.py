@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import os
 
+from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.commands import (
     GitCommitError,
     GitPushUpstreamError,
@@ -12,8 +13,7 @@ from pkgmgr.core.git.commands import (
     init,
     push_upstream,
 )
-from pkgmgr.core.git.queries import get_head_commit
-from pkgmgr.core.git.run import run
+from pkgmgr.core.git.queries import get_current_branch, get_head_commit
 
 from .marker import MARKER
 
@@ -46,6 +46,49 @@ def _staged(repo_dir: str) -> bool:
         first commit.
     """
     return bool(run(["diff", "--cached", "--name-only"], cwd=repo_dir))
+
+
+def _branch_exists(repo_dir: str, branch: str) -> bool:
+    """
+    Args:
+        repo_dir: the repository.
+        branch: the local branch name.
+
+    Returns:
+        True when refs/heads/<branch> exists.
+    """
+    try:
+        run(
+            ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
+            cwd=repo_dir,
+        )
+    except GitRunError:
+        return False
+    return True
+
+
+def refuse_wrong_checked_out_branch(repo_dir: str) -> None:
+    """
+    Args:
+        repo_dir: a repository created or resumed by create.
+
+    Raises:
+        SystemExit: when main exists and another branch is checked out, or
+            HEAD is detached, so resuming never renames that branch to main.
+    """
+    if not os.path.isdir(repo_dir):
+        return
+    current = get_current_branch(cwd=repo_dir)
+    if current is None or current == DEFAULT_BRANCH:
+        return
+    if not _branch_exists(repo_dir, DEFAULT_BRANCH):
+        return
+    checked_out = "detached HEAD" if current == "HEAD" else f"branch '{current}'"
+    raise SystemExit(
+        f"[ERROR] Cannot resume create in '{repo_dir}': {checked_out} is checked "
+        f"out, not '{DEFAULT_BRANCH}'. Check out '{DEFAULT_BRANCH}' and run the "
+        "same command again."
+    )
 
 
 class GitBootstrapper:
@@ -81,7 +124,11 @@ class GitBootstrapper:
 
         Returns:
             False when the push failed, else True.
+
+        Raises:
+            SystemExit: when main exists and another branch is checked out.
         """
+        refuse_wrong_checked_out_branch(repo_dir)
         branch_move(DEFAULT_BRANCH, cwd=repo_dir, preview=preview)
         try:
             push_upstream("origin", DEFAULT_BRANCH, cwd=repo_dir, preview=preview)
