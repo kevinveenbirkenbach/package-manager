@@ -1,0 +1,3 @@
+#!/bin/sh
+printf '%s\n' "${PIP_SAYS}" >&2
+exit 3

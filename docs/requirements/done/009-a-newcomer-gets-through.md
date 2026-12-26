@@ -40,24 +40,24 @@ to work, so that I can judge the program and not its installation.
 
 ## Acceptance Criteria
 
-- [ ] **make**: on a fresh Ubuntu with systemd, *sudo make install* ends without
+- [x] **make**: on a fresh Ubuntu with systemd, *sudo make install* ends without
       an error, twice in a row, and a normal user can start pkgmgr: job
       *computer-make* in *.github/workflows/test-virgin.yml*.
-- [ ] **pipx**: the package alone brings its templates, and a project that
+- [x] **pipx**: the package alone brings its templates, and a project that
       *pkgmgr create* has just made can be built: job *computer-pipx* in the same
       file.
-- [ ] **Old group**: a group *nixbld* with another number stops the installation
+- [x] **Old group**: a group *nixbld* with another number stops the installation
       with the way out: *python3 -m unittest tests/unit/test_nix_fixed_ids.py*.
-- [ ] **Uninstall**: the lines of pkgmgr leave the shell files, and a shell file
+- [x] **Uninstall**: the lines of pkgmgr leave the shell files, and a shell file
       that is a link stays one: *python3 -m unittest
       tests/unit/scripts/test_uninstall.py*.
-- [ ] **Addresses**: *python3 -m unittest
+- [x] **Addresses**: *python3 -m unittest
       tests/unit/pkgmgr/actions/repository/create/test_create_parsing.py*.
-- [ ] **First commit**: *git status* of a new project is clean: *python3 -m
+- [x] **First commit**: *git status* of a new project is clean: *python3 -m
       unittest tests/unit/pkgmgr/actions/repository/create/test_first_commit.py*.
-- [ ] **Alias**: *python3 -m unittest
+- [x] **Alias**: *python3 -m unittest
       tests/unit/pkgmgr/core/command/test_alias.py*.
-- [ ] **Failed installation**: *python3 -m unittest
+- [x] **Failed installation**: *python3 -m unittest
       tests/unit/pkgmgr/actions/install/test_pipeline_messages.py*.
 
 ### Tests

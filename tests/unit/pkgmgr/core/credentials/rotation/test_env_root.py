@@ -5,9 +5,10 @@ import tempfile
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
-from unittest import TestCase, main, skipIf
+from unittest import TestCase, main
 
 from pkgmgr.core.credentials.rotation import RotateOptions, Rotation, StateStore
+from tests.support.programs import needs_normal_user
 
 from .fakes import FakeIO
 
@@ -83,14 +84,14 @@ class TestSweptRoot(TestCase):
         self.assertEqual(self.start(self.project), 0)
         self.assert_complete_stops_at(self.env)
 
-    @skipIf(os.geteuid() == 0, "root reads a mode 0 file")
+    @needs_normal_user
     def test_an_env_file_without_read_permission_stops_complete(self) -> None:
         self.env.write_text(LINE, encoding="utf-8")
         self.env.chmod(0)
         self.assertEqual(self.start(self.project), 0)
         self.assert_complete_stops_at(self.env)
 
-    @skipIf(os.geteuid() == 0, "root enters every directory")
+    @needs_normal_user
     def test_a_directory_that_cannot_be_searched_stops_complete(self) -> None:
         locked = self.project / "locked"
         locked.mkdir()

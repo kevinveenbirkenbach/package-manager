@@ -18,7 +18,7 @@ from tests.support.programs import fake_programs
 class TestGitRun(unittest.TestCase):
     def test_preview_mode_prints_and_does_not_execute(self) -> None:
         with (
-            patch("pkgmgr.core.git.run.subprocess.run") as mock_run,
+            patch("subprocess.run") as mock_run,
             patch("builtins.print") as mock_print,
         ):
             out = run(["status"], cwd="/tmp/repo", preview=True)
@@ -35,9 +35,7 @@ class TestGitRun(unittest.TestCase):
         completed.stderr = b""
         completed.returncode = 0
 
-        with patch(
-            "pkgmgr.core.git.run.subprocess.run", return_value=completed
-        ) as mock_run:
+        with patch("subprocess.run", return_value=completed) as mock_run:
             out = run(["rev-parse", "HEAD"], cwd="/repo", preview=False)
 
         self.assertEqual(out, "hello world")
@@ -73,9 +71,7 @@ class TestGitRun(unittest.TestCase):
         completed = MagicMock()
         completed.stdout = b"abc\n"
 
-        with patch(
-            "pkgmgr.core.git.run.subprocess.run", return_value=completed
-        ) as mock_run:
+        with patch("subprocess.run", return_value=completed) as mock_run:
             out = run(["cat-file", "--batch-check"], scan=True, input_text="x\n")
 
         self.assertEqual(out, "abc")
@@ -119,9 +115,7 @@ class TestGitRun(unittest.TestCase):
         }
         with (
             patch.dict("os.environ", planted),
-            patch(
-                "pkgmgr.core.git.run.subprocess.run", return_value=completed
-            ) as mock_run,
+            patch("subprocess.run", return_value=completed) as mock_run,
         ):
             if strict:
                 with strict_env():
@@ -259,7 +253,7 @@ class TestGitRun(unittest.TestCase):
         )
 
         with (
-            patch("pkgmgr.core.git.run.subprocess.run", side_effect=exc),
+            patch("subprocess.run", side_effect=exc),
             self.assertRaises(GitRunError) as ctx,
         ):
             run(["status"], cwd="/bad/repo", preview=False)

@@ -3,7 +3,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -12,6 +11,7 @@ from unittest.mock import patch
 from pkgmgr.actions.worktree import hooks, up
 from tests.integration.worktree.test_worktree import WorktreeFixture
 from tests.support.git_sandbox import git
+from tests.support.programs import needs_programs
 
 
 class TestWorktreeUp(WorktreeFixture, unittest.TestCase):
@@ -69,7 +69,7 @@ class TestWorktreeUp(WorktreeFixture, unittest.TestCase):
         with open(os.path.join(result["path"], "path.txt")) as fh:
             self.assertEqual(fh.read(), result["path"])
 
-    @unittest.skipUnless(shutil.which("make"), "make is not available")
+    @needs_programs("make")
     def test_empty_path_entry_never_runs_a_planted_command(self) -> None:
         marker = self._commit_script("make")
         search = os.pathsep + os.environ["PATH"]
@@ -164,7 +164,7 @@ class TestWorktreeUp(WorktreeFixture, unittest.TestCase):
         self.assertEqual(second["slot"], 2)
         self.assertEqual(self._up("feature/x", None, hooks)[0], 2)
 
-    @unittest.skipUnless(shutil.which("make"), "make is not available")
+    @needs_programs("make")
     def test_unpinned_makefile_is_never_run_or_probed(self) -> None:
         parsed = os.path.join(self.root, "parsed")
         ran = os.path.join(self.root, "ran")

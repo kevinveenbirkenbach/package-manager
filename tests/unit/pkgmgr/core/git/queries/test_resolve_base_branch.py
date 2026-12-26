@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import patch
 
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries.resolve_base_branch import (
     GitBaseBranchNotFoundError,
     resolve_base_branch,
 )
+from tests.support.programs import patch_in
 
 
 class TestResolveBaseBranch(unittest.TestCase):
-    @patch("pkgmgr.core.git.queries.resolve_base_branch.run")
+    @patch_in("pkgmgr.core.git.queries.resolve_base_branch", "run")
     def test_resolves_preferred(self, mock_run):
         mock_run.return_value = "dummy"
         result = resolve_base_branch("main", "master", cwd=".")
@@ -20,7 +20,7 @@ class TestResolveBaseBranch(unittest.TestCase):
             ["rev-parse", "--verify", "main"], cwd=".", scan=False
         )
 
-    @patch("pkgmgr.core.git.queries.resolve_base_branch.run")
+    @patch_in("pkgmgr.core.git.queries.resolve_base_branch", "run")
     def test_resolves_fallback(self, mock_run):
         mock_run.side_effect = [
             GitRunError("fatal: Needed a single revision"),  # treat as "missing"
@@ -31,7 +31,7 @@ class TestResolveBaseBranch(unittest.TestCase):
         self.assertEqual(mock_run.call_args_list[0].kwargs["cwd"], ".")
         self.assertEqual(mock_run.call_args_list[1].kwargs["cwd"], ".")
 
-    @patch("pkgmgr.core.git.queries.resolve_base_branch.run")
+    @patch_in("pkgmgr.core.git.queries.resolve_base_branch", "run")
     def test_raises_when_no_branch_exists(self, mock_run):
         mock_run.side_effect = [
             GitRunError("fatal: Needed a single revision"),

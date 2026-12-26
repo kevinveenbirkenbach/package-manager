@@ -10,7 +10,7 @@ from pkgmgr.actions.branch.sweep import plan, probes
 from pkgmgr.cli.context import CLIContext
 from tests.integration.branch.test_branch_close_drop import BranchFixture
 from tests.support.cli import run_cli
-from tests.support.git_sandbox import git
+from tests.support.git_sandbox import git, plant_hook
 
 COMMANDS = (
     ["branch", "cleanup", "--apply"],
@@ -166,15 +166,12 @@ class TestTwoServers(BranchFixture, unittest.TestCase):
 
     def test_a_cleanup_runs_no_hook_of_the_repository(self) -> None:
         self._merged(self.origin, self.second)
-        hook = os.path.join(self.repo, ".git", "hooks", "pre-push")
-        os.makedirs(os.path.dirname(hook), exist_ok=True)
-        with open(hook, "w", encoding="utf-8") as fh:
-            fh.write("#!/bin/sh\nexit 1\n")
-        os.chmod(hook, 0o700)
+        started = os.path.join(self.root, "started")
+        plant_hook(os.path.join(self.repo, ".git"), "pre-push", started)
 
         code, said = self._run(["branch", "cleanup", "--apply"])
 
-        self.assertEqual(code, 0, said)
+        self.assertEqual((code, os.path.exists(started)), (0, False), said)
         self.assertEqual(self._has_feat(self.origin, self.second), [False, False])
 
 

@@ -14,7 +14,12 @@ import yaml
 from pkgmgr import cli
 from pkgmgr.cli.commands import config as config_cmd
 from pkgmgr.cli.parser import create_parser
-from tests.support.git_sandbox import git, isolated_root, origin_and_repo
+from tests.support.git_sandbox import (
+    git,
+    isolated_root,
+    origin_and_repo,
+    plant_hook,
+)
 
 
 class ConfigEditTests(unittest.TestCase):
@@ -229,9 +234,8 @@ class ConfigCommandTests(unittest.TestCase):
         clone = Path(self.root, "base", "clone")
         clone.mkdir(parents=True)
         started = Path(self.root, "started")
-        program = Path(self.root, "program")
-        program.write_text(f"#!/bin/sh\ntouch '{started}'\n", encoding="utf-8")
-        program.chmod(0o700)
+        plant_hook(self.root, "program", str(started))
+        program = Path(self.root, "hooks", "program")
         _, repo = origin_and_repo(self.root)
         signed = git(repo, "cat-file", "commit", "HEAD").replace(
             "\n\n",

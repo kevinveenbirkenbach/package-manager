@@ -30,7 +30,7 @@ command -v nix >/dev/null || {
 bash scripts/test/container/safe-directory.sh
 
 nix develop .#default --no-write-lock-file -c \
-  python3 -m unittest discover \
+  python3 -m tests.run discover \
     -s "$suite" \
     -t /opt/src/pkgmgr \
     -p "$TEST_PATTERN" \

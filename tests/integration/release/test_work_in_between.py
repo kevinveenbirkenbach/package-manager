@@ -11,7 +11,7 @@ from unittest.mock import patch
 from pkgmgr.actions.release.closing import Released
 from pkgmgr.actions.release.files import changelog_md
 from pkgmgr.core.git.commands import fetch
-from tests.integration.release.case import (
+from tests.integration.release._case import (
     DYNAMIC,
     PYPROJECT,
     TAG,
@@ -19,6 +19,7 @@ from tests.integration.release.case import (
     ReleaseCase,
     git,
 )
+from tests.support.programs import patch_in
 
 FIX = ("release", "patch", "-m", "Fix", "--force", "--no-publish")
 FULL = OSError(28, "No space left on device")
@@ -256,7 +257,9 @@ class WorkInBetweenTests(ReleaseCase):
             fetch(*args, **kwargs)
             late.append(self._commit("late", None, "-S"))
 
-        with patch("pkgmgr.actions.branch.close_branch.fetch", side_effect=and_then):
+        with patch_in(
+            "pkgmgr.actions.branch.close_branch", "fetch", side_effect=and_then
+        ):
             code, out = self.pkgmgr(*FIX, "--close")
 
         self.assertEqual(code, 1, out)
@@ -323,7 +326,7 @@ class WorkInBetweenTests(ReleaseCase):
             git(self.repo, "branch", "-m", "feat", "next")
             raise RuntimeError("Could not resolve host")
 
-        with patch("pkgmgr.actions.branch.close_branch.fetch", renamed):
+        with patch_in("pkgmgr.actions.branch.close_branch", "fetch", new=renamed):
             code, out = self.pkgmgr(*FIX, "--close")
 
         self.assertEqual(code, 1, out)

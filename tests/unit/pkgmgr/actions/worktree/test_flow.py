@@ -9,12 +9,14 @@ from unittest.mock import patch
 import yaml
 
 from pkgmgr.actions.worktree import flow
+from tests.support.programs import needs_programs
 
 PULL = ["origin/main", "store-i18n"]
 PUSH = ["feature/iam-profile-rbac", "production"]
 PLANTED = {"version": 1, "branch": "x", "pull": ["planted"], "push": ["planted"]}
 
 
+@needs_programs("git")
 class TestFlowFile(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -146,6 +148,7 @@ class TestFlowFile(unittest.TestCase):
                 self._invalid()
 
 
+@needs_programs("git")
 class TestNames(unittest.TestCase):
     def test_branch_and_remote_tracking_names_pass_in_order(self) -> None:
         self.assertEqual(flow.check_names("pull", PULL + ["@"]), PULL + ["@"])

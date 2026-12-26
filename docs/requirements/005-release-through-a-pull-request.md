@@ -184,7 +184,7 @@ flowchart TD
 
 ### Rollout
 
-- [ ] pkgmgr's own next release goes through both steps.
+- [x] pkgmgr's own next release goes through both steps.
 - [ ] *kvb-release-cut* and the merge row use both steps before the first
       repository gets the rule.
 

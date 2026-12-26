@@ -20,7 +20,8 @@ class InstalledPythonVersionTests(unittest.TestCase):
                 f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
                 encoding="utf-8",
             )
-        environment = patch.object(sys, "path", [site.name])
+        library = [entry for entry in sys.path if not entry.endswith("-packages")]
+        environment = patch.object(sys, "path", [site.name, *library])
         environment.start()
         self.addCleanup(environment.stop)
 

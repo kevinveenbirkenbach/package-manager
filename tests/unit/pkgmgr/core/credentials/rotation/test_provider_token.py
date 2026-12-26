@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import stat
 import tempfile
 import unittest
@@ -21,6 +20,7 @@ from pkgmgr.core.credentials.rotation.handlers.provider_token import (
     TELEGRAM_API,
 )
 from pkgmgr.core.credentials.rotation.inventory import read_value, write_value
+from tests.support.programs import needs_normal_user
 
 from .fakes import FakeIO, assert_never_leaked
 
@@ -198,7 +198,7 @@ class TestProviderTokenHandler(ProviderTestCase):
         )
         self.assertEqual((io.opened, io.secrets), ([], [NEW_TOKEN]))
 
-    @unittest.skipIf(os.geteuid() == 0, "root writes into a read-only directory")
+    @needs_normal_user
     def test_a_read_only_directory_stops_before_the_provider(self) -> None:
         folder = self.tmp / "read-only"
         folder.mkdir()

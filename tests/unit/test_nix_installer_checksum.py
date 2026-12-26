@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.support.programs import needs_programs
+
 LIB = Path(__file__).resolve().parents[2] / "scripts" / "nix" / "lib"
 BOOTSTRAP = (
     "set -euo pipefail; NIX_INSTALL_URL=$2; "
@@ -15,6 +17,7 @@ BOOTSTRAP = (
 INSTALLER = "echo the installer ran with $1\n"
 
 
+@needs_programs("curl")
 class NixInstallerChecksumTests(unittest.TestCase):
     def _install(self, checksum: str) -> subprocess.CompletedProcess[str]:
         """

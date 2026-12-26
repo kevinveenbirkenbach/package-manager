@@ -1,5 +1,6 @@
 import io
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -118,12 +119,10 @@ class TestPythonInstaller(unittest.TestCase):
             The lines on stderr, those of pip included.
         """
         self._pyproject("[project]\nname = 'tool'\n")
-        pip = self.repo_dir / "pip"
-        pip.write_text(f"#!/bin/sh\ncat >&2 <<'EOF'\n{said}\nEOF\nexit 3\n")
-        pip.chmod(0o700)
+        pip = shlex.quote(str(Path(__file__).with_name("failing_pip")))
         err = io.StringIO()
         with (
-            patch.dict(os.environ, {"PKGMGR_PIP": str(pip)}),
+            patch.dict(os.environ, {"PKGMGR_PIP": pip, "PIP_SAYS": said}),
             redirect_stdout(io.StringIO()),
             redirect_stderr(err),
             self.assertRaises(SystemExit) as stopped,

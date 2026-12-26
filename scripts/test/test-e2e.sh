@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Param: E2E_FOLDER - every_distro or only_<distribution>; empty runs both.
+E2E_FOLDER="${E2E_FOLDER:-}"
+
 echo "============================================================"
-echo ">>> Running E2E tests: $PKGMGR_DISTRO"
+echo ">>> Running E2E tests: $PKGMGR_DISTRO ${E2E_FOLDER}"
 echo "============================================================"
 
 runtime_user="$(docker run --rm --entrypoint id "pkgmgr-${PKGMGR_DISTRO}" -un)"
@@ -33,11 +36,12 @@ fi
 suites=()
 for suite in every_distro/* "only_${PKGMGR_DISTRO}"; do
   [[ -d "${suite}" ]] || continue
+  [[ -z "${E2E_FOLDER}" || "${suite%%/*}" == "${E2E_FOLDER}" ]] || continue
   [[ -n "$(find "${suite}" -name "${TEST_PATTERN}")" ]] && suites+=("${suite}")
 done
 cd ../..
 if [[ ${#suites[@]} -eq 0 ]]; then
-  echo "[e2e] no test for ${PKGMGR_DISTRO} matches '${TEST_PATTERN}'" >&2
+  echo "[e2e] no test for ${PKGMGR_DISTRO} ${E2E_FOLDER} matches '${TEST_PATTERN}'" >&2
   exit 1
 fi
 
@@ -60,6 +64,7 @@ run_suite() {
     -v "$(pwd):/opt/src/pkgmgr" \
     -e PYTHONDONTWRITEBYTECODE=1 \
     -e REINSTALL_PKGMGR=1 \
+    -e TESTS_MUST_RUN=1 \
     -e TEST_PATTERN="${TEST_PATTERN}" \
     -e NIX_CONFIG="${NIX_CONFIG}" \
     -e PIP_RETRIES=10 \
@@ -70,8 +75,12 @@ run_suite() {
 }
 
 declare -A jobs
-run_smoke &
-jobs[smoke]=$!
+if [[ "${E2E_FOLDER}" == only_* ]]; then
+  echo "[e2e] the first start as user nix is left to the job that runs every_distro"
+else
+  run_smoke &
+  jobs[smoke]=$!
+fi
 for suite in "${suites[@]}"; do
   run_suite "${suite}" &
   jobs[${suite}]=$!

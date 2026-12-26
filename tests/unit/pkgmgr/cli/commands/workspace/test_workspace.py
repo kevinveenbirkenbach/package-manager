@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from pkgmgr.cli.context import CLIContext
 from tests.support.cli import run_cli
+from tests.support.programs import needs_normal_user
 
 
 class WorkspaceFixture(unittest.TestCase):
@@ -406,7 +407,7 @@ class TestWorkspaceCommand(WorkspaceFixture):
         )
         self.assertEqual(list(self.new.iterdir()), [])
 
-    @unittest.skipIf(os.geteuid() == 0, "root writes into a read-only directory")
+    @needs_normal_user
     def test_check_asks_for_a_restart_only_when_the_settings_list_it_but_it_is_not_writable(
         self,
     ) -> None:

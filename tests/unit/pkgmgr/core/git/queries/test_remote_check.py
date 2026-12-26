@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import patch
 
 from pkgmgr.core.git import GitRunError
 from pkgmgr.core.git.queries.probe_remote_reachable import probe_remote_reachable
+from tests.support.programs import patch_in
 
 
 class TestProbeRemoteReachable(unittest.TestCase):
@@ -12,7 +12,7 @@ class TestProbeRemoteReachable(unittest.TestCase):
     Unit tests for non-destructive remote probing (git ls-remote).
     """
 
-    @patch("pkgmgr.core.git.queries.probe_remote_reachable.run")
+    @patch_in("pkgmgr.core.git.queries.probe_remote_reachable", "run")
     def test_probe_remote_reachable_success_returns_true(self, mock_run) -> None:
         mock_run.return_value = "dummy-output"
 
@@ -31,7 +31,7 @@ class TestProbeRemoteReachable(unittest.TestCase):
             cwd="/tmp/some-repo",
         )
 
-    @patch("pkgmgr.core.git.queries.probe_remote_reachable.run")
+    @patch_in("pkgmgr.core.git.queries.probe_remote_reachable", "run")
     def test_probe_remote_reachable_failure_returns_false(self, mock_run) -> None:
         mock_run.side_effect = GitRunError("Git command failed (simulated)")
 
