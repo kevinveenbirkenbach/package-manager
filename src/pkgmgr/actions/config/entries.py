@@ -16,7 +16,8 @@ Repository = dict[str, Any]
 SSH_PORT = 22
 BELONGS_TO_ALL = """
 New entries belong to --all now:
-`pkgmgr install --all` runs their code.
+`pkgmgr install --all` runs their code, and
+`pkgmgr pull --all` runs git in their folders.
 Keep one out with
 `pkgmgr config ignore NAME --set true`."""
 

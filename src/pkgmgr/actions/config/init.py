@@ -4,6 +4,7 @@ import os
 from collections.abc import Iterator
 from typing import Any
 
+from pkgmgr.core.config.load import _repo_key
 from pkgmgr.core.config.save import save_user_config
 from pkgmgr.core.text import visible
 
@@ -44,16 +45,17 @@ def _scan(
         is marked as ignored, because nobody named it.
     """
     scanned, new_entries = 0, []
-    for key in _repositories_below(base_dir):
+    for parts in _repositories_below(base_dir):
         scanned += 1
-        name = visible("/".join(key))
+        name = visible("/".join(parts))
+        place = dict(zip(("provider", "account", "repository"), parts))
+        key = _repo_key(place)
         if key in default_keys:
             print(f"[SKIP]     (defaults)       {name}")
         elif key in existing_keys:
             print(f"[SKIP]     (user-config)    {name}")
         else:
             print(f"[ADD]      {name}")
-            place = dict(zip(("provider", "account", "repository"), key))
             new_entries.append({**place, "ignore": True})
     return scanned, new_entries
 
@@ -92,14 +94,8 @@ def config_init(
             "Create it, or set `directories.repositories` with `pkgmgr config edit`."
         )
 
-    default_keys = {
-        (entry.get("provider"), entry.get("account"), entry.get("repository"))
-        for entry in defaults_config.get("repositories", [])
-    }
-    existing_keys = {
-        (entry.get("provider"), entry.get("account"), entry.get("repository"))
-        for entry in user_config.get("repositories", [])
-    }
+    default_keys = set(map(_repo_key, defaults_config.get("repositories", [])))
+    existing_keys = set(map(_repo_key, user_config.get("repositories", [])))
 
     scanned, new_entries = _scan(repositories_base_dir, default_keys, existing_keys)
 

@@ -7,6 +7,19 @@ from tests.integration.cli.add._case import AddCase
 from tests.support.git_sandbox import git
 
 ADDRESS = "https://github.com/alice/mytool"
+SPELLINGS = (
+    ADDRESS,
+    "https://GitHub.com/Alice/mytool",
+    "https://github.com/alice/MyTool",
+)
+PINNED = """\
+repositories:
+  - provider: github.com
+    account: alice
+    repository: mytool
+    verified:
+      gpg_keys: ["0123456789ABCDEF"]
+"""
 QUESTION = "[y/N]"
 
 
@@ -49,6 +62,23 @@ class CloneAddressTests(AddCase):
         git(str(place), "remote", "set-url", "origin", ADDRESS)
         self.assertEqual(self._run("clone", ADDRESS)[0], 0)
         self.assertEqual(len(self._entries()), 1)
+
+    def test_no_spelling_of_the_address_gets_past_the_pins(self) -> None:
+        self._serve("https", "alice/mytool")
+        served = self.root / "https"
+        (served / "Alice").symlink_to(served / "alice")
+        (served / "alice" / "MyTool.git").symlink_to(served / "alice" / "mytool.git")
+        self.config.with_name("list.yaml").write_text(PINNED, encoding="utf-8")
+
+        for address in SPELLINGS:
+            with self.subTest(address=address):
+                self.assertEqual(self._run("clone", address)[0], 1)
+                code, out, _ = self._add(address)
+
+                self.assertEqual(code, 0)
+                self.assertIn("0 added, 1 known", out)
+                self.assertEqual(self._entries(), [])
+                self.assertEqual(list(self.base.rglob(".git")), [])
 
     def test_a_wrong_name_stops_everything(self) -> None:
         self._serve("https", "alice/mytool")

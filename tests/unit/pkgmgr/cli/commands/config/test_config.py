@@ -224,6 +224,15 @@ class ConfigCommandTests(unittest.TestCase):
         self.assertLessEqual({"plain", "repo"}, set(added))
         self.assertTrue(added["plain"]["ignore"] and added["repo"]["ignore"])
 
+    def test_init_adds_no_second_entry_for_another_spelling(self):
+        named = self._saved()["repositories"][0]
+        place = [named[key].upper() for key in ("provider", "account", "repository")]
+        Path(self.root, "base", *place).mkdir(parents=True)
+
+        self.assertEqual(self._run("init")[0], 0)
+
+        self.assertEqual(self.path.read_text("utf-8"), USER_CONFIG)
+
     def test_init_starts_no_program_that_a_folder_names(self):
         clone = Path(self.root, "base", "clone")
         clone.mkdir(parents=True)

@@ -9,7 +9,7 @@ from pkgmgr.core.git.urls import PUSH_SCHEMES, is_address
 from .model import RepoParts
 
 _NAME_RE = re.compile(r"^[a-z0-9_-]+$")
-_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9_-])?")
 _PART = re.compile(r"(?!-|\.+\Z|\.git\Z)[A-Za-z0-9._-]+", re.ASCII | re.IGNORECASE)
 _PORT = re.compile(r"[0-9]{1,5}")
 _FORMS = (
@@ -33,8 +33,8 @@ def _checked(parts: RepoParts) -> RepoParts:
     """
     if not _HOST.fullmatch(parts.host):
         raise ValueError(
-            "The server must start with a letter or digit and hold only "
-            "letters, digits, '.', '-' and '_'."
+            "The server must start with a letter or digit, hold only letters, "
+            "digits, '.', '-' and '_', and not end with '.'."
         )
     if not _PART.fullmatch(parts.owner) or not _PART.fullmatch(parts.name):
         raise ValueError(
@@ -133,7 +133,7 @@ def _split_host_port(host: str) -> tuple[str, str | None]:
 
 
 def _strip_git_suffix(name: str) -> str:
-    return name.removesuffix(".git")
+    return name[:-4] if name.lower().endswith(".git") else name
 
 
 def ensure_valid_repo_name(name: str) -> None:

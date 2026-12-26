@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from pkgmgr.actions.repository.create import create_repo
+from pkgmgr.actions.repository.create.config_writer import ConfigRepoWriter
 from pkgmgr.actions.repository.create.parser import parse_identifier
 from pkgmgr.core.git.urls import shown
 
@@ -30,6 +31,36 @@ class AddressReadingTests(unittest.TestCase):
         ):
             with self.subTest(address=address):
                 self.assertEqual(parse_identifier(address).host, "github.com")
+
+    def test_one_repository_has_one_name(self) -> None:
+        for address in (
+            "https://github.com./alice/mytool",
+            "git@github.com.:alice/mytool",
+            "github.com./alice/mytool",
+        ):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                parse_identifier(address)
+        for end in (".git", ".GIT"):
+            with self.subTest(end=end):
+                parts = parse_identifier(f"https://github.com/alice/mytool{end}")
+                self.assertEqual(parts.name, "mytool")
+
+    def test_create_finds_the_entry_in_another_spelling(self) -> None:
+        entry = {"provider": "github.com", "account": "Alice", "repository": "mytool"}
+        writer = ConfigRepoWriter(
+            config_merged={"repositories": [entry]}, user_config_path="", bin_dir=""
+        )
+
+        found = writer.ensure_repo_entry(
+            host="github.com",
+            port=None,
+            owner="alice",
+            name="mytool",
+            homepage="",
+            preview=False,
+        )
+
+        self.assertIs(found, entry)
 
     def test_a_port_is_a_number_a_port_can_have(self) -> None:
         for port in ("0", "65536", "99999", "22x"):

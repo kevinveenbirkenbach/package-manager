@@ -63,7 +63,11 @@ the key `directory`, unless the folder lies where `clone` would put it.
 A new entry pins nothing and has no alias. It belongs to `--all` at once, so
 `pkgmgr install --all` runs its code. `pkgmgr config ignore NAME --set true`
 keeps it out. An entry that the config has already, also one of the default
-files, stays as it is.
+files, stays as it is. Capital and small letters make no other repository.
+
+Later commands such as `pkgmgr pull --all` run git in the folder of an entry,
+as you would by hand. The git config and the hooks of that folder take effect
+then. Add only folders whose git config you trust.
 
 | Key | When `add` and `clone` write it |
 | --- | --- |
@@ -82,6 +86,7 @@ These addresses are refused:
 - an https address with a port of its own
 - one with spaces, control characters, a `?` or a `#`
 - one that names more or less than one account and one repository
+- one whose server ends with a dot
 - one with a part that is only dots, is `.git` or starts with `-`
 - one that the config knows with another port
 
