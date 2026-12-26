@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 from pkgmgr.core.git.errors import GitNotRepositoryError, GitRunError
 from pkgmgr.core.git.run import CALLER_CONFIG, DEFAULT_CONFIG, run, strict_env
-from tests.support.programs import fake_programs
+from tests.support.programs import fake_programs, patch_in
 
 
 class TestGitRun(unittest.TestCase):
@@ -236,7 +236,7 @@ class TestGitRun(unittest.TestCase):
         fake_programs(self, {"git": "exec /bin/sleep 9"})
 
         with (
-            patch("pkgmgr.core.git.run.SCAN_TIMEOUT", 0.1),
+            patch_in("pkgmgr.core.git.run", "SCAN_TIMEOUT", new=0.1),
             self.assertRaises(GitRunError) as raised,
         ):
             run(["ls-remote", "https://me:hunter2@a.test/x.git"], scan=True)
