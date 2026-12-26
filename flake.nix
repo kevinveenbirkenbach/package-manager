@@ -32,7 +32,7 @@
         rec {
           pkgmgr = pyPkgs.buildPythonApplication {
             pname   = "package-manager";
-            version = "2.24.1";
+            version = "2.25.0";
 
             # Use the git repo as source
             src = ./.;
@@ -86,6 +86,7 @@
             ps.pip
             ps.pyyaml
             ps.jinja2
+            ps.setuptools
           ]);
         in
         {

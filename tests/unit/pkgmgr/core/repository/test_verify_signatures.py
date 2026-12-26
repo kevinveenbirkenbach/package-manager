@@ -8,7 +8,13 @@ from unittest.mock import patch
 
 from pkgmgr.core.repository.verify import verify_repository
 from tests.support.git_sandbox import git, isolated_root
-from tests.support.gpg_sandbox import gpg, gpg_home, make_key, needs_gpg
+from tests.support.gpg_sandbox import (
+    gpg,
+    gpg_home,
+    make_key,
+    make_key_with_subkey,
+    needs_gpg,
+)
 
 
 @needs_gpg
@@ -66,12 +72,7 @@ class SignedCommitTests(unittest.TestCase):
                 self.assertEqual(verify_repository(pins, self.repo)[0], matches)
 
     def test_a_signature_by_a_subkey_counts_for_its_primary_key_too(self) -> None:
-        primary, fingerprint = make_key(self.keyring, "traveller")
-        add = ("--passphrase", "", "--quick-add-key", fingerprint)
-        gpg(self.keyring, *add, "ed25519", "sign", "never")
-        listed = gpg(self.keyring, "--with-colons", "--list-secret-keys", primary)
-        rows = [line.split(":") for line in listed.splitlines()]
-        subkey = next(row[4] for row in rows if row[0] == "ssb")
+        primary, subkey = make_key_with_subkey(self.keyring, "traveller")
         self._commit("by the subkey", f"{subkey}!")
 
         self.assertEqual(self._verify(primary), (True, ""))

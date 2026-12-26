@@ -136,8 +136,8 @@ def config_add(args: Namespace, config, user_config_path: str) -> None:
     if not sys.stdin.isatty():
         _fail(
             2,
-            "config add needs --provider, --account and --repository "
-            "when not run in a terminal",
+            "config add needs an address, a folder, or --provider, --account and "
+            "--repository when not run in a terminal",
         )
     interactive_add(config, user_config_path)
 

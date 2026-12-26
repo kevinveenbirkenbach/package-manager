@@ -235,10 +235,10 @@ def add_install_update_arguments(subparser: argparse.ArgumentParser) -> None:
         subparser,
         "--clone-mode",
         choices=["ssh", "https", "shallow"],
-        default="ssh",
         help=(
             "How to clone a repository that is missing: ssh, https, or "
-            "shallow (https, newest commit only). Default: ssh."
+            "shallow (https, without older commits). Default: clone_mode in its "
+            "config entry, else ssh."
         ),
     )
 

@@ -112,27 +112,23 @@ class PythonInstaller(BaseInstaller):
             return False
         return bool(re.search(r"^\[metadata\]", text, re.MULTILINE))
 
-    def _in_virtualenv(self) -> bool:
-        if os.environ.get("VIRTUAL_ENV"):
-            return True
-        base = getattr(sys, "base_prefix", sys.prefix)
-        return sys.prefix != base
-
     def _pip_cmd(self, ctx: RepoContext) -> list[str]:
         """
         Args:
             ctx: the repository to install.
 
         Returns:
-            The pip of PKGMGR_PIP, else that of the virtual environment pkgmgr
-            runs in, else that of the repository's own one.
+            The pip of PKGMGR_PIP, else that of the virtual environment the user
+            has activated, unless pkgmgr runs from it, else that of the
+            repository's own one.
         """
         explicit = shlex.split(os.environ.get("PKGMGR_PIP", ""))
         if explicit:
             return explicit
 
-        if self._in_virtualenv():
-            return [sys.executable, "-m", "pip"]
+        activated = os.environ.get("VIRTUAL_ENV")
+        if activated and os.path.realpath(activated) != os.path.realpath(sys.prefix):
+            return [os.path.join(activated, "bin", "python"), "-m", "pip"]
 
         return [os.path.join(own_venv(ctx.identifier), "bin", "pip")]
 

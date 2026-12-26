@@ -218,17 +218,11 @@ class ConfigCommandTests(unittest.TestCase):
         (owner / "plain").mkdir(parents=True)
         origin_and_repo(str(owner))
 
-        code, out = self._run("init")
+        self.assertEqual(self._run("init")[0], 0)
 
-        self.assertEqual(code, 0)
-        self.assertIn("not a git repo", out)
-        pins = {
-            entry["repository"]: entry["verified"]
-            for entry in self._saved()["repositories"]
-            if "verified" in entry
-        }
-        head = git(str(owner / "repo"), "rev-parse", "HEAD")
-        self.assertEqual((pins["plain"], pins["repo"]), ({}, {"commit": head}))
+        added = {entry["repository"]: entry for entry in self._saved()["repositories"]}
+        self.assertLessEqual({"plain", "repo"}, set(added))
+        self.assertTrue(added["plain"]["ignore"] and added["repo"]["ignore"])
 
     def test_init_starts_no_program_that_a_folder_names(self):
         clone = Path(self.root, "base", "clone")
@@ -256,7 +250,7 @@ class ConfigCommandTests(unittest.TestCase):
         code, out = self._run("init")
 
         self.assertEqual((code, started.exists()), (0, False), out)
-        self.assertIn(made, out)
+        self.assertIn("clone/tests/sample", out)
 
     def test_init_without_the_folder_of_the_repositories_fails(self):
         config = f"directories:\n  repositories: {self.root}/missing\n"

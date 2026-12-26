@@ -48,10 +48,9 @@ class ShippedKeysTests(unittest.TestCase):
         return ok, " ".join(errors)
 
     def test_every_key_the_default_repositories_pin_comes_along(self) -> None:
-        pins = pinned_by_default()
-        self.assertEqual(pins, set(SIGNED_COMMITS))
+        self.assertLessEqual(pinned_by_default(), set(SIGNED_COMMITS))
 
-        for key in pins:
+        for key in SIGNED_COMMITS:
             with self.subTest(key=key), keyring_with(key) as home:
                 listed = gpg(str(home), "--with-colons", "--list-keys").splitlines()
                 rows = [line.split(":") for line in listed]

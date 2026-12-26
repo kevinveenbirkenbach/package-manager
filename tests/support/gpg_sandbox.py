@@ -3,8 +3,10 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Callable
 
+from tests.support.git_sandbox import git
 from tests.support.programs import needs_programs
 
 needs_gpg = needs_programs("gpg", "gpgconf")
@@ -77,3 +79,83 @@ def make_key(home: str, name: str) -> tuple[str, str]:
     key_id = next(row[4] for row in rows if row[0] == "sec")
     fingerprint = next(row[9] for row in rows if row[0] == "fpr")
     return key_id, fingerprint
+
+
+def make_key_with_subkey(home: str, name: str) -> tuple[str, str]:
+    """
+    Args:
+        home: the GNUPGHOME that gets the key.
+        name: an invented owner.
+
+    Returns:
+        The ID of a new primary key and that of its subkey; both can sign.
+    """
+    primary, fingerprint = make_key(home, name)
+    add = ("--passphrase", "", "--quick-add-key", fingerprint)
+    gpg(home, *add, "ed25519", "sign", "never")
+    listed = gpg(home, "--with-colons", "--list-secret-keys", primary)
+    rows = [line.split(":") for line in listed.splitlines()]
+    return primary, next(row[4] for row in rows if row[0] == "ssb")
+
+
+class SignedHistory:
+    """
+    Attributes:
+        repo: the working copy of the owner, on the branch `main`.
+    """
+
+    def __init__(self, repo: str) -> None:
+        self.repo = repo
+        os.makedirs(repo)
+        git(repo, "init", "-b", "main")
+
+    def commit(self, name: str, key: str = "") -> str:
+        """
+        Args:
+            name: the message, and the content of the file `state`.
+            key: the ID of the key that signs, "" for an unsigned commit.
+
+        Returns:
+            The hash of the new commit.
+        """
+        Path(self.repo, "state").write_text(f"{name}\n", encoding="utf-8")
+        git(self.repo, "add", "--all")
+        git(self.repo, "commit", "-m", name, *([f"-S{key}"] if key else []))
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def merge(self, name: str, key: str = "") -> str:
+        """
+        Args:
+            name: the branch, and its only commit.
+            key: the ID of the key that signs that commit.
+
+        Returns:
+            The hash of the merge, which the server makes and the owner does not
+            sign.
+        """
+        git(self.repo, "checkout", "-b", name)
+        self.commit(name, key)
+        git(self.repo, "checkout", "main")
+        git(self.repo, "merge", "--no-ff", "-m", f"Merge {name}", name)
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def tag(self, name: str, key: str, *commit: str) -> str:
+        """
+        Args:
+            name: the tag.
+            key: the ID of the key that signs it.
+            commit: what it points at, nothing for HEAD.
+
+        Returns:
+            The hash of the tag object.
+        """
+        git(self.repo, "tag", "-u", key, "-m", name, name, *commit)
+        return git(self.repo, "rev-parse", f"refs/tags/{name}")
+
+    def point(self, name: str, sha: str) -> None:
+        """
+        Args:
+            name: a tag, also one that `git tag` refuses.
+            sha: the object it gets, as a server can do without the owner.
+        """
+        git(self.repo, "update-ref", f"refs/tags/{name}", sha)

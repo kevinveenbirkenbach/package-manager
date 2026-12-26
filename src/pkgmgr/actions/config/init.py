@@ -4,9 +4,8 @@ import os
 from collections.abc import Iterator
 from typing import Any
 
-from pkgmgr.core.command.alias import generate_alias
 from pkgmgr.core.config.save import save_user_config
-from pkgmgr.core.git.queries import get_latest_commit
+from pkgmgr.core.text import visible
 
 
 def _folders(path: str) -> list[str]:
@@ -23,88 +22,51 @@ def _repositories_below(base_dir: str) -> Iterator[tuple[str, str, str]]:
         account is printed when its turn comes.
     """
     for provider in _folders(base_dir):
-        print(f"[SCAN] Provider: {provider}")
+        print(f"[SCAN] Provider: {visible(provider)}")
         for account in _folders(f"{base_dir}/{provider}"):
-            print(f"[SCAN]   Account: {account}")
+            print(f"[SCAN]   Account: {visible(account)}")
             for name in _folders(f"{base_dir}/{provider}/{account}"):
                 yield provider, account, name
             print()
 
 
-def _new_entry(
-    key: tuple[str, str, str], repo_path: str, bin_dir: str, aliases: set[str]
-) -> dict[str, Any]:
-    """
-    Args:
-        key: provider, account and name of the repository.
-        repo_path: its folder.
-        bin_dir: the directory of the command links.
-        aliases: the aliases in use; the new one is added.
-
-    Returns:
-        The entry for the user configuration.
-    """
-    print(f"[ADD]      {'/'.join(key)}")
-    verified_commit = get_latest_commit(repo_path)
-    if verified_commit:
-        print(f"[INFO]       Latest commit: {verified_commit}")
-    else:
-        print("[WARN]       Could not read commit (not a git repo or no commits).")
-
-    place = dict(zip(("provider", "account", "repository"), key))
-    alias = generate_alias(place, bin_dir, aliases)
-    aliases.add(alias)
-    print(f"[INFO]       Alias generated: {alias}")
-    return {
-        **place,
-        "verified": {"commit": verified_commit} if verified_commit else {},
-        "ignore": True,
-        "alias": alias,
-    }
-
-
 def _scan(
-    base_dir: str,
-    default_keys: set[tuple],
-    existing_keys: set[tuple],
-    bin_dir: str,
-    aliases: set[str],
+    base_dir: str, default_keys: set[tuple], existing_keys: set[tuple]
 ) -> tuple[int, list[dict[str, Any]]]:
     """
     Args:
         base_dir: the repositories base directory.
         default_keys: the repositories that the defaults know.
         existing_keys: the repositories that the user configuration knows.
-        bin_dir: the directory of the command links.
-        aliases: the aliases in use; the new ones are added.
 
     Returns:
-        How many repositories lie there, and an entry for each unknown one.
+        How many repositories lie there, and an entry for each unknown one. It
+        is marked as ignored, because nobody named it.
     """
     scanned, new_entries = 0, []
     for key in _repositories_below(base_dir):
         scanned += 1
+        name = visible("/".join(key))
         if key in default_keys:
-            print(f"[SKIP]     (defaults)       {'/'.join(key)}")
+            print(f"[SKIP]     (defaults)       {name}")
         elif key in existing_keys:
-            print(f"[SKIP]     (user-config)    {'/'.join(key)}")
+            print(f"[SKIP]     (user-config)    {name}")
         else:
-            repo_path = os.path.join(base_dir, *key)
-            new_entries.append(_new_entry(key, repo_path, bin_dir, aliases))
+            print(f"[ADD]      {name}")
+            place = dict(zip(("provider", "account", "repository"), key))
+            new_entries.append({**place, "ignore": True})
     return scanned, new_entries
 
 
 def config_init(
     user_config: dict[str, Any],
     defaults_config: dict[str, Any],
-    bin_dir: str,
     user_config_path: str,
 ) -> None:
     """
     Args:
         user_config: what the user has configured; it gets the missing entries.
         defaults_config: the merged config, which names the base directory.
-        bin_dir: the directory of the links.
         user_config_path: the file that is written when entries are new.
 
     Raises:
@@ -138,15 +100,8 @@ def config_init(
         (entry.get("provider"), entry.get("account"), entry.get("repository"))
         for entry in user_config.get("repositories", [])
     }
-    existing_aliases = {
-        entry.get("alias")
-        for entry in user_config.get("repositories", [])
-        if entry.get("alias")
-    }
 
-    scanned, new_entries = _scan(
-        repositories_base_dir, default_keys, existing_keys, bin_dir, existing_aliases
-    )
+    scanned, new_entries = _scan(repositories_base_dir, default_keys, existing_keys)
 
     print("============================================================")
     print(f"[DONE] Scanned repositories:  {scanned}")

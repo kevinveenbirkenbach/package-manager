@@ -12,8 +12,8 @@ pkgmgr push --preview
 | Command | Runs | Changes |
 | --- | --- | --- |
 | `pull` | `git pull`, after the `verified` check | the working copy |
-| `push` | a signed push with leases to every push URL of the remote | the remotes |
-| `clone` | a clone from the URL in the config | creates the working copy |
+| `push` | a signed push with leases to every push URL | the remotes |
+| `clone` | a clone, by name or by address | adds the working copy |
 | `status`, `diff`, `show` | the git command of that name | nothing |
 | `add` | `git add` | the index |
 | `commit` | `git commit` | adds a commit |
@@ -64,6 +64,14 @@ first, checks the fetched commit and merges exactly that one. When it does not
 match, pkgmgr asks before it goes on. Without a yes the repository is skipped
 and the exit code is 1. `--no-verification` and `--preview` skip the check. See
 [verified repositories](../repositories/config.md#verified-repositories).
+
+When the entry pins keys and no commit, `pull` merges the
+[newest signed state](../repositories/config.md#the-newest-signed-state)
+instead of the newest commit, and names how many newer commits it left out.
+They arrive with the next release. When the working copy has that state
+already, `pull` says so and changes nothing. It never goes back. git brings no
+new tags when you name a branch, as in `-a origin main`, so a release that only
+its tag signs is not seen then.
 
 When the pull of such a repository rebases and the server dropped commits that
 your branch still has, it stops, because a rebase would bring them back. The
@@ -123,16 +131,34 @@ sign, so a missing or unusable key shows only in the real push.
 
 ## clone
 
+```bash
+pkgmgr clone https://github.com/octocat/Spoon-Knife
+pkgmgr clone mytool
+```
+
 `clone` clones each selected repository into
-`<repositories>/<provider>/<account>/<repository>`. The URL comes from the
-config entry, so this is not `git clone URL`. A repository that exists is
-skipped. What follows `-a` goes to `git clone`, for example `-a --depth 1`.
+`<repositories>/<provider>/<account>/<repository>`. A repository that exists
+is skipped. What follows `-a` goes to `git clone`, for example `-a --depth 1`.
 
-`--clone-mode` is `ssh` (default), `https`, or `shallow`, which is https
-with only the newest commit. When an ssh clone fails, pkgmgr asks whether to
-try https.
+An address starts with `https://`, `ssh://` or `git@`. When the clone is
+there, pkgmgr adds the entry to your user config. When the config knows the
+repository already, it only clones. When the clone fails, there is no new
+entry. [config add](../repositories/config.md#add) names the addresses that are
+refused.
 
-After the clone pkgmgr compares the result with the `verified` entry, unless
+`--clone-mode` is `ssh`, `https`, or `shallow`, which is https without older
+commits. Without it the address decides, for a name the key
+`clone_mode` of its config entry, else it is `ssh`. When an ssh clone fails,
+pkgmgr asks whether to try https.
+
+When the entry pins keys and no commit, `clone` checks out the
+[newest signed state](../repositories/config.md#the-newest-signed-state). It
+judges the commits first, so nothing of a newer one is checked out. A fresh
+merge arrives with the next release. A `shallow` clone fetches the whole
+history when its newest commit is not signed. Without a signed version the
+clone is removed again and the exit code is 1.
+
+When the entry pins a commit, pkgmgr compares the clone with it, unless
 `--no-verification` is given. When it does not match, pkgmgr asks. Without a
 yes the clone stays where it is and the exit code is 1.
 

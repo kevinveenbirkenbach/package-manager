@@ -118,18 +118,18 @@ def _rebases(repo_dir: str, merge_args: list[str]) -> bool:
     return next(filter(None, settings), "false").lower() not in NO_REBASE
 
 
-def _fork_points(repo_dir: str, commit: str) -> list[str]:
+def _fork_points(repo_dir: str, tip: str) -> list[str]:
     """
     Args:
         repo_dir: Directory of the checkout.
-        commit: The commit that comes in.
+        tip: The newest fetched commit.
 
     Returns:
         The commit of the upstream, also a former one, on which HEAD was built.
-        When the upstream does not point at the commit that comes in, one for
+        When the upstream does not point at the fetched commit, one for
         every remote-tracking branch that does.
     """
-    listed = ["for-each-ref", f"--points-at={commit}", "--format=%(refname)"]
+    listed = ["for-each-ref", f"--points-at={tip}", "--format=%(refname)"]
     refs = run([*listed, "refs/remotes"], cwd=repo_dir).splitlines()
     upstream = f"refs/remotes/{get_upstream_ref(cwd=repo_dir)}"
     found = []
@@ -139,12 +139,14 @@ def _fork_points(repo_dir: str, commit: str) -> list[str]:
     return found
 
 
-def refuse_dropped(repo_dir: str, merge_args: list[str], commit: str) -> None:
+def refuse_dropped(repo_dir: str, merge_args: list[str], commit: str, tip: str) -> None:
     """
     Args:
         repo_dir: Directory of the checkout, already fetched.
         merge_args: Arguments for the merge or rebase of the `git pull`.
         commit: The full hash of the commit that comes in.
+        tip: That of the newest fetched one, at which the remote-tracking
+            branch points.
 
     Raises:
         GitRunError: The pull rebases, and would bring back commits that the
@@ -154,7 +156,7 @@ def refuse_dropped(repo_dir: str, merge_args: list[str], commit: str) -> None:
     if not _rebases(repo_dir, merge_args):
         return
     listed = ["rev-list", "--cherry-pick", "--right-only", "--no-merges"]
-    for fork in _fork_points(repo_dir, commit):
+    for fork in _fork_points(repo_dir, tip):
         dropped = run([*listed, f"{commit}...{fork}"], cwd=repo_dir).split()
         if dropped:
             raise GitRunError(

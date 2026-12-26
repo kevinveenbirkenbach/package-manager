@@ -29,7 +29,7 @@ class HostSuiteTests(unittest.TestCase):
         )
         made = [call[2:] for call in calls() if call[1] == "-m"]
         self.assertEqual([call[0] for call in made], ["venv", "pip", "tests.run"])
-        self.assertRegex(made[1][-1], r"^tomli==")
+        self.assertRegex(" ".join(made[1]), r" tomli==\S+ setuptools>=")
         self.assertEqual(made[2][1:4], ["discover", "-s", "tests/integration"])
 
 

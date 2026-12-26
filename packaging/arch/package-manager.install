@@ -1,11 +1,3 @@
-post_install() {
-  /usr/lib/package-manager/nix/init.sh
-}
-
-post_upgrade() {
-  /usr/lib/package-manager/nix/init.sh
-}
-
 post_remove() {
   echo ">>> package-manager removed. Nix itself was not removed."
 }

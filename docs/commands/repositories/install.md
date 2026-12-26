@@ -5,16 +5,21 @@ take them off again.
 
 | Command | Changes | Dry run |
 | --- | --- | --- |
-| `install` | clones a missing repository, installs it, links its command | `--preview` |
+| `install` | clones what is missing, installs and links it | `--preview` |
 | `update` | pulls, then runs `install` | `--preview` |
-| `deinstall` | removes the command links and runs `make deinstall` | `--preview`, after the question |
-| `delete` | deletes the whole repository directory from disk | `--preview`, after the question |
+| `deinstall` | removes the links, runs `make deinstall` | `--preview` |
+| `delete` | deletes the whole repository directory | `--preview` |
+
+`deinstall` and `delete` ask their question also with `--preview`.
 
 For all four a name that is not one repository of the config exits 2 before
 anything happens, and a filter that matches nothing exits 1. Without a
 selection, outside every configured repository, they print a warning on
 stderr, do nothing and exit 0. Only `update --system` still updates the
 operating system then.
+
+An address exits 2 as well. Fetch the repository with `pkgmgr clone ADDRESS`,
+look at it, and then run `pkgmgr install NAME`.
 
 ## install
 
@@ -31,9 +36,11 @@ without an `install` target does not count, and neither does a
 `pyproject.toml` that only holds settings of tools.
 
 When an installer fails, the next one takes over. Python uses the pip that
-`PKGMGR_PIP` names, else the virtual environment pkgmgr runs in, else
-`~/.venvs/NAME`. Only from the last one it links the command, unless the config,
-the PATH or the folder of the links has one already. That link does not count as
+`PKGMGR_PIP` names, else the virtual environment you have activated, else
+`~/.venvs/NAME`. The environment that pkgmgr itself runs from does not count as
+activated, so your projects never mix with pkgmgr. Only from `~/.venvs/NAME` it
+links the command, unless the config, the PATH or the folder of the links has
+one already. That link does not count as
 installed: the next `install` or `update` starts with the preferred installer
 again.
 
@@ -51,17 +58,29 @@ When the comparison fails, `install` asks whether to go on. Without a yes it
 skips the repository. See
 [verified repositories](config.md#verified-repositories).
 
+When the entry pins keys and no commit, a missing repository is cloned at its
+[newest signed state](config.md#the-newest-signed-state). A fresh merge arrives
+with the next release, because the owner signs releases. Without a signed
+version the repository is not installed.
+
+A checkout that is there already is installed only when its commit is signed in
+that way. When it is newer than the newest signed state, `install` names that
+state and asks. The next release brings the checkout forward.
+
 A repository that fails does not stop the others. At the end pkgmgr lists the
 failures and exits 1.
 
 | Option | Meaning |
 | --- | --- |
 | `--update` | run the installers again although the command is installed already |
-| `--clone-mode ssh\|https\|shallow` | how a missing repository is cloned; default `ssh` |
+| `--clone-mode ssh\|https\|shallow` | how a missing repository is cloned; default: `clone_mode` of its config entry, else `ssh` |
 | `--no-verification` | skip the comparison with the `verified` entry |
-| `--quiet` | leave out most warnings and info messages, also the list of failures |
-| `--silent` | ask nothing and exit 0 although a repository failed. One that is not what its `verified` entry pins is skipped, and a failed ssh clone is not tried again over https |
+| `--quiet` | leave out most messages, also the list of failures |
+| `--silent` | ask nothing and exit 0 although a repository failed |
 | `--dependencies` | has no effect: no installer reads it |
+
+With `--silent` a repository that is not what its `verified` entry pins is
+skipped, and a failed ssh clone is not tried again over https.
 
 A dry run of a repository that is not cloned yet shows only the clone
 step. The install steps need the working copy, so the dry run then
@@ -75,9 +94,10 @@ pkgmgr update mytool --system
 ```
 
 `update` pulls each selected repository and installs it again, with the
-checks of [`pull`](../tools/git.md#pull). A repository that is not on disk yet
-is cloned by the install step, so `update --all` clones every repository of
-the config that is missing, the default list included.
+checks of [`pull`](../tools/git.md#pull). When the entry pins keys, both steps
+take the newest signed state and never go back. A repository that is not on
+disk yet is cloned by the install step, so `update --all` clones every
+repository of the config that is missing, the default list included.
 
 A repository that fails does not stop the others. At the end pkgmgr lists
 the failures and exits 1, unless `--silent` is given. `--quiet` also

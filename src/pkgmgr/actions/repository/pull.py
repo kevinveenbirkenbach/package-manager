@@ -13,11 +13,13 @@ from pkgmgr.actions.repository.guards.incoming import (
     refuse_dropped,
     split_pull_args,
 )
+from pkgmgr.actions.repository.guards.signed import signed_incoming
 from pkgmgr.core.git.commands import pull_args
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.prompt import confirmed
 from pkgmgr.core.repository.dir import resolve_repo_dir, warn_not_cloned
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.repository.signed_state import followed_keys
 from pkgmgr.core.repository.verify import verify_repository
 
 Repository = dict[str, Any]
@@ -44,14 +46,19 @@ class PullOptions:
 class _Incoming(NamedTuple):
     """
     Attributes:
-        commits: Full hashes of the fetched commits.
+        commits: Full hashes of the commits to merge, the fetched ones or their
+            newest signed state; none when the checkout has them.
         objections: Why they are not what the repository pins.
         failure: Why there is nothing to merge.
+        tip: Full hash of the fetched commit.
+        note: What the user is told before the merge.
     """
 
     commits: list[str]
     objections: list[str]
     failure: str = ""
+    tip: str = ""
+    note: str = ""
 
 
 def _pull_one(repo_dir: str, extra_args: list[str], preview: bool) -> tuple[bool, str]:
@@ -69,10 +76,14 @@ def _fetch_and_verify(
 ) -> _Incoming:
     try:
         commits = fetch_incoming(repo_dir, fetch_args)
+        if followed_keys(repo):
+            signed, errors, note = signed_incoming(repo, repo_dir, commits)
+            return _Incoming(signed, errors, tip=commits[0], note=note)
         checks = [verify_repository(repo, repo_dir, commit=c) for c in commits]
     except GitBaseError as exc:
         return _Incoming([], [], str(exc))
-    return _Incoming(commits, [err for _, errs, _, _ in checks for err in errs])
+    errors = [err for _, errs, _, _ in checks for err in errs]
+    return _Incoming(commits, errors, tip=commits[0])
 
 
 def _fetch_and_verify_all(
@@ -99,8 +110,10 @@ def _pull_verified(
 ) -> tuple[bool, str]:
     if incoming.failure:
         return (False, incoming.failure)
+    if not incoming.commits:
+        return (True, "")
     try:
-        refuse_dropped(repo_dir, merge_args, incoming.commits[0])
+        refuse_dropped(repo_dir, merge_args, incoming.commits[0], incoming.tip)
     except GitBaseError as exc:
         return (False, str(exc))
     return _pull_one(repo_dir, [*merge_args, ".", *incoming.commits], False)
@@ -120,7 +133,11 @@ def _is_dry_run(extra_args: list[str]) -> bool:
 
 
 def _is_approved(ident: str, incoming: _Incoming | None, silent: bool) -> bool:
-    if incoming is None or not incoming.objections:
+    if incoming is None:
+        return True
+    if incoming.note:
+        print(f"{ident}: {incoming.note}")
+    if not incoming.objections:
         return True
     print(f"Warning: Verification failed for {ident}:")
     for err in incoming.objections:
@@ -163,7 +180,8 @@ def pull_with_verification(
 
     - A repository with a "verified" entry is fetched first (in parallel when
       ``jobs > 1``), the fetched commit is verified, and exactly that commit is
-      merged. A preview and a `--dry-run` bring in nothing, so they skip that.
+      merged. When the entry pins keys, that is the newest signed state. A
+      preview and a `--dry-run` bring in nothing, so they skip that.
     - Interactive prompts for failed verifications are handled serially on the
       main thread after parallel verification completes.
     - Approved repos are then pulled in parallel when ``jobs > 1``.

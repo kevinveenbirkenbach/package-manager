@@ -1,5 +1,4 @@
 import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,13 +85,13 @@ class TestMakefileInstaller(unittest.TestCase):
             ["make", "install"], cwd=self.ctx.repo_dir, preview=False
         )
 
-    def _install(self, make: object = None, in_venv: bool = False) -> MagicMock:
+    def _install(self, make: object = None, activated: str = "") -> MagicMock:
         """
         One call of pkgmgr, which reads the config anew.
 
         Args:
             make: what the call of make does.
-            in_venv: whether pkgmgr runs in a virtual environment.
+            activated: the virtual environment the user has activated.
 
         Returns:
             What stood for the call of make.
@@ -104,11 +103,10 @@ class TestMakefileInstaller(unittest.TestCase):
             "HOME": str(self.home),
             "PATH": os.pathsep.join(map(str, self.path)),
             "PKGMGR_PIP": "",
+            "VIRTUAL_ENV": activated,
         }
         with (
             patch.dict(os.environ, environment),
-            patch.object(PythonInstaller, "_in_virtualenv", return_value=in_venv),
-            patch.object(sys, "executable", str(self.home / "pkgmgr/bin/python")),
             patch(MAKEFILE_RUN, side_effect=make) as make_run,
             patch(PYTHON_RUN, side_effect=_imitate_pip),
         ):
@@ -141,10 +139,10 @@ class TestMakefileInstaller(unittest.TestCase):
         self.assertTrue(self.program.exists())
         self.assertFalse(self.link.is_symlink())
 
-    def test_the_environment_of_pkgmgr_gets_no_link(self) -> None:
-        self._install(in_venv=True)
+    def test_an_activated_environment_gets_no_link(self) -> None:
+        self._install(activated=str(self.home / "activated"))
 
-        self.assertTrue((self.home / "pkgmgr/bin/tool").exists())
+        self.assertTrue((self.home / "activated/bin/tool").exists())
         self.assertFalse(self.link.is_symlink())
 
     def test_the_link_to_what_pip_installed_does_not_hold_make_back(self) -> None:

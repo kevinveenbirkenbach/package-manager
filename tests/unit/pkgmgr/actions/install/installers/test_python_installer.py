@@ -2,6 +2,7 @@ import io
 import os
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -79,17 +80,46 @@ class TestPythonInstaller(unittest.TestCase):
         self.assertEqual(run_command.call_args.args[0][-2:], ["install", "."])
         self.assertEqual(run_command.call_args.kwargs["cwd"], self.ctx.repo_dir)
 
-    def test_no_file_of_the_current_folder_runs_for_a_new_environment(self) -> None:
+    def _commands(self, activated: str) -> list[list[str]]:
+        """
+        Args:
+            activated: the virtual environment the user has activated, or "".
+
+        Returns:
+            What installs the repository, whose folder is the home directory.
+        """
         self._pyproject("[project]\nname = 'tool'\n")
-        ran = self.repo_dir / "ran"
-        (self.repo_dir / "venv.py").write_text(f"open({str(ran)!r}, 'w')\n")
+        environment = {"PKGMGR_PIP": "", "VIRTUAL_ENV": activated}
         with (
             patch(RUN) as run_command,
-            patch.object(self.installer, "_in_virtualenv", return_value=False),
-            patch.dict(os.environ, {"HOME": self.ctx.repo_dir, "PKGMGR_PIP": ""}),
+            patch.dict(os.environ, {**environment, "HOME": self.ctx.repo_dir}),
         ):
             self.installer.run(self.ctx)
-        create = run_command.call_args_list[0].args[0][:-1]
+        return [call.args[0] for call in run_command.call_args_list]
+
+    def test_an_activated_environment_is_used(self) -> None:
+        activated = self.repo_dir / "activated"
+
+        self.assertEqual(
+            self._commands(str(activated)),
+            [[str(activated / "bin/python"), "-m", "pip", "install", "."]],
+        )
+
+    def test_the_environment_of_pkgmgr_stays_clean(self) -> None:
+        link = self.repo_dir / "link"
+        link.symlink_to(sys.prefix)
+        own = self.repo_dir / ".venvs/tool"
+        for activated in ("", sys.prefix, str(link)):
+            with self.subTest(activated=activated):
+                create, install = self._commands(activated)
+
+                self.assertEqual(create[-1], str(own))
+                self.assertEqual(install, [str(own / "bin/pip"), "install", "."])
+
+    def test_no_file_of_the_current_folder_runs_for_a_new_environment(self) -> None:
+        ran = self.repo_dir / "ran"
+        (self.repo_dir / "venv.py").write_text(f"open({str(ran)!r}, 'w')\n")
+        create = self._commands("")[0][:-1]
 
         shown = subprocess.run(
             [*create, "--help"], cwd=self.repo_dir, check=True, capture_output=True
@@ -98,12 +128,10 @@ class TestPythonInstaller(unittest.TestCase):
         self.assertIn(b"ENV_DIR", shown.stdout)
         self.assertFalse(ran.exists())
 
-    def test_the_configured_pip_may_have_arguments(self) -> None:
+    def test_the_configured_pip_goes_first_and_may_have_arguments(self) -> None:
         self._pyproject("[project]\nname = 'tool'\n")
-        with (
-            patch(RUN) as run_command,
-            patch.dict(os.environ, {"PKGMGR_PIP": "python3 -m pip"}),
-        ):
+        environment = {"PKGMGR_PIP": "python3 -m pip", "VIRTUAL_ENV": "/activated"}
+        with patch(RUN) as run_command, patch.dict(os.environ, environment):
             self.installer.run(self.ctx)
 
         self.assertEqual(

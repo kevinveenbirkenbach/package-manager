@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from urllib.parse import SplitResult, urlsplit
 
+from ..text import visible
+
 PUSH_SCHEMES = ("https", "ssh")
 DEFAULT_PORTS = {"http": 80, "https": 443}
 _UNCLEAR = re.compile(r"(?<=://)[^/\s]*[?#][^/\s]*@\S*")
@@ -24,6 +26,29 @@ def redact_urls(text: str) -> str:
         host at that character, so what follows the `@` would name another one.
     """
     return _USERINFO.sub("***@", _UNCLEAR.sub("***", text))
+
+
+def is_address(text: str) -> bool:
+    """
+    Args:
+        text: what a user typed for a repository.
+
+    Returns:
+        Whether it is an address and not a name or a folder.
+    """
+    return "://" in text or text.startswith("git@")
+
+
+def shown(text: str) -> str:
+    """
+    Args:
+        text: what a user typed for a repository, perhaps with a password.
+
+    Returns:
+        What a message may repeat of it: nothing up to the last `@`, nothing from
+        a `?`, `#` or `;` on, and no control character.
+    """
+    return visible(re.split("[?#;]", text.rpartition("@")[2])[0])
 
 
 def _scheme_url_allowed(url: str) -> bool:

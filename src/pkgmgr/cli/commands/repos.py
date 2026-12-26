@@ -13,6 +13,7 @@ from pkgmgr.cli.output.errors import (
 )
 from pkgmgr.cli.tools.paths import resolve_repository_path
 from pkgmgr.core.command.run import run_command
+from pkgmgr.core.git.urls import shown
 from pkgmgr.core.lazy import lazy
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
@@ -234,7 +235,7 @@ def _create_one(identifier: str, args, ctx: CLIContext) -> bool:
         return False
     except ValueError as error:
         print(
-            f"[ERROR] create: {identifier} was not created: {error} "
+            f"[ERROR] create: {shown(identifier)} was not created: {error} "
             "Give it as provider/account/repository, for example "
             "github.com/alice/mytool.",
             file=sys.stderr,

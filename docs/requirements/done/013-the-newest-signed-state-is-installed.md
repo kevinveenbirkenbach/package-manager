@@ -67,35 +67,35 @@ flowchart TD
 
 ### The list
 
-- [ ] A table names for each shipped entry the state that the rule takes, its
+- [x] A table names for each shipped entry the state that the rule takes, its
       age and how many commits it lies behind the branch. It is part of the pull
       request.
-- [ ] Every entry of the shipped list has a signed state, or the owner has said
+- [x] Every entry of the shipped list has a signed state, or the owner has said
       that it may stay without one. Such an entry is not installed (decision 2).
 
 ### The rule
 
-- [ ] A newer commit without the signature is left out, and the output names how
+- [x] A newer commit without the signature is left out, and the output names how
       many were left out (*test_the_newest_signed_state_is_taken*).
-- [ ] A signed version tag on a merge counts
+- [x] A signed version tag on a merge counts
       (*test_a_signed_tag_on_a_merge_counts*).
-- [ ] A signed tag under another name does not count
+- [x] A signed tag under another name does not count
       (*test_a_renamed_tag_does_not_count*).
-- [ ] A signed commit in the middle of a merged branch does not count
+- [x] A signed commit in the middle of a merged branch does not count
       (*test_a_commit_inside_a_branch_does_not_count*).
-- [ ] Without any signed state nothing is checked out, the exit code is 1, and
+- [x] Without any signed state nothing is checked out, the exit code is 1, and
       the message says that a signed version is missing
       (*test_without_a_signed_state_nothing_is_installed*).
-- [ ] A checkout that is newer than the found state stays as it is
+- [x] A checkout that is newer than the found state stays as it is
       (*test_a_newer_checkout_stays*).
-- [ ] *clone*, *install*, *update* and *pull* take the same state
+- [x] *clone*, *install*, *update* and *pull* take the same state
       (*test_all_four_commands_agree*).
-- [ ] A pinned commit and an entry without a pin behave as before
+- [x] A pinned commit and an entry without a pin behave as before
       (*test_other_pins_keep_their_meaning*).
 
 ### Texts
 
-- [ ] *config.md*, *git.md* and *install.md* below *docs/commands* say in short
+- [x] *config.md*, *git.md* and *install.md* below *docs/commands* say in short
       sentences what is taken, and why a fresh merge arrives with the next
       release.
 

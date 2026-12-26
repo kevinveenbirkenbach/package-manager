@@ -134,6 +134,24 @@ class LauncherTests(unittest.TestCase):
 
         self.assertEqual(calls, [self.build, ["pkgmgr", *args]])
 
+    def test_without_nix_the_command_to_type_is_named_and_nothing_starts(self) -> None:
+        home = self.fetched.with_name("home")
+        home.mkdir()
+        script = self.launcher.read_text(encoding="utf-8")
+        for place in ('"/nix/', '"/home/nix/'):
+            script = script.replace(place, f'"{home}{place[1:]}')
+        self.launcher.write_text(script, encoding="utf-8")
+        bash = shutil.which("bash", path=self.path)
+        calls = fake_programs(self, dict.fromkeys(("curl", "sudo", "su"), ""))
+        programs = os.environ["PATH"]
+        Path(programs, "bash").symlink_to(bash)
+
+        result, _ = self.launch("list", PATH=programs, HOME=str(home))
+
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("sudo make install", result.stderr)
+        self.assertEqual((calls(), list(home.iterdir())), ([], []))
+
 
 if __name__ == "__main__":
     unittest.main()

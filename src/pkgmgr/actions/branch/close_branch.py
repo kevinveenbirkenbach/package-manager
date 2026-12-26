@@ -2,10 +2,7 @@ from __future__ import annotations
 
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
 from pkgmgr.core.git.commands import (
-    GitDeleteRemoteBranchError,
     checkout,
-    delete_local_branch,
-    delete_remote_branch,
     fetch,
     merge_no_ff,
     pull,
@@ -13,7 +10,7 @@ from pkgmgr.core.git.commands import (
 )
 from pkgmgr.core.prompt import confirmed
 
-from .tips import feature_branch, local_tip, origin_tip, require_tip
+from .tips import delete_both, feature_branch, local_tip, origin_tip
 
 
 def _closable(name: str | None, base: str, cwd: str) -> tuple[str, str]:
@@ -49,16 +46,7 @@ def _merge_and_delete(branch: str, base: str, tip: str, cwd: str) -> None:
     merge_no_ff(tip, f"Merge branch '{branch}' into {base}", cwd=cwd)
     push("origin", f"refs/heads/{base}", cwd=cwd)
 
-    require_tip(branch, tip, cwd)
-    delete_local_branch(branch, cwd=cwd, force=True)
-    if remote is None:
-        return
-    try:
-        delete_remote_branch("origin", branch, remote, cwd=cwd)
-    except GitDeleteRemoteBranchError as exc:
-        raise RuntimeError(
-            f"Branch {branch!r} is merged and deleted here. {exc}"
-        ) from exc
+    delete_both(branch, tip, remote, "merged and deleted", cwd)
 
 
 def close_branch(

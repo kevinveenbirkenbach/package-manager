@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.24.1
+Version:        2.25.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -12,8 +12,6 @@ BuildArch:      noarch
 # NOTE:
 # Nix is a runtime requirement, but it is *not* declared here as a hard
 # RPM dependency, because many distributions do not ship a "nix" RPM.
-# Instead, Nix is installed and initialized by nix/init.sh, which is
-# called in the %post scriptlet below.
 
 %description
 This package provides the `pkgmgr` command, which runs Kevin's package
@@ -21,9 +19,8 @@ manager via a local Nix flake:
 
   nix run /usr/lib/package-manager#pkgmgr -- ...
 
-Nix is a runtime requirement and is installed/initialized by the
-nix/init.sh helper during package installation if it is not yet
-available on the system.
+Nix is a runtime requirement. The package only brings files: 'sudo make
+install' in the sources builds it, installs it and then sets up Nix.
 
 %prep
 %setup -q
@@ -61,9 +58,6 @@ rm -rf \
   %{buildroot}/usr/lib/package-manager/__pycache__ \
   %{buildroot}/usr/lib/package-manager/.gitkeep || true
 
-%post
-/usr/lib/package-manager/nix/init.sh
-
 %postun
 echo ">>> package-manager removed. Nix itself was not removed."
 
@@ -74,6 +68,39 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sat Dec 26 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.25.0-1
+- Added:
+
+- - Clone: *clone ADDRESS* clones a repository and adds it to your config
+- - Config: *config add* takes addresses and folders, one or many at once
+
+- Changed:
+
+- - Install: default repositories come in the newest state their owner signed
+- - Update, Pull: take that state too and name the newer commits left out
+- - Clone: an https address is cloned over https, *install* remembers it
+- - Config: *config init* writes no pin and no alias any more
+- - README: starts with *pipx install kpmx*, which needs no Nix
+- - Launcher: without Nix it names the command to type and changes nothing
+
+- Fixed:
+
+- - Install: Python projects never land in the environment of pkgmgr
+- - Package: a failed set-up of Nix leaves no half installed package
+- - List: no colour codes in a pipe or a file, and *NO_COLOR* counts
+- - Branch: *close* and *drop* never delete a commit made in the meantime
+
+- Upgrade notes:
+
+- - Run *pkgmgr config update* once if you did before: it renews the pins
+- - A fresh merge arrives with the next release of its repository
+- - *--no-verification* still takes the newest commit as it is
+- - To install into the environment of pkgmgr as before, set *PKGMGR_PIP*
+
+- Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): all changes
+
 * Sat Dec 26 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.24.1-1
 - Fixed:
 

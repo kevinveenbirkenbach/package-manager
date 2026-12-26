@@ -9,8 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import close_branch, drop_branch, open_branch
+from pkgmgr.actions.branch.tips import delete_at
 from pkgmgr.cli.commands.branch import handle_branch
-from pkgmgr.core.git.commands import delete_local_branch, push
+from pkgmgr.core.git.commands import push
 from tests.support.git_sandbox import AUTHOR, git, isolated_root, origin_and_repo
 from tests.support.programs import patch_in
 
@@ -132,13 +133,12 @@ class TestClose(BranchFixture, unittest.TestCase):
         theirs = []
 
         def and_then(*args, **kwargs) -> None:
-            delete_local_branch(*args, **kwargs)
+            delete_at(*args, **kwargs)
             theirs.append(self._teammate_pushes())
 
         with (
-            patch_in(
-                "pkgmgr.actions.branch.close_branch",
-                "delete_local_branch",
+            patch(
+                "pkgmgr.actions.branch.tips.delete_at",
                 side_effect=and_then,
             ),
             self.assertRaisesRegex(RuntimeError, "origin"),
@@ -292,6 +292,55 @@ class TestRefusals(BranchFixture, unittest.TestCase):
                 ):
                     action("feat", cwd=self.repo)
                 self.assertEqual(self._refs(), before)
+
+
+class TestDeletion(BranchFixture, unittest.TestCase):
+    def _section(self) -> bool:
+        with open(os.path.join(self.repo, ".git", "config")) as fh:
+            return '[branch "feat"]' in fh.read()
+
+    def _late_commit_survives(self, action) -> None:
+        self._feature()
+        late = []
+
+        def and_then(_cwd: str) -> dict[str, str]:
+            late.append(self._late_commit())
+            return {}
+
+        with (
+            patch("pkgmgr.actions.branch.tips._held_branches", side_effect=and_then),
+            self.assertRaisesRegex(RuntimeError, "new commits meanwhile"),
+        ):
+            action()
+
+        self.assertEqual(git(self.repo, "rev-parse", "refs/heads/feat"), late[0])
+        self.assertIn("feat", self._branches(self.origin))
+        self.assertTrue(self._section())
+
+    def test_close_keeps_a_commit_made_right_before_the_deletion(self) -> None:
+        self._late_commit_survives(self._close)
+
+    def test_drop_keeps_a_commit_made_right_before_the_deletion(self) -> None:
+        self._late_commit_survives(self._drop)
+
+    def test_the_section_of_the_branch_goes_with_it(self) -> None:
+        for action in self._both():
+            self._feature()
+            self.assertTrue(self._section())
+
+            action()
+
+            self.assertFalse(self._section())
+
+    def test_a_branch_of_another_worktree_stays(self) -> None:
+        self._feature()
+        git(self.repo, "checkout", "main")
+        git(self.repo, "worktree", "add", os.path.join(self.root, "tree"), "feat")
+
+        for action in self._both():
+            with self.assertRaisesRegex(RuntimeError, "checked out in"):
+                action("feat")
+            self.assertIn("feat", self._branches(self.repo))
 
 
 class TestCommandLine(BranchFixture, unittest.TestCase):

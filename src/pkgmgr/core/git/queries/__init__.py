@@ -5,11 +5,12 @@ from .get_config_value import get_config_value
 from .get_config_values import get_config_values
 from .get_current_branch import get_current_branch
 from .get_head_commit import get_head_commit
-from .get_latest_commit import get_latest_commit
 from .get_latest_signing_key import (
     GitLatestSigningKeyQueryError,
     GitMissingPublicKeyError,
+    get_annotated_tags,
     get_latest_signing_key,
+    get_tag_signing_key,
 )
 from .get_repo_root import get_repo_root
 from .get_tags import get_tags
@@ -34,14 +35,15 @@ __all__ = [
     "GitMissingPublicKeyError",
     "GitTagsAtRefQueryError",
     "fetch_hazards",
+    "get_annotated_tags",
     "get_changelog",
     "get_config_value",
     "get_config_values",
     "get_current_branch",
     "get_head_commit",
-    "get_latest_commit",
     "get_latest_signing_key",
     "get_repo_root",
+    "get_tag_signing_key",
     "get_tags",
     "get_tags_at_ref",
     "get_upstream_ref",

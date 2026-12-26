@@ -27,7 +27,8 @@ updates, installs, releases and mirrors the repositories listed in its
 config.
 
 start here:
-  pkgmgr config add        add a repository to the user config
+  pkgmgr clone ADDRESS     clone a repository and add it to the user config
+  pkgmgr config add DIR    add a clone that you have already
   pkgmgr list --all        show the repositories and their state
   pkgmgr install NAME      clone a repository and install its command
   pkgmgr update NAME       pull a repository and install it again

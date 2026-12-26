@@ -60,7 +60,7 @@ def _nothing_selected(command: str, args) -> str:
     return (
         f"{command}: {selection_text(args)} matches no configured repository; "
         "nothing was done. Pass an identifier or --all; `pkgmgr list` prints "
-        "the repositories and `pkgmgr config add` adds one."
+        "the repositories and `pkgmgr config add ADDRESS_OR_FOLDER` adds one."
     )
 
 

@@ -83,20 +83,23 @@ PROXY_HELP: dict[str, ProxyHelp] = {
     ),
     "clone": ProxyHelp(
         summary=(
-            "Clone each selected repository from the URL in the config "
-            "into the repositories directory; skips one that exists."
+            "Clone each selected repository, or the one at an address, into "
+            "the repositories directory; skips one that exists."
         ),
         details=(
             "The target is "
-            "<repositories>/<provider>/<account>/<repository>. This is "
-            "not `git clone URL`: the URL comes from the config entry. After "
-            "a failed ssh clone pkgmgr asks whether to try https. A new clone "
+            "<repositories>/<provider>/<account>/<repository>. An address "
+            "starts with https://, ssh:// or git@. pkgmgr clones it and then "
+            "adds its entry to the user config; from then on it belongs to "
+            "--all. For a name the config entry says where it comes from. "
+            "After a failed ssh clone pkgmgr asks whether to try https. A new clone "
             "is compared with the `verified` commit or keys of its config "
             "entry. When it does not match, pkgmgr asks; without a yes the "
             "clone stays where it is and the exit code is 1. "
             "--no-verification skips that check."
         ),
         commands=(
+            "pkgmgr clone https://github.com/alice/mytool",
             "pkgmgr clone mytool",
             "pkgmgr clone --all --clone-mode https",
             "pkgmgr clone --all --preview",

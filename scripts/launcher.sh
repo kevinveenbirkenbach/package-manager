@@ -32,18 +32,9 @@ if ! command -v nix >/dev/null 2>&1; then
   done
 fi
 
-# ---------------------------------------------------------------------------
-# If nix is still missing, try to run nix/init.sh once
-# ---------------------------------------------------------------------------
 if ! command -v nix >/dev/null 2>&1; then
-  if [[ -x "${FLAKE_DIR}/nix/init.sh" ]]; then
-    "${FLAKE_DIR}/nix/init.sh"
-  fi
-fi
-
-if ! command -v nix >/dev/null 2>&1; then
-  echo "[launcher] ERROR: 'nix' binary not found on PATH after init." >&2
-  echo "[launcher] Nix is required to run pkgmgr (no Python fallback)." >&2
+  echo "[launcher] ERROR: This pkgmgr runs through Nix, and Nix is missing. Nothing was changed." >&2
+  echo "[launcher] To set Nix up, type in the folder package-manager that you cloned: sudo make install" >&2
   exit 1
 fi
 

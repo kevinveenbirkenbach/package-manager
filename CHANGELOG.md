@@ -1,5 +1,39 @@
 # Changelog
 
+## [2.25.0] - 2026-12-26
+
+Added:
+
+- Clone: *clone ADDRESS* clones a repository and adds it to your config
+- Config: *config add* takes addresses and folders, one or many at once
+
+Changed:
+
+- Install: default repositories come in the newest state their owner signed
+- Update, Pull: take that state too and name the newer commits left out
+- Clone: an https address is cloned over https, *install* remembers it
+- Config: *config init* writes no pin and no alias any more
+- README: starts with *pipx install kpmx*, which needs no Nix
+- Launcher: without Nix it names the command to type and changes nothing
+
+Fixed:
+
+- Install: Python projects never land in the environment of pkgmgr
+- Package: a failed set-up of Nix leaves no half installed package
+- List: no colour codes in a pipe or a file, and *NO_COLOR* counts
+- Branch: *close* and *drop* never delete a commit made in the meantime
+
+Upgrade notes:
+
+- Run *pkgmgr config update* once if you did before: it renews the pins
+- A fresh merge arrives with the next release of its repository
+- *--no-verification* still takes the newest commit as it is
+- To install into the environment of pkgmgr as before, set *PKGMGR_PIP*
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): all changes
+
 ## [2.24.1] - 2026-12-26
 
 Fixed:

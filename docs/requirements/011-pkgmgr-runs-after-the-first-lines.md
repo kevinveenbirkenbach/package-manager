@@ -123,9 +123,9 @@ pkgmgr --version
 - [ ] With pkgmgr from *pipx*, *pkgmgr install* of a small Python project links
       its command, and *pipx runpip kpmx list* does not name the project: the
       same job.
-- [ ] When the user has activated another virtual environment, the project goes
+- [x] When the user has activated another virtual environment, the project goes
       into that one (*test_an_activated_environment_is_used*).
-- [ ] When the activated one is that of pkgmgr, the project goes to
+- [x] When the activated one is that of pkgmgr, the project goes to
       *~/.venvs/NAME* (*test_the_environment_of_pkgmgr_stays_clean*).
 
 ### The way with Nix
@@ -138,7 +138,7 @@ pkgmgr --version
       password: the same job.
 - [ ] Then *sudo make install* with a working address exits 0, and pkgmgr runs:
       the same job.
-- [ ] An installer of Nix with a wrong checksum is named as that, not as a
+- [x] An installer of Nix with a wrong checksum is named as that, not as a
       missing Nix, and is not run
       (*test_a_wrong_installer_is_named_and_not_run*).
 - [ ] In a container the installation works as before: *make test-e2e
@@ -146,13 +146,13 @@ pkgmgr --version
 
 ### The first page
 
-- [ ] The README starts with the block above, says that *pkgmgr* on PyPI is
+- [x] The README starts with the block above, says that *pkgmgr* on PyPI is
       another project, says that the second way needs root and takes minutes,
       and keeps at most 200 lines, as requirement 003 asks.
-- [ ] *docs/installation.md* explains how to install *pipx*, how to update, how
+- [x] *docs/installation.md* explains how to install *pipx*, how to update, how
       to remove pkgmgr, that one of the two ways is enough, and what is tested
       where.
-- [ ] *docs/commands/repositories/install.md* describes the new place of a
+- [x] *docs/commands/repositories/install.md* describes the new place of a
       Python project from decision 4.
 
 ### Tests

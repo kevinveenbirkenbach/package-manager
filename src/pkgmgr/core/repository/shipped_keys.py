@@ -13,7 +13,8 @@ def shipped_key(key: str) -> str | None:
         key: The id of a public key.
 
     Returns:
-        That key, armored, if a repository of pkgmgr's own defaults pins it.
+        That key, armored, if pkgmgr brings it along: the key of its default
+        repositories, and GitHub's, which older copies of that list pin.
     """
     file = resources.files("pkgmgr.config") / "keys" / f"{key}.asc"
     return file.read_text(encoding="ascii") if file.is_file() else None

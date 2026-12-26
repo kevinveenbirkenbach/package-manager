@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import shlex
 
-from pkgmgr.core.git.commands import (
-    GitDeleteRemoteBranchError,
-    checkout,
-    delete_local_branch,
-    delete_remote_branch,
-)
+from pkgmgr.core.git.commands import checkout
 from pkgmgr.core.git.queries import get_current_branch
 from pkgmgr.core.prompt import confirmed
 from pkgmgr.core.text import visible
 
-from .tips import feature_branch, local_tip, only_here, origin_tip, require_tip
+from .tips import (
+    delete_both,
+    feature_branch,
+    local_tip,
+    only_here,
+    origin_tip,
+    require_tip,
+)
 
 
 def _commits(count: int) -> str:
@@ -67,10 +69,4 @@ def drop_branch(
     require_tip(branch, tip, cwd)
     if get_current_branch(cwd=cwd) == branch:
         checkout(base, cwd=cwd)
-    delete_local_branch(branch, cwd=cwd, force=True)
-    if remote is None:
-        return
-    try:
-        delete_remote_branch("origin", branch, remote, cwd=cwd)
-    except GitDeleteRemoteBranchError as exc:
-        raise RuntimeError(f"Branch {branch!r} is deleted here. {exc}") from exc
+    delete_both(branch, tip, remote, "deleted", cwd)

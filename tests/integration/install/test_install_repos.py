@@ -23,7 +23,7 @@ class DummyInstaller(BaseInstaller):
 
 
 class TestInstallReposIntegration(unittest.TestCase):
-    @patch("pkgmgr.actions.install.verify_repository")
+    @patch("pkgmgr.actions.install.checkout_errors", return_value=[])
     @patch("pkgmgr.actions.install.clone_repos")
     @patch("pkgmgr.actions.install.resolve_repo_dir")
     @patch("pkgmgr.actions.install.get_repo_identifier")
@@ -32,7 +32,7 @@ class TestInstallReposIntegration(unittest.TestCase):
         mock_get_repo_identifier,
         mock_get_repo_dir,
         mock_clone_repos,
-        mock_verify_repository,
+        _mock_checkout_errors,
     ) -> None:
         """
         Integration test:
@@ -93,8 +93,6 @@ class TestInstallReposIntegration(unittest.TestCase):
             mock_get_repo_identifier.side_effect = ["repo-system", "repo-nix"]
             mock_get_repo_dir.side_effect = [repo_system_dir, repo_nix_dir]
 
-            # Repository verification always succeeds
-            mock_verify_repository.return_value = (True, [], "commit", "key")
             mock_clone_repos.return_value = None
 
             # Pretend this is the "Nix binary" path for repo-nix

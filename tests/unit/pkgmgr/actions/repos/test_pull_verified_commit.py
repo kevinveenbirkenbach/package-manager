@@ -377,14 +377,23 @@ class PullSignedCommitTests(PullFixture):
         git(self.remote.writer, "push", "origin", "main")
         return git(self.remote.writer, "rev-parse", "HEAD")
 
-    def test_an_unsigned_commit_above_a_signed_one_is_asked_about(self) -> None:
+    def test_an_unsigned_commit_above_a_signed_one_is_left_out(self) -> None:
         signed = self._push_signed("signed")
         git(self.remote.checkout, "pull")
         self.remote.push("unsigned")
 
+        code, out, asked = self.pull()
+
+        self.assertEqual((code, asked, self.remote.head()), (0, 0, signed))
+        self.assertIn("1 newer commit ", out)
+
+    def test_without_a_signed_commit_it_asks_and_names_the_reason(self) -> None:
+        before = self.remote.head()
+        self.remote.push("unsigned")
+
         code, out, asked = self.pull(answer=["n"])
 
-        self.assertEqual((code, asked, self.remote.head()), (1, 1, signed))
+        self.assertEqual((code, asked, self.remote.head()), (1, 1, before))
         self.assertIn("no signing key was found", out)
 
     def test_a_signed_commit_above_an_unsigned_one_comes_in_without_a_question(
