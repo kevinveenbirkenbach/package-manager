@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.publish import PublishError
-from tests.integration.release.case import TAG, ReleaseCase, git
+from tests.integration.release._case import TAG, ReleaseCase, git
 
 
 class ReleaseCloseTests(ReleaseCase):

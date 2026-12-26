@@ -61,9 +61,7 @@ def get_installed_python_version(*candidates: str) -> InstalledVersion | None:
     for c in candidates:
         n = canonical_name(c)
         expanded.extend([c, n, n.replace("-", "_"), n.replace("-", ".")])
-    expanded = _unique_candidates(expanded)
-
-    for name in expanded:
+    for name in filter(None, dict.fromkeys(expanded)):
         try:
             version = importlib_metadata.version(name)
             return InstalledVersion(name=name, version=version)

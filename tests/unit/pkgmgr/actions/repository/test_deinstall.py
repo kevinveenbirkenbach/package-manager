@@ -10,8 +10,9 @@ from pkgmgr.cli.context import CLIContext
 from pkgmgr.core.command.ink import create_ink
 from tests.support.cli import run_cli
 from tests.support.git_sandbox import isolated_root
+from tests.support.programs import needs_programs
 
-needs_make = unittest.skipUnless(shutil.which("make"), "make is not available")
+needs_make = needs_programs("make")
 
 
 class DeinstallCase(unittest.TestCase):

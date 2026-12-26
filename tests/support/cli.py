@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import os
 import unittest
+import warnings
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -74,7 +75,9 @@ def run_cli(
         patch("sys.stdin", io.StringIO(typed) if isinstance(typed, str) else typed),
         redirect_stdout(out),
         redirect_stderr(err),
+        warnings.catch_warnings(),
     ):
+        warnings.simplefilter("ignore", ResourceWarning)
         try:
             dispatch_command(create_parser("pkgmgr").parse_args(argv), ctx)
         except SystemExit as exc:

@@ -71,9 +71,9 @@ flowchart TD
 
 ### Renewal
 
-- [ ] Dependabot opens one pull request for all distributions whose base
+- [x] Dependabot opens one pull request for all distributions whose base
       changed.
-- [ ] The Scorecard finding on unpinned base images is closed by a scan, not
+- [x] The Scorecard finding on unpinned base images is closed by a scan, not
       dismissed.
 
 ### Tests

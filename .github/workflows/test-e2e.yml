@@ -8,24 +8,32 @@ permissions:
 
 jobs:
   test-e2e:
-    runs-on: ubuntu-latest
+    name: test-e2e (${{ matrix.job || matrix.distro }})
+    runs-on: ubuntu-24.04
     timeout-minutes: 60  # E2E can be heavier
     strategy:
       fail-fast: false
       matrix:
-        distro: [arch, debian, ubuntu, fedora, centos]
+        distro: [arch, debian, ubuntu, fedora]
+        include:
+          - distro: centos
+            folder: every_distro
+          - distro: centos
+            folder: only_centos
+            job: centos, only_centos
     env:
+      E2E_FOLDER: ${{ matrix.folder }}
       NIX_CONFIG: |
         access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
         http2 = false
     steps:
-      - name: Checkout repository
+      - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Show Docker version
+      - name: 🐳 Show Docker version
         run: docker version
 
-      - name: Run E2E tests via make (${{ matrix.distro }})
+      - name: 🧪 Run E2E tests via make (${{ matrix.distro }})
         run: |
           set -euo pipefail
           PKGMGR_DISTRO="${{ matrix.distro }}" make test-e2e

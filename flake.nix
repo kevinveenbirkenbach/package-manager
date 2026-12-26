@@ -32,7 +32,7 @@
         rec {
           pkgmgr = pyPkgs.buildPythonApplication {
             pname   = "package-manager";
-            version = "2.24.0";
+            version = "2.24.1";
 
             # Use the git repo as source
             src = ./.;
@@ -117,6 +117,14 @@
               python --version
               echo "pkgmgr CLI (from source) is available via:"
               echo "  python -m pkgmgr.cli --help"
+            '';
+          };
+
+          tests = pkgs.mkShell {
+            inputsFrom = [ self.devShells.${system}.default ];
+            packages = [ pkgs.curl pkgs.gnumake pkgs.markdownlint-cli2 ];
+            shellHook = ''
+              export PYTHONPATH="$PYTHONPATH:${python.pkgs.tomli}/${python.sitePackages}"
             '';
           };
         }

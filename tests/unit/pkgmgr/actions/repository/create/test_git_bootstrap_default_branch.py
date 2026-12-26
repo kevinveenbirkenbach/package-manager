@@ -9,7 +9,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pkgmgr.actions.repository.create import create_repo
-from pkgmgr.actions.repository.create.git_bootstrap import GitBootstrapper
+from pkgmgr.actions.repository.create.git_bootstrap import (
+    GitBootstrapper,
+    refuse_wrong_checked_out_branch,
+)
 from pkgmgr.actions.repository.create.marker import MARKER
 from pkgmgr.actions.repository.create.mirrors import MirrorBootstrapper
 from pkgmgr.actions.repository.create.templates import TemplateRenderer
@@ -55,6 +58,7 @@ def _create_workspace(tmp_path: Path):
 def _fail_first_push(tpl_dir: Path):
     env = {
         **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_AUTHOR_NAME": "Test Author",
         "GIT_AUTHOR_EMAIL": "author@example.invalid",
         "GIT_COMMITTER_NAME": "Test Author",
@@ -218,9 +222,6 @@ class TestCheckedOutBranchGuard(unittest.TestCase):
 
             with (
                 patch(
-                    "pkgmgr.actions.repository.create.git_bootstrap.branch_move"
-                ) as branch_move,
-                patch(
                     "pkgmgr.actions.repository.create.git_bootstrap.push_upstream"
                 ) as push_upstream,
                 self.assertRaises(SystemExit) as raised,
@@ -228,13 +229,25 @@ class TestCheckedOutBranchGuard(unittest.TestCase):
                 GitBootstrapper().push_default_branch(str(repo), preview=False)
 
             self.assertIn("feature", str(raised.exception.code))
-            branch_move.assert_not_called()
             push_upstream.assert_not_called()
             self.assertEqual(
                 sandbox_git(repo, "symbolic-ref", "--short", "HEAD"), "feature"
             )
             self.assertEqual(sandbox_git(repo, "rev-parse", "main"), main_tip)
             self.assertEqual(sandbox_git(repo, "rev-parse", "feature"), feature_tip)
+
+    def test_a_folder_without_git_is_not_judged_by_the_repository_around_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = Path(tmp)
+            sandbox_git(outer, "init", "-q", "-b", "main")
+            _commit_file(outer, "a.txt", "x\n", "init")
+            sandbox_git(outer, "checkout", "-q", "-b", "feature")
+            stopped_early = outer / "new"
+            stopped_early.mkdir()
+
+            self.assertIsNone(refuse_wrong_checked_out_branch(str(stopped_early)))
+            with self.assertRaises(SystemExit):
+                refuse_wrong_checked_out_branch(str(outer))
 
     def test_resume_after_a_failed_push_keeps_both_branch_commits(self):
         with tempfile.TemporaryDirectory() as tmp:

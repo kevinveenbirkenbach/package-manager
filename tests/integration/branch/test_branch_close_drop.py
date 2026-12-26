@@ -12,6 +12,7 @@ from pkgmgr.actions.branch import close_branch, drop_branch, open_branch
 from pkgmgr.cli.commands.branch import handle_branch
 from pkgmgr.core.git.commands import delete_local_branch, push
 from tests.support.git_sandbox import AUTHOR, git, isolated_root, origin_and_repo
+from tests.support.programs import patch_in
 
 
 class BranchFixture:
@@ -116,7 +117,9 @@ class TestClose(BranchFixture, unittest.TestCase):
             late.append(self._late_commit())
 
         with (
-            patch("pkgmgr.actions.branch.close_branch.push", side_effect=and_then),
+            patch_in(
+                "pkgmgr.actions.branch.close_branch", "push", side_effect=and_then
+            ),
             self.assertRaisesRegex(RuntimeError, "new commits meanwhile"),
         ):
             self._close()
@@ -133,8 +136,9 @@ class TestClose(BranchFixture, unittest.TestCase):
             theirs.append(self._teammate_pushes())
 
         with (
-            patch(
-                "pkgmgr.actions.branch.close_branch.delete_local_branch",
+            patch_in(
+                "pkgmgr.actions.branch.close_branch",
+                "delete_local_branch",
                 side_effect=and_then,
             ),
             self.assertRaisesRegex(RuntimeError, "origin"),

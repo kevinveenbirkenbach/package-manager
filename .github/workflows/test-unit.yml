@@ -8,18 +8,48 @@ permissions:
 
 jobs:
   test-unit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       NIX_CONFIG: |
         access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
         http2 = false
     steps:
-      - name: Checkout repository
+      - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Show Docker version
+      - name: 🐳 Show Docker version
         run: docker version
 
-      - name: Run unit tests via make (Arch container)
+      - name: 🧪 Run unit tests via make (Arch container)
         run: make test-unit PKGMGR_DISTRO="arch"
+
+  test-python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.x"]
+        suite: [tests/unit]
+        include:
+          - {python: "3.9", suite: tests/integration}
+    steps:
+      - name: 📥 Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🐍 Install the newest release of Python ${{ matrix.python }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          check-latest: true
+
+      - name: 📝 Install the Markdown linter that the tests start
+        run: npm install --global --ignore-scripts markdownlint-cli2@0.18.1
+
+      - name: 🧪 Run ${{ matrix.suite }}
+        env:
+          TESTS_MUST_RUN: 1
+        run: bash scripts/test/test-host.sh ${{ matrix.suite }}

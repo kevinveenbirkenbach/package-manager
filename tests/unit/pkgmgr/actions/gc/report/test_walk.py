@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from pkgmgr.actions.gc.report import walk as walk_module
 from pkgmgr.actions.gc.report.walk import BLOCK, walk
+from tests.support.programs import needs_normal_user
 
 
 def allocated(*paths: str) -> int:
@@ -84,7 +85,7 @@ class TestWalk(unittest.TestCase):
 
         self.assertEqual(set(walk(self.root).cores), expected)
 
-    @unittest.skipIf(os.getuid() == 0, "root lists every directory")
+    @needs_normal_user
     def test_unlistable_directory_is_counted(self) -> None:
         locked = os.path.join(self.root, "locked")
         os.mkdir(locked)

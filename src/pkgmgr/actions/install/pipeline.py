@@ -150,7 +150,8 @@ class InstallationPipeline:
         if attempted:
             raise SystemExit(
                 f"every installation hook failed for {ctx.identifier}: "
-                f"{', '.join(attempted)}"
+                f"{', '.join(attempted)}. The output above names the cause; repair "
+                f"it, then run: pkgmgr install {ctx.identifier}"
             )
 
     @staticmethod

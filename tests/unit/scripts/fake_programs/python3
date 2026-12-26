@@ -1,0 +1,6 @@
+#!/bin/sh
+case "$*" in
+  "-m tests.run discover -s "*)
+    [ "$TESTS_MUST_RUN" = 1 ] || exit 1
+    echo "$5" >> "$STARTED" ;;
+esac

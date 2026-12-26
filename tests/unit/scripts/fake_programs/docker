@@ -1,0 +1,12 @@
+#!/bin/sh
+call="$*"
+case "$call" in
+  *"--entrypoint id"*) echo nix ;;
+  *container/e2e.sh*)
+    case "$call" in
+      *" TESTS_MUST_RUN=1 "*) echo "${call##* }" >> "$STARTED" ;;
+      *) exit 1 ;;
+    esac ;;
+  *container/unittest.sh*) echo "${call##* }" >> "$STARTED" ;;
+  *"pkgmgr --help") echo "first start" >> "$STARTED" ;;
+esac

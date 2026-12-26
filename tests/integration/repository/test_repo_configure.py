@@ -11,6 +11,7 @@ from typing import Any
 import pkgmgr
 from tests.support.gh_program import GhProgram
 from tests.support.git_sandbox import git, isolated_root
+from tests.support.programs import needs_programs
 from tests.unit.pkgmgr.actions.repository.configure.fake_gh import GITHUB_ORIGIN
 
 SECRET = "only-github-may-see-this"
@@ -43,6 +44,7 @@ def _routes() -> dict[str, Any]:
     }
 
 
+@needs_programs("git")
 class RepoConfigureTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(isolated_root(self, {}))

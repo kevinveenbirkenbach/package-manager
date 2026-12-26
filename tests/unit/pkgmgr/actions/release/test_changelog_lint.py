@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import json
-import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -17,7 +16,7 @@ from pkgmgr.actions.release.files.changelog_lint import (
     transform_changelog_message,
 )
 from pkgmgr.actions.release.files.changelog_md import _insert_after_h1
-from tests.support.programs import fake_programs
+from tests.support.programs import fake_programs, needs_programs
 
 _OLD_ASTERISK_FILE = "# Changelog\n\n## [1.0.0] - 2026-01-01\n\n* old bullet\n"
 
@@ -52,31 +51,36 @@ class TestTransformChangelogMessage(unittest.TestCase):
                 self.assertTrue(line.startswith("###"), line)
 
 
-class TestLintChangelogEntry(unittest.TestCase):
+class ChangelogCase(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.folder = Path(scratch.name)
+        self.changelog = str(self.folder / "CHANGELOG.md")
+
+
+class TestLintChangelogEntry(ChangelogCase):
     def test_clean_entry_has_no_findings(self) -> None:
         entry = "## [1.0.0] - 2026-01-01\n\n- a clean bullet\n\n"
-        self.assertEqual(lint_changelog_entry("CHANGELOG.md", entry), [])
+        self.assertEqual(lint_changelog_entry(self.changelog, entry), [])
 
     def test_a_structured_message_survives_its_own_transform(self) -> None:
         body = transform_changelog_message(
             "# Security\n\n- a bullet\n\n## Fixed\n\n- another bullet"
         )
         entry = f"## [1.0.0] - 2026-01-01\n\n{body}\n\n"
-        self.assertEqual(lint_changelog_entry("CHANGELOG.md", entry), [])
+        self.assertEqual(lint_changelog_entry(self.changelog, entry), [])
 
     def test_the_builtin_check_refuses_a_non_dash_list_marker(self) -> None:
         entry = "## [1.0.0] - 2026-01-01\n\n* a bullet\n\n"
         with patch.object(changelog_lint.shutil, "which", return_value=None):
-            findings = lint_changelog_entry("CHANGELOG.md", entry)
+            findings = lint_changelog_entry(self.changelog, entry)
         self.assertTrue(any("MD004" in finding for finding in findings), findings)
 
 
-class TestRulesOfTheRepository(unittest.TestCase):
+class TestRulesOfTheRepository(ChangelogCase):
     def setUp(self) -> None:
-        scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        self.folder = Path(scratch.name)
-        self.changelog = str(self.folder / "CHANGELOG.md")
+        super().setUp()
         self.calls = fake_programs(
             self,
             {
@@ -167,27 +171,25 @@ class TestRulesOfTheRepository(unittest.TestCase):
             (self.folder / name).unlink()
 
 
-@unittest.skipUnless(
-    shutil.which("markdownlint-cli2"), "markdownlint-cli2 is not installed"
-)
-class TestLintChangelogContext(unittest.TestCase):
+@needs_programs("markdownlint-cli2")
+class TestLintChangelogContext(ChangelogCase):
     def test_a_marker_that_breaks_the_files_consistency_is_reported(self) -> None:
         entry = "## [1.1.0] - 2026-02-01\n\n- new bullet\n\n"
         merged = _insert_after_h1(_OLD_ASTERISK_FILE, entry)
-        findings = lint_changelog_context("CHANGELOG.md", _OLD_ASTERISK_FILE, merged)
+        findings = lint_changelog_context(self.changelog, _OLD_ASTERISK_FILE, merged)
         self.assertTrue(any("MD004" in finding for finding in findings), findings)
 
     def test_a_finding_the_file_already_has_is_not_blamed_on_the_entry(self) -> None:
         existing = "# Changelog\n\n## [1.0.0] - 2026-01-01\n\n* old bullet \n"
         entry = "## [1.1.0] - 2026-02-01\n\n* new bullet\n\n"
         merged = _insert_after_h1(existing, entry)
-        self.assertEqual(lint_changelog_context("CHANGELOG.md", existing, merged), [])
+        self.assertEqual(lint_changelog_context(self.changelog, existing, merged), [])
 
     def test_a_consistent_entry_has_no_findings(self) -> None:
         entry = "## [1.1.0] - 2026-02-01\n\n* new bullet\n\n"
         merged = _insert_after_h1(_OLD_ASTERISK_FILE, entry)
         self.assertEqual(
-            lint_changelog_context("CHANGELOG.md", _OLD_ASTERISK_FILE, merged), []
+            lint_changelog_context(self.changelog, _OLD_ASTERISK_FILE, merged), []
         )
 
 

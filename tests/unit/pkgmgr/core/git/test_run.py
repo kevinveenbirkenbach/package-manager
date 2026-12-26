@@ -12,13 +12,13 @@ from unittest.mock import MagicMock, patch
 
 from pkgmgr.core.git.errors import GitNotRepositoryError, GitRunError
 from pkgmgr.core.git.run import CALLER_CONFIG, DEFAULT_CONFIG, run, strict_env
-from tests.support.programs import fake_programs
+from tests.support.programs import fake_programs, patch_in
 
 
 class TestGitRun(unittest.TestCase):
     def test_preview_mode_prints_and_does_not_execute(self) -> None:
         with (
-            patch("pkgmgr.core.git.run.subprocess.run") as mock_run,
+            patch("subprocess.run") as mock_run,
             patch("builtins.print") as mock_print,
         ):
             out = run(["status"], cwd="/tmp/repo", preview=True)
@@ -35,9 +35,7 @@ class TestGitRun(unittest.TestCase):
         completed.stderr = b""
         completed.returncode = 0
 
-        with patch(
-            "pkgmgr.core.git.run.subprocess.run", return_value=completed
-        ) as mock_run:
+        with patch("subprocess.run", return_value=completed) as mock_run:
             out = run(["rev-parse", "HEAD"], cwd="/repo", preview=False)
 
         self.assertEqual(out, "hello world")
@@ -73,9 +71,7 @@ class TestGitRun(unittest.TestCase):
         completed = MagicMock()
         completed.stdout = b"abc\n"
 
-        with patch(
-            "pkgmgr.core.git.run.subprocess.run", return_value=completed
-        ) as mock_run:
+        with patch("subprocess.run", return_value=completed) as mock_run:
             out = run(["cat-file", "--batch-check"], scan=True, input_text="x\n")
 
         self.assertEqual(out, "abc")
@@ -119,9 +115,7 @@ class TestGitRun(unittest.TestCase):
         }
         with (
             patch.dict("os.environ", planted),
-            patch(
-                "pkgmgr.core.git.run.subprocess.run", return_value=completed
-            ) as mock_run,
+            patch("subprocess.run", return_value=completed) as mock_run,
         ):
             if strict:
                 with strict_env():
@@ -242,7 +236,7 @@ class TestGitRun(unittest.TestCase):
         fake_programs(self, {"git": "exec /bin/sleep 9"})
 
         with (
-            patch("pkgmgr.core.git.run.SCAN_TIMEOUT", 0.1),
+            patch_in("pkgmgr.core.git.run", "SCAN_TIMEOUT", new=0.1),
             self.assertRaises(GitRunError) as raised,
         ):
             run(["ls-remote", "https://me:hunter2@a.test/x.git"], scan=True)
@@ -259,7 +253,7 @@ class TestGitRun(unittest.TestCase):
         )
 
         with (
-            patch("pkgmgr.core.git.run.subprocess.run", side_effect=exc),
+            patch("subprocess.run", side_effect=exc),
             self.assertRaises(GitRunError) as ctx,
         ):
             run(["status"], cwd="/bad/repo", preview=False)

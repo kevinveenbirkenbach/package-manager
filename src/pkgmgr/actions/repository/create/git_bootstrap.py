@@ -76,7 +76,7 @@ def refuse_wrong_checked_out_branch(repo_dir: str) -> None:
         SystemExit: when main exists and another branch is checked out, or
             HEAD is detached, so resuming never renames that branch to main.
     """
-    if not os.path.isdir(repo_dir):
+    if not os.path.lexists(os.path.join(repo_dir, ".git")):
         return
     current = get_current_branch(cwd=repo_dir)
     if current is None or current == DEFAULT_BRANCH:

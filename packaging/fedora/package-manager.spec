@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.24.0
+Version:        2.24.1
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -74,6 +74,19 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sat Dec 26 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.24.1-1
+- Fixed:
+
+- - Create: a resumed *create --remote* never renames another branch to *main*
+- - Version: finds a package with a dot or an underscore on Python 3.9 too
+- - Tests: a test that did not run turns the checks red and is named
+- - Images: Arch and Ubuntu start from their newest base
+
+- Contributors:
+
+- - [Oussama El Mir](https://github.com/osamaPY): Create
+- - [Kevin Veen-Birkenbach](https://veen.world): Version, Tests, Images
+
 * Thu Dec 24 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.24.0-1
 - Added:
 

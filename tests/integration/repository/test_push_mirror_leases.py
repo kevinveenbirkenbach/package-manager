@@ -21,6 +21,7 @@ from pkgmgr.actions.repository.push import (
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.parser import create_parser
 from pkgmgr.cli.proxy import maybe_handle_proxy
+from tests.support.programs import needs_programs, patch_in
 
 _REAL_RUN = subprocess.run
 GIT = shutil.which("git")
@@ -43,6 +44,7 @@ def ssh_url(path: str) -> str:
     return f"t@localhost:{path}"
 
 
+@needs_programs("git", "ssh-keygen")
 class SignedRemotesCase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -65,7 +67,7 @@ class SignedRemotesCase(unittest.TestCase):
         }
         for patcher in (
             patch.dict(os.environ, self.env, clear=True),
-            patch("pkgmgr.core.git.run._passwd_home", return_value=self.root),
+            patch_in("pkgmgr.core.git.run", "_passwd_home", return_value=self.root),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

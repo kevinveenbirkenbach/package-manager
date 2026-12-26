@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.support.code_graph import write_graph
+from tests.support.programs import needs_normal_user
 from tests.unit.pkgmgr.actions.gc.risk.risk_fixture import (
     RiskPlanFixture,
     start,
@@ -47,7 +48,7 @@ class TestRiskGraphs(RiskPlanFixture, unittest.TestCase):
         self.assertEqual(results, {"done"})
         self.assertEqual(os.listdir(self.cache), [os.path.basename(self.live)])
 
-    @unittest.skipIf(os.getuid() == 0, "root stats every directory")
+    @needs_normal_user
     def test_unreachable_root_is_medium_and_kept(self) -> None:
         locked = os.path.join(self.root, "locked")
         os.makedirs(os.path.join(locked, "repo"))

@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from pkgmgr.actions.gc.risk.sources import compose_items
+from tests.support.programs import needs_normal_user
 from tests.unit.pkgmgr.actions.gc.risk.risk_fixture import (
     FakeComposeDocker,
     compose_container,
@@ -126,7 +127,7 @@ class ComposeItemsTest(unittest.TestCase):
         )
         self.assertEqual(self.docker.removals(), [])
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads a mode 000 directory")
+    @needs_normal_user
     def test_unreadable_working_dir_counts_as_live(self) -> None:
         sealed = os.path.join(self.live_dir, "sealed")
         self.gone_dir = os.path.join(sealed, "checkout")

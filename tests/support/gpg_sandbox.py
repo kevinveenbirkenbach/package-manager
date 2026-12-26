@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import tempfile
-import unittest
 from typing import Callable
 
-needs_gpg = unittest.skipUnless(shutil.which("gpg"), "gpg is not installed")
+from tests.support.programs import needs_programs
+
+needs_gpg = needs_programs("gpg", "gpgconf")
 
 
 def gpg(home: str, *args: str, stdin: str | None = None) -> str:

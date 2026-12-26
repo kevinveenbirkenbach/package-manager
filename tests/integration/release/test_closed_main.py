@@ -4,7 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tests.integration.release.case import (
+from tests.integration.release._case import (
     TAG,
     TAGGED,
     PullRequestCase,

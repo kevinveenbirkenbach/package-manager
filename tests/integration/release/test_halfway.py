@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.integration.release.case import PYPROJECT, TAG, TYPED, ReleaseCase, git
+from tests.integration.release._case import PYPROJECT, TAG, TYPED, ReleaseCase, git
 
 FIX = ("release", "patch", "-m", "Fix", "--force", "--no-publish")
 

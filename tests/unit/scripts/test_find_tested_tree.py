@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from tests.support.git_sandbox import git, isolated_root, origin_and_repo
+from tests.support.programs import needs_programs
 
 SCRIPT = (
     Path(__file__).resolve().parents[3]
@@ -23,6 +24,7 @@ jq -r "$4" "$answer"
 CI = {"path": ".github/workflows/ci.yml", "event": "pull_request"}
 
 
+@needs_programs("jq")
 class FindTestedTreeTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = isolated_root(self, {})

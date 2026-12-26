@@ -18,6 +18,7 @@ from pkgmgr.core.config.load import (
     load_config,
     load_user_config,
 )
+from tests.support.programs import needs_normal_user
 
 LAYER_REPO = {"provider": "p", "account": "a", "repository": "r"}
 
@@ -271,7 +272,7 @@ class LoadConfigIntegrationUnitTests(unittest.TestCase):
 
 
 class ReadOnlyHomeTests(unittest.TestCase):
-    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
+    @needs_normal_user
     def test_missing_dir_under_read_only_parent_yields_defaults_and_writes_nothing(
         self,
     ):
@@ -305,7 +306,7 @@ class ReadOnlyHomeTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 load_config(str(link / "pkgmgr" / "config.yaml"))
 
-    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
+    @needs_normal_user
     def test_config_under_an_inaccessible_ancestor_is_an_error(self):
         with tempfile.TemporaryDirectory() as td:
             locked = Path(td) / "locked"
@@ -317,7 +318,7 @@ class ReadOnlyHomeTests(unittest.TestCase):
             finally:
                 locked.chmod(0o700)
 
-    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
+    @needs_normal_user
     def test_config_dir_without_search_permission_is_an_error(self):
         with tempfile.TemporaryDirectory() as td:
             config_dir = Path(td) / "pkgmgr"
