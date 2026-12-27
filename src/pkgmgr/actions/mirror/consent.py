@@ -61,7 +61,7 @@ def _only_in_file(repo: Repository, ctx: RepoMirrorContext) -> MirrorMap:
     return {name: url for name, url in listed.items() if not chosen(name, url)}
 
 
-def _refuse_unclear(mirrors: MirrorMap) -> None:
+def refuse_unclear(mirrors: MirrorMap) -> None:
     """
     Raises:
         UnclearAddressError: A question could not show where one of them leads.
@@ -99,7 +99,7 @@ def agreed(
     unknown = _only_in_file(repo, ctx)
     if not unknown:
         return ctx
-    _refuse_unclear(unknown)
+    refuse_unclear(unknown)
     print(f"Only the MIRRORS file of {ctx.identifier} names these mirrors:")
     for name, url in unknown.items():
         declared = redact_urls(_replaced(ctx, name))

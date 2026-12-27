@@ -101,7 +101,6 @@ jobs:
 
   quality:
     name: quality / check  # nocheck: convention.workflow-step-name -- main requires a check of this name
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
     runs-on: ubuntu-24.04

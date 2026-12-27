@@ -7,10 +7,11 @@ from pkgmgr.core.config.load import _spelled_key, load_user_config
 from pkgmgr.core.config.save import save_user_config
 from pkgmgr.core.git.urls import redact_urls
 
+from .consent import refuse_unclear
 from .context import for_each, is_checkout
 from .io import write_mirrors_file
 from .printing import print_header, print_named_mirrors
-from .types import MirrorMap, RepoMirrorContext, Repository
+from .types import MirrorMap, RepoMirrorContext, Repository, git_mirrors_only
 
 REPO_KEYS = ("provider", "account", "repository")
 
@@ -61,6 +62,10 @@ def _merged(ctx: RepoMirrorContext, source: str) -> MirrorMap:
     Returns:
         The mirrors of both; a line of the MIRRORS file that would take away a
         git mirror of the config is left out and named.
+
+    Raises:
+        UnclearAddressError: The config would get a git address from the file
+            that does not show where it leads.
     """
     if source == "config":
         return {**ctx.file_mirrors, **ctx.config_mirrors}
@@ -71,6 +76,9 @@ def _merged(ctx: RepoMirrorContext, source: str) -> MirrorMap:
                 f"[WARN] {name} stays {redact_urls(merged[name])}: the MIRRORS file "
                 f"gives that name to {redact_urls(url)}, which is no git address."
             )
+    declared = ctx.config_mirrors
+    new = {name: url for name, url in merged.items() if declared.get(name) != url}
+    refuse_unclear(git_mirrors_only(new))
     return merged
 
 

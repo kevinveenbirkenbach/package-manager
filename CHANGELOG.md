@@ -11,7 +11,7 @@ Changed:
 - Release: stops before its first change when GitHub wants a pull request
 - Python: 3.11 is the oldest one now; 3.9 and 3.10 keep version 2.26.0
 - Install: a higher signed version from a merged branch is taken now
-- Mirrors: an address is refused when the question cannot show it in full
+- Mirrors: an address that does not show where it leads is refused
 - Images: all but Arch lose their nixpkgs channel and about 600 MB
 
 Fixed:

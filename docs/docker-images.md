@@ -37,7 +37,7 @@ already had other work when it ran. Then test the version itself and repeat the
 workflow:
 
 ```bash
-gh workflow run ci.yml --ref v2.4.0
+gh workflow run ci.yml --ref vX.Y.Z
 ```
 
 Two releases are rebuilt on the newest base image every day at 03:00 UTC,
