@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,8 @@ class ReleaseOptions:
         say it again.
       confirmed: the version tag that somebody said yes to after a preview, or
         None.
+      pinned: the key ids that the config pins for the repository, with finish
+        a version may not lack a state that one of them signed.
     """
 
     expect_tree: str | None
@@ -41,6 +43,7 @@ class ReleaseOptions:
     finish: bool = False
     no_publish: bool = False
     confirmed: str | None = None
+    pinned: tuple[str, ...] = ()
 
     def command(self, stage: str) -> str:
         """
@@ -78,7 +81,8 @@ class ReleaseOptions:
         Returns:
           How the same kind of version goes out through a pull request.
         """
+        plain = replace(self, close=False, force=False, expect_tree=None)
         return (
-            f"Run 'pkgmgr release {self.release_type} --prepare' on the branch of the "
-            "pull request and 'pkgmgr release --finish' after its merge."
+            f"Run '{plain.command(f'{self.release_type} --prepare')}' on the branch of "
+            f"the pull request and '{plain.command('--finish')}' after its merge."
         )

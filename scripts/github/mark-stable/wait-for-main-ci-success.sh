@@ -10,10 +10,12 @@ if [[ "$(git rev-list --first-parent origin/main)" != *"${SHA}"* ]]; then
   FOUND="$(mktemp)"
   GITHUB_OUTPUT="${FOUND}" bash "$(dirname "${BASH_SOURCE[0]}")/../ci/find-tested-tree.sh"
   if [[ -s "${FOUND}" ]]; then
-    echo "${SHA} is the tip of a merged branch, and its pull request was green."
+    echo "${SHA} is the tip of a merged branch, and its files passed all tests."
     exit 0
   fi
-  echo "${SHA} is on a merged branch, where CI on main never runs, and no green pull request had its files."
+  echo "${SHA} is on a merged branch, where CI on main never runs, and no green run had its files."
+  echo "Test them with: gh workflow run ci.yml --ref ${GITHUB_REF_NAME}"
+  echo "When that run is green, repeat this one with: gh run rerun ${GITHUB_RUN_ID}"
   exit 1
 fi
 

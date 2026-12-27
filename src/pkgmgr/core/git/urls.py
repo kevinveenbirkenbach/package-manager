@@ -318,11 +318,12 @@ def shown_in_full(url: str) -> bool:
 
     Returns:
         Whether redact_urls hides nothing of it but the login, and no step `.` or
-        `..` leads to another repository than the one it seems to name. An ssh
-        server gets what follows a `?` or `#` as part of the path.
+        `..` after it leads to another repository than the one it seems to name.
+        An ssh server gets what follows a `?` or `#` as part of the path.
     """
     login = _split(url).netloc.rpartition("@")[0]
-    steps = re.split("[/:?#]", unquote(url))
+    place = url.replace(f"{login}@", "", 1) if login else url
+    steps = re.split("[/:?#]", unquote(place))
     hidden = redact_urls(url) not in (url, url.replace(f"{login}@", "***@", 1))
     return not hidden and not {".", ".."} & set(steps)
 

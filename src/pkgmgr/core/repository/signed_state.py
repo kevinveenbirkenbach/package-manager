@@ -120,18 +120,36 @@ def _first_signed(
     return None
 
 
-def lost_versions(repo_dir: str, before: str, tip: str) -> list[AnnotatedTag]:
+def left_behind(
+    repo_dir: str, before: str, tip: str, keys: list[str], unsigned: bool = False
+) -> list[str]:
     """
     Args:
         repo_dir: Directory of the checkout.
         before: A state of the main branch.
         tip: The commit of a version that was finished on a branch of its own.
+        keys: The pinned key ids, none when nobody pinned one.
+        unsigned: Versions that none of these keys signed count too.
 
     Returns:
-        The versions that the state contains and the tip does not.
+        The names of what the state contains and the tip does not: the newest
+        signed state and every version that counts.
+
+    Raises:
+        GitBaseError: As _is_signed, or git could not list the commits or tags.
     """
+    tags = _version_tags(repo_dir)
+    state = _first_signed(repo_dir, before, keys, tags) if keys else None
     lost = set(run(["rev-list", before, f"^{tip}", "--"], cwd=repo_dir).split())
-    return [tag for tag in _version_tags(repo_dir) if tag.commit in lost]
+    names = []
+    if state is not None and state.commit in lost:
+        names.append(state.name())
+        lost.remove(state.commit)
+    return names + [
+        tag.name
+        for tag in tags
+        if tag.commit in lost and (unsigned or _is_tag_signed(repo_dir, tag, keys))
+    ]
 
 
 def _before_merge(repo_dir: str, commit: str, merged: str) -> str:
@@ -155,8 +173,8 @@ def _with_merged_version(
     commit: str,
     keys: list[str],
     tags: list[AnnotatedTag],
-    state: SignedState,
-) -> SignedState:
+    state: SignedState | None,
+) -> SignedState | None:
     """
     Args:
         repo_dir: As newest_signed_state takes it.
@@ -176,29 +194,24 @@ def _with_merged_version(
             back.
         GitBaseError: As newest_signed_state.
     """
-    kept = set(run(["rev-list", state.commit, "--"], cwd=repo_dir).split())
-    beyond = ["rev-list", commit, f"^{state.commit}", "--"]
-    left_out = set(run(beyond, cwd=repo_dir).split())
+    kept: set[str] = set()
+    if state is not None:
+        kept.update(run(["rev-list", state.commit, "--"], cwd=repo_dir).split())
+    known = set(run(["rev-list", commit, "--"], cwd=repo_dir).split())
     for tag in tags:
-        if tag.commit not in kept | left_out or not _is_tag_signed(repo_dir, tag, keys):
+        if tag.commit not in known or not _is_tag_signed(repo_dir, tag, keys):
             continue
         if tag.commit in kept:
             return state
-        missing = ["rev-list", "--max-count=1", state.commit, f"^{tag.commit}", "--"]
-        lacking = [state.name()] if run(missing, cwd=repo_dir) else []
         before = _before_merge(repo_dir, commit, tag.commit)
-        lacking += [
-            lost.name
-            for lost in lost_versions(repo_dir, before, tag.commit)
-            if lost.commit != state.commit and _is_tag_signed(repo_dir, lost, keys)
-        ]
+        lacking = left_behind(repo_dir, before, tag.commit, keys)
         if lacking:
             raise StepBackError(
-                f"The newest signed state is {state.name()}, but a merge above it "
-                f"brings in the higher signed version {tag.name}, which lacks commits "
-                f"of {', '.join(lacking)}. Taking one of them would be a step back, "
-                "so pkgmgr takes nothing, also not with --no-verification. The owner "
-                "has to sign a version of the branch as it is now."
+                f"A merge brought in {tag.name}, the highest signed version, which "
+                f"lacks commits of {', '.join(lacking)} that the branch had before. "
+                "Taking one of them would be a step back, so pkgmgr takes nothing, "
+                "also not with --no-verification. The owner has to sign a version of "
+                "the branch as it is now."
             )
         newer = ["--count", "--first-parent", commit, f"^{tag.commit}", "--"]
         count = int(run(["rev-list", *newer], cwd=repo_dir))
@@ -218,7 +231,7 @@ def newest_signed_state(
     Returns:
         The first commit that counts among this one and its first parents, the
         former states of the branch, or a higher signed version that goes on from
-        it and was merged later; None when no former state counts. The search
+        it and was merged later; None when nothing of that counts. The search
         ends there, so gpg reads no older commit signature.
 
     Raises:
@@ -229,9 +242,9 @@ def newest_signed_state(
         return None
     tags = _version_tags(repo_dir)
     state = _first_signed(repo_dir, commit, keys, tags)
-    if state is not None and state.left_out:
-        return _with_merged_version(repo_dir, commit, keys, tags, state)
-    return state
+    if state is not None and not state.left_out:
+        return state
+    return _with_merged_version(repo_dir, commit, keys, tags, state)
 
 
 def fetch_signed_state(

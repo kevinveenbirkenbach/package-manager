@@ -151,6 +151,7 @@ class MirrorSetupTests(MirrorCase):
             "https://github.com/me/proj;key=/../../other/proj.git",
             "https://github.com/me/proj/../../other/proj.git",
             "https://github.com/me/proj/%2e%2e/%2e%2e/other/proj.git",
+            "https://me:a%2F..@elsewhere.example/me/../other/proj.git",
             "https://me:secret@elsewhere.example/x@y/proj.git",
             "https://elsewhere.example/me/proj?key=x.git",
             "git@elsewhere.example:me/proj;key=x.git",
@@ -170,7 +171,14 @@ class MirrorSetupTests(MirrorCase):
                     self.assertEqual(self._origin(), UNSET)
 
     def test_a_login_in_an_address_does_not_hide_where_it_leads(self) -> None:
-        for login in ("me", "me:secret", "me%40corp:se%2Fcret", "git@corp:secret"):
+        for login in (
+            "me",
+            "me:secret",
+            "me%40corp:se%2Fcret",
+            "git@corp:secret",
+            "me:se%2F..%2Fcret",
+            "me:..",
+        ):
             with self.subTest(login=login):
                 address = f"https://{login}@elsewhere.example/me/proj.git"
                 (self.repo / "MIRRORS").write_text(f"origin {address}\n", "utf-8")

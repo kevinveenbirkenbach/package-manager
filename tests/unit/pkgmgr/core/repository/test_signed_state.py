@@ -183,6 +183,22 @@ class NewestSignedStateTests(unittest.TestCase):
         with self.assertRaisesRegex(GitBaseError, "v2.0.0.*lacks commits.*step back"):
             self._newest()
 
+    def test_the_first_signed_version_may_come_from_a_merge(self) -> None:
+        history = SignedHistory(os.path.join(self.root, "first"))
+        history.commit("unsigned")
+        first = history.finish_apart("first", "main", "v1.0.0", self.key)
+        history.finish_apart("theirs", "main", "v3.0.0", self.foreign)
+        history.finish_apart("second", "main", "v2.0.0", self.key)
+        history.join("theirs")
+        head = history.join("first")
+
+        found = newest_signed_state(history.repo, head, [self.key])
+        self.assertEqual(found, SignedState(first, 2, "v1.0.0"))
+
+        head = history.join("second")
+        with self.assertRaisesRegex(GitBaseError, "v2.0.0.*lacks commits of v1.0.0"):
+            newest_signed_state(history.repo, head, [self.key])
+
     def _fix_and_next(self) -> tuple[str, str]:
         """
         Returns:

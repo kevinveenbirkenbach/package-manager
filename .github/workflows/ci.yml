@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -176,7 +177,7 @@ jobs:
           "${RUNNER_TEMP}/quality/bin/quality" check --base "${BASE}" --db "${RUNNER_TEMP}/quality-db"
 
   remember-tree:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     needs: [test-unit, test-integration, test-env-virtual, test-env-nix, test-e2e, test-virgin]
     permissions:
       contents: read

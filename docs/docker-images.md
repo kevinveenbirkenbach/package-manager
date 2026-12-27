@@ -31,6 +31,15 @@ Every tag of one build points at the same image.
 `stable` moves only after "Mark stable commit" has moved the git tag
 `stable`. That workflow does so after every test of the release passed.
 
+A release that was [finished on a branch of its own](commands/releases/release.md)
+needs a green run with exactly its files. Its pull request is one, unless main
+already had other work when it ran. Then test the version itself and repeat the
+workflow:
+
+```bash
+gh workflow run ci.yml --ref v2.4.0
+```
+
 Two releases are rebuilt on the newest base image every day at 03:00 UTC,
 after the daily 00:00 UTC build of base-images, and on demand through the
 manual trigger of the workflow:

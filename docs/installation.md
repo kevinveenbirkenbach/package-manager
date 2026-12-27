@@ -12,8 +12,9 @@ commands.
 
 pkgmgr calls `git`, and `gpg` to check the signatures of the default
 repositories. Install them too when they are missing, on Ubuntu with
-`sudo apt install git gpg`. It needs Python 3.11 or newer. On an older one, as
-CentOS Stream 9 has it, pipx installs 2.26.0, the last version for it.
+`sudo apt install git gpg`. It needs Python 3.11 or newer. On Python 3.9
+or 3.10 pipx installs 2.26.0, the last version for them. CentOS Stream 9 has
+3.9.
 
 ## Install with pipx
 

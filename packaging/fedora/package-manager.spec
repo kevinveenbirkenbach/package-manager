@@ -76,7 +76,7 @@ echo ">>> package-manager removed. Nix itself was not removed."
 - Changed:
 
 - - Release: stops before its first change when GitHub wants a pull request
-- - Python: 3.11 is the oldest one now; an older one keeps version 2.26.0
+- - Python: 3.11 is the oldest one now; 3.9 and 3.10 keep version 2.26.0
 - - Install: a higher signed version from a merged branch is taken now
 - - Mirrors: an address is refused when the question cannot show it in full
 - - Images: all but Arch lose their nixpkgs channel and about 600 MB

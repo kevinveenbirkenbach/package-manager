@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 from collections.abc import Callable
 from pathlib import Path
@@ -7,6 +8,7 @@ from unittest.mock import patch
 
 from pkgmgr.core.git.commands import tag_annotated
 from tests.integration.release._case import TAG, TAGGED, PullRequestCase, git
+from tests.support.gpg_sandbox import gpg_home, make_key, needs_gpg
 
 LATEST = "refs/tags/latest^{commit}"
 
@@ -49,10 +51,11 @@ class FinishedCommitTests(PullRequestCase):
         self.assertEqual(self._tip(self.canonical, LATEST), other, out)
         self.assertEqual(self._tip(self.mirror, TAGGED), other)
 
-    def _merge_beside_other_work(self, *versions: str) -> str:
+    def _merge_beside_other_work(self, *versions: str, key: str = "") -> str:
         """
         Args:
             versions: the tags that this other work gets.
+            key: the ID of the gpg key that signs it, "" for the usual one.
 
         Returns:
             The tested tip of the release branch. The main branch got other work
@@ -63,6 +66,9 @@ class FinishedCommitTests(PullRequestCase):
         tested = git(self.repo, "rev-parse", "HEAD")
         git(self.repo, "switch", "-q", "main")
         self._commit("untested", None, "-S")
+        if key:
+            again = ("commit", "-q", "--amend", "--no-edit", f"-S{key}")
+            git(self.repo, "-c", "gpg.format=openpgp", *again)
         for version in versions:
             tag_annotated(version, "fix", "HEAD", preview=False)
         merge = ("merge", "-q", "--no-ff", "-S", "-m", "Merge release", "feat")
@@ -89,15 +95,51 @@ class FinishedCommitTests(PullRequestCase):
 
         self.assertEqual((code, self.uploads), (0, ["HEAD"]), out)
 
-    def test_a_tested_tip_that_lacks_a_version_of_main_gets_no_tag(self) -> None:
-        tested = self._merge_beside_other_work("v0.0.0")
+    def _refused_without(self, lost: str, tested: str) -> str:
+        """
+        Args:
+            lost: what the tested tip lacks.
+            tested: that tip, for which --finish makes no tag.
+
+        Returns:
+            Its tree.
+        """
         tree = git(self.repo, "rev-parse", f"{tested}^{{tree}}")
 
         code, out = self.finish("--expect-tree", tree)
 
         self.assertEqual(code, 1, out)
-        self.assertIn("lacks v0.0.0", out)
+        self.assertIn(f"lacks {lost}", out)
         self.assert_not_released()
+        return tree
+
+    def test_a_tested_tip_that_lacks_a_version_of_main_gets_no_tag(self) -> None:
+        self._refused_without("v0.0.0", self._merge_beside_other_work("v0.0.0"))
+
+    def _gpg_key(self) -> str:
+        keyring = gpg_home(self.addCleanup)
+        environ = patch.dict(os.environ, {"GNUPGHOME": keyring})
+        environ.start()
+        self.addCleanup(environ.stop)
+        return make_key(keyring, "owner")[0]
+
+    @needs_gpg
+    def test_a_lost_version_counts_without_the_pinned_signature(self) -> None:
+        self.pinned = [self._gpg_key()]
+
+        self._refused_without("v0.0.0", self._merge_beside_other_work("v0.0.0"))
+
+    @needs_gpg
+    def test_a_tested_tip_that_lacks_a_signed_state_of_main_gets_no_tag(self) -> None:
+        self.pinned = [self._gpg_key()]
+        tested = self._merge_beside_other_work(key=self.pinned[0])
+        lost = git(self.repo, "rev-parse", "--short=10", "HEAD^1")
+        tree = self._refused_without(lost, tested)
+        self.pinned = []
+
+        self.finish("--expect-tree", tree)
+
+        self.assertEqual(self._tip(self.canonical, TAGGED), tested)
 
     def test_a_commit_inside_a_release_branch_gets_no_tag(self) -> None:
         self.assertEqual(self.prepare()[0], 0)

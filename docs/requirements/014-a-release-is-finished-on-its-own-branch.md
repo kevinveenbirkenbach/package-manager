@@ -58,6 +58,9 @@ flowchart TD
 - [x] The tag marks the tip of the merged branch when main got other work before
       the merge, and a second run changes nothing
       (*test_the_tested_tip_of_a_release_branch_gets_the_tag*).
+- [x] A tip that lacks a signed state of main gets no tag when the config pins
+      the key that signed it
+      (*test_a_tested_tip_that_lacks_a_signed_state_of_main_gets_no_tag*).
 - [x] A commit in the middle of the branch gets no tag
       (*test_a_commit_inside_a_release_branch_gets_no_tag*).
 
@@ -66,6 +69,8 @@ flowchart TD
 - [x] A signed version from a branch of its own is taken, and the output counts
       the commits of main that it lacks
       (*test_a_version_from_a_branch_of_its_own_is_taken*).
+- [x] The first signed version of a repository may come from such a branch
+      (*test_the_first_signed_version_may_come_from_a_merge*).
 - [x] A version that lacks a signed state of main stops
       (*test_a_version_that_lacks_a_signed_state_of_main_stops*).
 - [x] A version that lacks one which main had before the merge stops, and

@@ -249,6 +249,13 @@ class ClosedOnGithubTests(ReleaseCase):
                 self.assertEqual(self._tip(self.canonical), ahead)
                 self.assertEqual(self._tip(self.canonical, TAG), "")
 
+    def test_the_way_on_publishes_nothing_either(self) -> None:
+        with on_github(RulesOfGithub(closing(ONE), {ONE: "never"}), "token"):
+            _, out = self.pkgmgr(*self.release, "--close", "--no-publish")
+
+        for command in ("release patch --prepare", "release --finish"):
+            self.assertIn(f"'pkgmgr {command} --no-publish'", out)
+
     def test_closing_asks_about_main_too(self) -> None:
         github = RulesOfGithub([], {})
         for options, asked in ((("--close",), ["feat", "main"]), ((), ["feat"])):

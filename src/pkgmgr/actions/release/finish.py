@@ -7,7 +7,7 @@ from pkgmgr.actions.repository.push import refuse_unsafe_config
 from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.commands import tag_annotated
 from pkgmgr.core.git.queries import get_current_branch, get_upstream_remote
-from pkgmgr.core.repository.signed_state import lost_versions
+from pkgmgr.core.repository.signed_state import left_behind
 from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import SemVer, find_latest_version
 from pkgmgr.core.version.source import pyproject_version
@@ -143,12 +143,13 @@ def _merged_tips(
     }
 
 
-def _refuse_step_back(tip: str, before: str) -> None:
+def _refuse_step_back(tip: str, before: str, keys: tuple[str, ...]) -> None:
     """
     Raises:
-        RuntimeError: main had a version before the merge that the tip lacks.
+        RuntimeError: main had a version or a state signed with one of the keys
+            before the merge that the tip lacks.
     """
-    lost = ", ".join(tag.name for tag in lost_versions(".", before, tip))
+    lost = ", ".join(left_behind(".", before, tip, [*keys], unsigned=True))
     if lost:
         raise RuntimeError(
             f"The tested branch lacks {lost}, which main had before the merge, so an "
@@ -253,7 +254,7 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
 
     Raises:
         RuntimeError: none is like that, the entry has no text, or the tip lacks
-            a version.
+            what main had.
     """
     version, text = entry
     if not text:
@@ -282,7 +283,7 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
             problem = f"{exc} Correct that through a pull request."
         else:
             if commit in tips:
-                _refuse_step_back(commit, tips[commit])
+                _refuse_step_back(commit, tips[commit], options.pinned)
             return commit
     raise RuntimeError(problem)
 

@@ -116,8 +116,10 @@ pkgmgr release --finish --expect-tree TREE
 
 The tag then marks the tip of the merged branch, without the other work that
 main got meanwhile. A squash or a rebase loses that commit. When main had a
-version before the merge that the tested branch lacks, there is no tag, because an
-installation would lose that version. Merge main into the branch and test again.
+version before the merge that the tested branch lacks, there is no tag, because
+an installation would lose that version. The same counts for a state of main
+that is signed with a key your config pins for the repository. Merge main into
+the branch and test again.
 
 A version tag that somebody else has put on a commit outside of main stops
 `--finish`. Compare that commit, then name its tree with `--expect-tree`.

@@ -76,7 +76,9 @@ class FindTestedTreeTests(unittest.TestCase):
                 "ANSWERS": self.root,
                 "GH_TOKEN": "invented",
                 "GITHUB_OUTPUT": os.path.join(self.root, "output"),
+                "GITHUB_REF_NAME": "v1.0.0",
                 "GITHUB_REPOSITORY": "acme/proj",
+                "GITHUB_RUN_ID": "8",
                 "GITHUB_SHA": git(self.repo, "rev-parse", "HEAD"),
             },
             capture_output=True,
@@ -94,6 +96,11 @@ class FindTestedTreeTests(unittest.TestCase):
 
     def test_the_tree_of_a_green_pull_request_is_found(self) -> None:
         self._remember({7: "success"})
+
+        self.assertEqual(self._found(), f"tree={self.tree}\n")
+
+    def test_a_run_that_somebody_started_by_hand_is_a_proof(self) -> None:
+        self._remember({7: "success"}, event="workflow_dispatch")
 
         self.assertEqual(self._found(), f"tree={self.tree}\n")
 
@@ -151,7 +158,8 @@ class FindTestedTreeTests(unittest.TestCase):
         for conclusion, code in (("success", 0), ("failure", 1)):
             with self.subTest(conclusion):
                 self._remember({7: conclusion})
-                self.assertEqual(self._run(WAIT).returncode, code)
+                result = self._run(WAIT)
+                self.assertEqual(result.returncode, code, result.stderr)
 
     def test_a_commit_of_main_becomes_stable_only_after_its_own_run(self) -> None:
         self._remember({7: "success"})
