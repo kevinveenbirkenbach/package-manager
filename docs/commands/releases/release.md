@@ -42,8 +42,12 @@ prints the selected repositories and stops.
 These stop a release before its first change:
 
 - tracked changes that are not committed
-- a file the release writes that somebody changes while the editor is open, or
-  that a link leads out of the repository
+- a file the release writes that somebody changes while the editor is open, that
+  a link leads out of the repository, or that a link or `pyproject.toml` names
+  and git does not track
+- a tag that is on another commit on the server, when no branch has the commit
+  of yours. The message names the command that keeps it under another name
+- a next version that has become another one since you confirmed it
 - a `MIRRORS` file that cannot be used or names several PyPI projects, unless
   `--no-publish` is given
 - a `.github/repository.yml` that closes the main branch for every push, when
@@ -54,6 +58,9 @@ That check applies the rules of the repository, but starts no program of it. Of
 a `.markdownlint-cli2.jsonc` it takes the part `config` alone. Where the rules
 are a program themselves, such as `.markdownlint.cjs`, a few rules of pkgmgr
 apply instead, and a warning says so.
+
+The next version follows the highest version tag of the server and of the commits
+of your branch. When your checkout has that tag already, the version is left out.
 
 ## Arguments
 
@@ -92,6 +99,9 @@ pkgmgr release --finish
    on the merged commit, pushes only that tag, moves `latest` and publishes.
    Version and text come from `CHANGELOG.md`.
 
+A version tag that somebody else has put on a commit outside of main stops
+`--finish`. Compare that commit, then name its tree with `--expect-tree`.
+
 The [release documentation](../../../src/pkgmgr/actions/release/README.md)
 says what happens when main has moved on, when two pull requests brought a
 version, or when the server refuses something.
@@ -124,5 +134,8 @@ pkgmgr release patch mytool --retry
 with `--close`. It changes no file and creates no version tag. With an
 identifier the release type must still be written, because the first word is
 read as the type. It is ignored.
+
+With `--all` or a filter, `--retry` and `--finish` ask before they upload to a PyPI
+project that your config does not name, as [`pkgmgr publish`](publish.md) does.
 
 When only the upload failed, `pkgmgr publish` repeats just that.

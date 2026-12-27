@@ -4,7 +4,7 @@ import sys
 from dataclasses import replace
 
 from pkgmgr.core.git.queries import get_config_values
-from pkgmgr.core.git.urls import is_git_remote_url, redact_urls
+from pkgmgr.core.git.urls import api_repository, looks_like_git_remote, redact_urls
 from pkgmgr.core.prompt import confirmed
 
 from .git_remote import build_default_ssh_url
@@ -18,7 +18,7 @@ def _replaced(ctx: RepoMirrorContext, name: str) -> str:
         "" when there is none.
     """
     declared = ctx.config_mirrors.get(name, "")
-    lost = is_git_remote_url(declared) and declared != ctx.file_mirrors[name]
+    lost = looks_like_git_remote(declared) and declared != ctx.file_mirrors[name]
     return declared if lost else ""
 
 
@@ -33,7 +33,7 @@ def _only_in_file(repo: Repository, ctx: RepoMirrorContext) -> MirrorMap:
         itself has the new address too, `origin` proves no choice, so the
         question comes back until the config itself is changed.
     """
-    listed = git_mirrors_only(ctx.file_mirrors)
+    listed = git_mirrors_only(ctx.used_file_mirrors)
     if not listed:
         return {}
     own = {build_default_ssh_url(repo), *ctx.config_mirrors.values()}
@@ -73,7 +73,9 @@ def agreed(
     for name, url in unknown.items():
         declared = redact_urls(_replaced(ctx, name))
         instead = f" instead of {declared} from your config" if declared else ""
-        print(f"  {name}: {redact_urls(url)}{instead}")
+        repository = "/".join(api_repository(url) or ())
+        place = f" (repository {repository})" if repository else ""
+        print(f"  {name}: {redact_urls(url)}{place}{instead}")
     print(
         "Everybody who can change the repository can change that file. To take them "
         f"into your own config, run 'pkgmgr mirror merge file config {ctx.identifier}'."

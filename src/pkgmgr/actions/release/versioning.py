@@ -6,9 +6,14 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 from dataclasses import replace
+from pathlib import Path
 
+from pkgmgr.core.git import GitRunError, run
+from pkgmgr.core.git.queries import get_repo_root
 from pkgmgr.core.repository.paths import RepoPaths, resolve_repo_paths
+from pkgmgr.core.text import visible
 from pkgmgr.core.version.flake import read_flake_version
 from pkgmgr.core.version.semver import (
     SemVer,
@@ -27,7 +32,8 @@ from pkgmgr.core.version.source import (
 )
 
 from .files import version_module
-from .git_ops import leading_out, listed_files
+from .git_ops import listed_files, pathspecs
+from .options import ReleaseOptions
 
 FILE_SOURCES = {
     "pyproject.toml": read_pyproject_version,
@@ -48,6 +54,12 @@ _SEARCHED = {
 }
 
 
+PACKAGING = re.compile(
+    r"pyproject\.toml|Cargo\.toml|flake\.nix|(packaging/arch/)?PKGBUILD"
+    r"|(packaging/)?debian/(changelog|control)|(packaging/fedora/)?[^/]+\.spec"
+)
+
+
 def declared_versions(repo_dir: str) -> dict[str, str]:
     """
     Args:
@@ -66,6 +78,130 @@ def declared_versions(repo_dir: str) -> dict[str, str]:
                 version = version.rpartition("-")[0]
             versions[source] = version
     return versions
+
+
+def ensure_writable(files: list[str]) -> None:
+    """
+    Args:
+      files: files the release reads and writes, also missing ones.
+
+    Raises:
+      RuntimeError: one of them is closed for this user; found out only when its
+        turn comes, it would leave the files before it changed.
+    """
+    closed = [
+        name
+        for name in files
+        if os.path.exists(name) and not os.access(name, os.R_OK | os.W_OK)
+    ]
+    if closed:
+        raise RuntimeError(
+            "The version is written into these files, and this user may not read and "
+            "write them:\n" + "\n".join(map(visible, closed))
+        )
+
+
+def ensure_no_links(files: list[str]) -> None:
+    """
+    Args:
+      files: files a prepared release writes and stages, also missing ones.
+
+    Raises:
+      RuntimeError: one of them is a symbolic link or lies behind one; git would
+        not stage the version in the file it leads to.
+    """
+    links = [name for name in files if os.path.realpath(name) != os.path.abspath(name)]
+    if links:
+        raise RuntimeError(
+            "A pull request can bring the version only in files, and symbolic links "
+            f"lead to these: {', '.join(map(visible, links))}. Put the files "
+            "themselves there, then repeat."
+        )
+
+
+def leading_out(files: list[str]) -> list[str]:
+    """
+    Returns:
+      Those of the files that a symbolic link leads out of the repository.
+    """
+    if all(os.path.realpath(name) == os.path.abspath(name) for name in files):
+        return []
+    root = os.path.realpath(get_repo_root() or os.getcwd())
+    return [
+        name
+        for name in files
+        if os.path.commonpath([root, os.path.realpath(name)]) != root
+    ]
+
+
+def ensure_inside(files: list[str]) -> None:
+    """
+    Raises:
+      RuntimeError: a symbolic link leads a file the release writes out of the
+        repository.
+    """
+    outside = leading_out(files)
+    if outside:
+        raise RuntimeError(
+            "A symbolic link leads out of the repository, so the release would "
+            f"change a file there: {', '.join(map(visible, outside))}. Put the file "
+            "itself in its place."
+        )
+
+
+def ensure_named_tracked(files: list[str], module: str | None) -> None:
+    """
+    Args:
+      files: files the release writes, also missing ones.
+      module: the one of them that pyproject.toml names for the version.
+
+    Raises:
+      RuntimeError: git does not track the file behind a symbolic link, or the
+        module, so the release would write into a file that is not part of the
+        repository.
+    """
+    named = {
+        name: os.path.relpath(os.path.realpath(name))
+        for name in files
+        if os.path.lexists(name)
+        and (name == module or os.path.realpath(name) != os.path.abspath(name))
+    }
+    if not named:
+        return
+    tracked = listed_files("ls-files", "--", *pathspecs([*named.values()]))
+    unknown = [visible(name) for name, file in named.items() if file not in tracked]
+    if unknown:
+        raise RuntimeError(
+            "The version goes only into files that git tracks, and it does not track "
+            f"what a symbolic link or pyproject.toml names here: {', '.join(unknown)}. "
+            "Add that file to the repository, or put another one in its place."
+        )
+
+
+def behind_links(files: list[str]) -> list[str]:
+    """
+    Args:
+      files: files the release has written.
+
+    Returns:
+      Each once, as the file that git tracks: behind a symbolic link the one it
+      leads to.
+    """
+    found = dict.fromkeys(os.path.realpath(name) for name in files)
+    return [os.path.relpath(name) for name in found]
+
+
+def without_ignored(files: list[str]) -> list[str]:
+    """
+    Args:
+      files: files the release has written.
+
+    Returns:
+      Those that git may stage; the Cargo.lock of a library is often ignored.
+    """
+    listing = ["ls-files", "--others", "--ignored", "--exclude-standard", "--", *files]
+    ignored = run(listing).splitlines() if files else []
+    return [name for name in files if os.path.relpath(name) not in ignored]
 
 
 def release_paths(repo_root: str) -> RepoPaths:
@@ -118,6 +254,81 @@ def deleted_version_files(pyproject_path: str, paths: RepoPaths) -> list[str]:
         if names and (kind != "debian_control" or paths.debian_changelog):
             chosen.add(min(names, key=_search_order))
     return [name for name in deleted if name in chosen]
+
+
+def text_at(commit: str, path: str) -> str:
+    """
+    Args:
+        commit: a commit of the main branch.
+        path: a file of the checkout.
+
+    Returns:
+        The text of that file in the commit, empty when it is not there.
+
+    Raises:
+        RuntimeError: the text cannot be read.
+    """
+    try:
+        return run(["show", f"{commit}:./{os.path.relpath(path)}"])
+    except GitRunError:
+        return ""
+    except UnicodeDecodeError as exc:
+        raise RuntimeError(f"{path} cannot be read: {exc}.") from exc
+
+
+def packaged_versions(commit: str) -> dict[str, str]:
+    """
+    Args:
+        commit: a commit of the main branch.
+
+    Returns:
+        The version that each packaging file of that commit gives the project,
+        without the number of the package that some add. One that is no UTF-8
+        text is left out, as when a release writes them, and so is a spec file
+        whose name is no UTF-8. pyproject.toml, which holds the name of the
+        project, is not among them.
+    """
+    files = listed_files("ls-tree", "-r", "--name-only", commit)
+    with tempfile.TemporaryDirectory() as folder:
+        copy = os.path.join(folder, os.path.basename(os.getcwd()))
+        for path in filter(PACKAGING.fullmatch, files):
+            try:
+                text = text_at(commit, path)
+            except RuntimeError:
+                continue
+            if text:
+                target = Path(copy, path)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+        named = declared_versions(copy)
+        named.pop("pyproject.toml", None)
+        return named
+
+
+def release_files(
+    options: ReleaseOptions, paths: RepoPaths, extra: list[str]
+) -> list[str]:
+    """
+    Args:
+      options: the release to run.
+      paths: the packaging files of the repository.
+      extra: further files the release writes.
+
+    Returns:
+      Every file a release writes when the repository has it. One can be missing:
+      deleted, never there, or a link that leads nowhere.
+    """
+    files = (
+        options.pyproject_path,
+        version_module(options.pyproject_path),
+        options.changelog_path,
+        paths.flake_nix,
+        paths.arch_pkgbuild,
+        paths.rpm_spec,
+        paths.debian_changelog,
+        *extra,
+    )
+    return [name for name in files if name]
 
 
 def file_versions(repo_dir: str) -> dict[str, SemVer]:

@@ -64,8 +64,8 @@ disk, because git could start a program that the repository names.
 
 `delete` refuses a repository for the same work, see
 [what `delete` refuses](install.md#delete). It also refuses one for a linked
-worktree, a submodule, a mounted folder or a git folder that lies elsewhere,
-which alone are no unsaved work.
+worktree, a submodule, a mounted folder, a git folder that lies elsewhere or a
+repository that borrows its git objects, which alone are no unsaved work.
 
 The check reads your own git config, but not `/etc/gitconfig` and no `GIT_*`
 variable of your shell. `delete` reads the ones that change the config, so there
@@ -90,15 +90,18 @@ too. Commits that no ref holds any more, for example after a reset, are not foun
 either. Your own hooks and settings in `.git` are not looked at.
 
 No server is asked. When somebody deleted a branch on the server since the last
-fetch, its commits still count as saved. If that matters, fetch first:
+fetch, its commits still count as saved. The check believes what each remote
+listed at that fetch, also about commits that you never pushed there. If that
+matters, fetch first:
 
 ```bash
 git fetch --prune
 ```
 
-Every remote counts, also one that is a folder on this computer, one that lies in
-the repository itself, and one that you took out of the git config by hand. Another
-clone that borrows the git objects of this one is not noticed. A clone of a
+Every remote that `git remote` lists counts, also one that is a folder on this
+computer, but none that lies in the repository itself. Another
+clone that borrows the git objects of this one is not named here, but
+[`delete`](install.md#delete) refuses for it. A clone of a
 single tag, or a bare one, knows no branch of its server. So its commits show as
 not pushed until you fetch the branches.
 
@@ -123,8 +126,8 @@ holds work counts here and not below the unsaved ones.
 - a symbolic link, a folder inside another repository, and a folder that is no
   repository
 - a bare repository. Its worktrees are still looked into
-- a branch, a note, a stash or a worktree whose file in `.git` is damaged or
-  lost. Git itself passes over them without an error
+- a branch, a note, a stash, another ref or a worktree whose file in `.git` is
+  damaged or lost. Git itself passes over them without an error
 - a file or branch whose name is not UTF-8
 - a folder that you may not list
 - a history that `info/grafts` changes

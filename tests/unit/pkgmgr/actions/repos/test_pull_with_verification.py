@@ -154,6 +154,7 @@ class TestPullWithVerification(unittest.TestCase):
             verified_ok=False,
             errors=["invalid"],
         )
+        repo["verified"] = {"commit": "0" * 40}
 
         options = PullOptions([], no_verification=True, preview=False, jobs=1)
         pull_with_verification([repo], "/fake/base", [repo], options)

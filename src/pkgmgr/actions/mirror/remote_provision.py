@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from typing import Callable
 
-from pkgmgr.core.git.urls import api_host, parse_repo_from_git_url, redact_urls
+from pkgmgr.core.git.urls import api_repository, redact_urls
 from pkgmgr.core.remote_provisioning import (
     RepoSpec,
     ensure_remote_repo,
@@ -37,22 +37,29 @@ def _attempt(
     Returns:
         Whether it is done; a refusal is printed.
     """
-    _, owner, name = parse_repo_from_git_url(url)
-    host = api_host(url)
-    if not host or not owner or not name:
+    repository = api_repository(url)
+    if repository is None:
         print(
-            f"[{label}] FAILED: {redact_urls(url)} names no host, owner "
-            "and repository.",
+            f"[{label}] FAILED: {visible(redact_urls(url))} has to name a host, one "
+            "owner and one repository, such as https://git.example.org/me/tool.git. "
+            "Write a host with other letters than a to z in its 'xn--' form.",
             file=sys.stderr,
         )
         return False
+    place = "/".join(repository)
     try:
-        result = call(RepoSpec(host, owner, name, private, description))
+        result = call(RepoSpec(*repository, private, description))
     except RuntimeError as exc:
-        print(f"[{label}] FAILED: {visible(redact_urls(str(exc)))}", file=sys.stderr)
+        reason = visible(redact_urls(str(exc)))
+        print(
+            f"[{label}] FAILED: {place}: {reason}\n"
+            f"[{label}] Fix that, then repeat the command.",
+            file=sys.stderr,
+        )
         return False
     advice = NOT_DONE.get(result.status)
-    print(f"[{label}] {result.status.upper()}: {result.message}{advice or ''}")
+    said = f"{result.status.upper()}: {place}: {result.message}{advice or ''}"
+    print(f"[{label}] {said}")
     if result.url:
         print(f"[{label}] URL: {visible(result.url)}")
     return advice is None

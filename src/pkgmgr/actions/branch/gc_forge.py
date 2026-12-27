@@ -49,26 +49,77 @@ class ForgeFacts:
 
     Attributes:
         merged_heads: head SHA of a merged PR -> the branch it was merged
-            into -> PR number.
+            into -> PR number; only for the repositories in names.
         open_heads: head branch name of an open PR -> PR number.
         protected: branch names protected on any of the remotes. A rule for
             all branches that leaves the user of the token out protects none.
         unavailable: why the facts could not be fetched, or None.
+        names: the repository of the first remote and those it is a fork of,
+            in lower case; empty before the first facts are added.
+        elsewhere: head SHA of a PR merged in any other repository -> the
+            branch it was merged into -> that repository and the PR number.
     """
 
     merged_heads: dict[str, dict[str, int]] = field(default_factory=dict)
     open_heads: dict[str, int] = field(default_factory=dict)
     protected: set[str] = field(default_factory=set)
     unavailable: str | None = None
+    names: list[str] = field(default_factory=list)
+    elsewhere: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def add(self, other: ForgeFacts) -> None:
+        related = not self.names or {*other.names[:1]} <= {*self.names}
+        self.names = self.names or other.names
         for sha, merged in other.merged_heads.items():
-            self.merged_heads.setdefault(sha, {}).update(merged)
+            if related:
+                self.merged_heads.setdefault(sha, {}).update(merged)
+                continue
+            named = {base: f"{other.names[0]}#{merged[base]}" for base in merged}
+            self.elsewhere.setdefault(sha, {}).update(named)
+        for sha, named in other.elsewhere.items():
+            self.elsewhere.setdefault(sha, {}).update(named)
         self.open_heads.update(other.open_heads)
         self.protected |= other.protected
+        self.unavailable = self.unavailable or other.unavailable
+
+    def unrelated(self, tips: list[str], bases: set[str]) -> str:
+        """
+        Args:
+            tips: commits without evidence of a merge.
+            bases: the branches a pull request has to be merged into.
+
+        Returns:
+            What to add to the reason they are kept for; empty without a pull
+            request of them that was merged elsewhere.
+        """
+        named = [
+            pull
+            for sha in tips
+            for base, pull in self.elsewhere.get(sha, {}).items()
+            if base in bases
+        ]
+        if not named:
+            return ""
+        return (
+            f"; {named[0]} is merged, but origin is no known fork of that "
+            "repository, so only branch purge deletes it"
+        )
 
 
 ForgeSource = Callable[[dict[str, str]], ForgeFacts]
+
+
+def first_facts(remote_urls: dict[str, str]) -> ForgeFacts:
+    """
+    Args:
+        remote_urls: remote name -> URL, origin first.
+
+    Returns:
+        Empty facts to add those of the remotes to. When the first remote is
+        not on GitHub, no repository there is related to it.
+    """
+    first = dict([*remote_urls.items()][:1])
+    return ForgeFacts(names=[] if github_slugs(first) else [""])
 
 
 def github_slugs(remote_urls: dict[str, str]) -> list[tuple[str, str]]:
@@ -208,7 +259,7 @@ def _left_open(
 
 
 def fetch_forge_facts(remote_urls: dict[str, str]) -> ForgeFacts:
-    facts = ForgeFacts()
+    facts = first_facts(remote_urls)
     slugs = github_slugs(remote_urls)
     if not slugs:
         return facts
@@ -226,7 +277,61 @@ def fetch_forge_facts(remote_urls: dict[str, str]) -> ForgeFacts:
     except CredentialError as exc:
         facts.unavailable = f"no GitHub token ({exc})"
         return facts
-    return facts_with_token(slugs, token)
+    facts.add(facts_with_token(slugs, token))
+    return facts
+
+
+def _names(
+    http: HttpClient, headers: dict[str, str], slug: tuple[str, str], deadline: float
+) -> list[str]:
+    """
+    Args:
+        http: the client.
+        headers: the headers with the token.
+        slug: owner and name of the repository.
+        deadline: when the budget ends.
+
+    Returns:
+        The name GitHub has for it, then those of the repositories it is a
+        fork of; only the slug when GitHub does not tell.
+    """
+    url = f"{GITHUB_API}/repos/{slug[0]}/{slug[1]}"
+    try:
+        _check_budget(deadline)
+        answer = json.loads(http.request_json("GET", url, headers=headers).text)
+        found = [answer, answer.get("parent"), answer.get("source")]
+        return [each["full_name"].lower() for each in found if each]
+    except (HttpError, ValueError, KeyError, TypeError, AttributeError):
+        return [f"{slug[0]}/{slug[1]}".lower()]
+
+
+def _repository_facts(
+    http: HttpClient, headers: dict[str, str], slug: tuple[str, str], deadline: float
+) -> ForgeFacts:
+    """
+    Args:
+        http: the client.
+        headers: the headers with the token.
+        slug: owner and name of the repository.
+        deadline: when the budget ends.
+
+    Returns:
+        The facts of this repository alone.
+    """
+    facts = ForgeFacts()
+    base = f"{GITHUB_API}/repos/{slug[0]}/{slug[1]}"
+    for pr in _pages(http, headers, f"{base}/pulls?state=all", deadline):
+        if pr["merged_at"]:
+            merged = facts.merged_heads.setdefault(pr["head"]["sha"], {})
+            merged[pr["base"]["ref"]] = pr["number"]
+        elif pr["state"] == "open":
+            facts.open_heads[pr["head"]["ref"]] = pr["number"]
+    branches = _pages(http, headers, f"{base}/branches?protected=true", deadline)
+    facts.protected = {branch["name"] for branch in branches}
+    if facts.protected.difference(ALWAYS_PROTECTED):
+        facts.protected -= _left_open(http, headers, slug, deadline)
+    facts.names = _names(http, headers, slug, deadline)
+    return facts
 
 
 def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
@@ -234,7 +339,8 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
     Fetch the pull-request and protection facts of GitHub repositories.
 
     Args:
-        slugs: (owner, name) of each repository.
+        slugs: (owner, name) of each repository. The merges of a later one
+            count only when the first one is a fork of it.
         token: the GitHub token sent as bearer.
 
     Returns:
@@ -249,21 +355,8 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
         "User-Agent": "pkgmgr",
     }
     for owner, name in slugs:
-        base = f"{GITHUB_API}/repos/{owner}/{name}"
         try:
-            for pr in _pages(http, headers, f"{base}/pulls?state=all", deadline):
-                if pr["merged_at"]:
-                    merged = facts.merged_heads.setdefault(pr["head"]["sha"], {})
-                    merged[pr["base"]["ref"]] = pr["number"]
-                elif pr["state"] == "open":
-                    facts.open_heads[pr["head"]["ref"]] = pr["number"]
-            branches = _pages(
-                http, headers, f"{base}/branches?protected=true", deadline
-            )
-            names = {branch["name"] for branch in branches}
-            if names.difference(ALWAYS_PROTECTED):
-                names -= _left_open(http, headers, (owner, name), deadline)
-            facts.protected |= names
+            facts.add(_repository_facts(http, headers, (owner, name), deadline))
         except (HttpError, ValueError, KeyError, TypeError) as exc:
             return ForgeFacts(
                 unavailable=f"GitHub API failed for {owner}/{name}: {exc}"

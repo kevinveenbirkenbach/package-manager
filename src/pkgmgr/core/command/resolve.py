@@ -4,6 +4,8 @@ import os
 import shutil
 from typing import Any
 
+from pkgmgr.core.text import visible
+
 Repository = dict[str, Any]
 
 
@@ -189,7 +191,7 @@ def resolve_command_for_repo(
     if python_package_root:
         print(
             f"[INFO] Repository '{repo_identifier}' appears to be a Python "
-            f"package at '{python_package_root}' but no CLI entry point was "
+            f"package at '{visible(python_package_root)}' but no CLI entry point was "
             "found (PATH, Nix, main.sh/main.py). Treating it as a "
             "library-only repository with no command."
         )

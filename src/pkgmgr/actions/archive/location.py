@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.git.run import run
+from pkgmgr.core.text import visible
 
 INDEX = "README.md"
 
@@ -14,8 +15,9 @@ def _top_level() -> str:
         return os.path.realpath(run(["rev-parse", "--show-toplevel"], scan=True))
     except GitBaseError as exc:
         raise RuntimeError(
-            f"{os.getcwd()} is in no git repository that can be read, so nothing was "
-            "changed. Change into the repository whose files you want to archive."
+            f"{visible(os.getcwd())} is in no git repository that can be read, so "
+            "nothing was changed. Change into the repository whose files you want to "
+            "archive."
         ) from exc
 
 

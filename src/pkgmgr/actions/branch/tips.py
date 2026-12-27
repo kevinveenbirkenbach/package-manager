@@ -84,6 +84,52 @@ def require_tip(branch: str, tip: str, cwd: str) -> None:
         )
 
 
+def require_pushed(base: str, tip: str, cwd: str) -> None:
+    """
+    Args:
+        base: the branch that is pushed after tip is merged into it.
+        tip: the commit to merge.
+        cwd: any directory inside the repository.
+
+    Raises:
+        RuntimeError: that push would also send commits nobody asked about. The
+            merge of tip that an earlier try left is none of them.
+        GitRunError: origin cannot be read, or lacks the branch.
+    """
+    run(["fetch", "origin", f"refs/heads/{base}"], cwd=cwd)
+    known = ["--not", "FETCH_HEAD", tip]
+    found = run(["rev-list", "--parents", f"refs/heads/{base}", *known], cwd=cwd)
+    others = [line for line in found.splitlines() if tip not in line.split()[2:]]
+    if others:
+        raise RuntimeError(
+            f"Your local {base!r} has commits that origin does not have "
+            f"({len(others)}), and closing would push them too, so nothing was "
+            "changed. Push them or move them to a branch of their own first."
+        )
+
+
+def require_merged(branch: str, tip: str, base: str, cwd: str) -> None:
+    """
+    Args:
+        branch: a branch about to be deleted.
+        tip: its commit.
+        base: the branch it was merged into.
+        cwd: any directory inside the repository.
+
+    Raises:
+        RuntimeError: the base does not have the commit.
+    """
+    try:
+        run(["merge-base", "--is-ancestor", tip, f"refs/heads/{base}"], cwd=cwd)
+    except GitRunError as exc:
+        raise RuntimeError(
+            f"git merged without an error, but {base!r} does not have the commits of "
+            f"{branch!r}, so nothing was pushed or deleted. A setting such as "
+            f"branch.{visible(base)}.mergeOptions does that. 'git status' shows what "
+            "the merge left."
+        ) from exc
+
+
 def _drop_config(branch: str, cwd: str) -> str | None:
     """
     Args:

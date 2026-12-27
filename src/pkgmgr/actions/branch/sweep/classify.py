@@ -163,8 +163,9 @@ def _unmerged_reason(repo: Repo, tips: list[str]) -> str:
 
 
 def _local_reason(repo: Repo, dirty: int, unread: str | None) -> str:
-    if unread == SUBMODULES and repo.scope == "purge":
-        return f"{unread}; commits and changes only they hold go too"
+    if unread and repo.scope == "purge":
+        named = f"{SUBMODULES}; commits and changes only they hold go too"
+        return unread.replace(SUBMODULES, named)
     return unread or (f"dirty: {dirty} paths" if dirty else "")
 
 
@@ -199,7 +200,8 @@ def _settle(
         return
     reasons = [local] if local else []
     if unmerged and (not local or c.repo.scope == "purge"):
-        reasons.append(_unmerged_reason(c.repo, unmerged))
+        named = c.repo.forge.unrelated(unmerged, c.repo.bases)
+        reasons.append(_unmerged_reason(c.repo, unmerged) + named)
     c.item.state = "dirty" if local else "unmerged"
     c.item.reason = "; ".join(reasons)
 

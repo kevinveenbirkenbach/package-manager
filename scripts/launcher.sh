@@ -13,14 +13,10 @@ if [[ ! -f "${RETRY_LIB}" ]]; then
   exit 1
 fi
 
-# ---------------------------------------------------------------------------
-# Try to ensure that "nix" is on PATH (common locations + container user)
-# ---------------------------------------------------------------------------
 if ! command -v nix >/dev/null 2>&1; then
   CANDIDATES=(
     "/nix/var/nix/profiles/default/bin/nix"
     "${HOME:-/root}/.nix-profile/bin/nix"
-    "/home/nix/.nix-profile/bin/nix"
   )
 
   for candidate in "${CANDIDATES[@]}"; do

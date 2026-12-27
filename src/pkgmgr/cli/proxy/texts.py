@@ -41,8 +41,10 @@ PROXY_HELP: dict[str, ProxyHelp] = {
             "A config entry can name a `verified` commit or GPG keys. pkgmgr "
             "then fetches first, checks the fetched commit and merges exactly "
             "that one. When it does not match, pkgmgr asks before it pulls; "
-            "--no-verification and --preview skip the check. A failed or "
-            "declined pull does not stop the others; pkgmgr then exits 1."
+            "--no-verification and --preview skip the check. Without any "
+            "signed version of a repository that pins keys nothing is pulled, "
+            "also with --no-verification. A failed or declined pull does not "
+            "stop the others; pkgmgr then exits 1."
         ),
         commands=(
             "pkgmgr pull",
@@ -96,7 +98,9 @@ PROXY_HELP: dict[str, ProxyHelp] = {
             "is compared with the `verified` commit or keys of its config "
             "entry. When it does not match, pkgmgr asks; without a yes the "
             "clone stays where it is and the exit code is 1. "
-            "--no-verification skips that check."
+            "--no-verification skips that check. Without any signed version of "
+            "a repository that pins keys no clone stays, also with "
+            "--no-verification."
         ),
         commands=(
             "pkgmgr clone https://github.com/alice/mytool",

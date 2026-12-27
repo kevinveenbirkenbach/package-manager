@@ -22,6 +22,7 @@ from .gc_forge import (
     ForgeFacts,
     ForgeSource,
     facts_with_token,
+    first_facts,
     github_slugs,
 )
 from .sweep import classify, probes, scan
@@ -108,6 +109,7 @@ def _cached(path: str) -> ForgeFacts | None:
             merged_heads={k: dict(v) for k, v in data["merged_heads"].items()},
             open_heads=data["open_heads"],
             protected=set(data["protected"]),
+            names=data["names"],
         )
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -119,6 +121,7 @@ def _store(path: str, facts: ForgeFacts) -> None:
         "merged_heads": facts.merged_heads,
         "open_heads": facts.open_heads,
         "protected": sorted(facts.protected),
+        "names": facts.names,
     }
     _write(path, json.dumps(data))
 
@@ -147,7 +150,7 @@ def forge_facts(
     invalid = [f"{o}/{n}" for o, n in slugs if not (SLUG.match(o) and SLUG.match(n))]
     if invalid:
         return _unavailable(f"invalid GitHub slug {invalid[0]}")
-    merged, label = ForgeFacts(), "cached"
+    merged, label = first_facts(urls), "cached"
     for owner, name in slugs:
         path = _cache_path(owner, name)
         facts = _cached(path)

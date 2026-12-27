@@ -5,6 +5,8 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 from pkgmgr.actions.install import install_repos
+from tests.support.cli import CheckoutCase
+from tests.support.programs import give_away, needs_programs
 
 Repository = dict[str, Any]
 
@@ -124,6 +126,28 @@ class TestInstallReposOrchestration(unittest.TestCase):
         self._install_unverified(answer, silent=True).assert_not_called()
 
         answer.assert_not_called()
+
+
+@needs_programs("make")
+class FolderOfAnotherUserTests(CheckoutCase):
+    def setUp(self) -> None:
+        super().setUp()
+        with open(os.path.join(self.checkout, "Makefile"), "w") as fh:
+            fh.write(f"install:\n\ttouch '{self.root}/ran'\n")
+
+    def test_the_users_own_folder_is_installed(self) -> None:
+        self._run("install", "demo")
+
+        self.assertTrue(os.path.exists(os.path.join(self.root, "ran")))
+
+    def test_a_folder_of_another_user_is_named_and_not_installed(self) -> None:
+        give_away(self, self.checkout)
+
+        code, _, err = self._run("install", "demo", "--no-verification")
+
+        self.assertFalse(os.path.exists(os.path.join(self.root, "ran")))
+        self.assertEqual(code, 1)
+        self.assertIn(f"'{self.checkout}' belongs to", err)
 
 
 if __name__ == "__main__":

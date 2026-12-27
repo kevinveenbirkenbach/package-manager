@@ -202,18 +202,37 @@ def _stamp(path: str) -> tuple[int, int] | None:
     return st.st_size, st.st_mtime_ns
 
 
+def _with_content(tree: str, path: str) -> list[str]:
+    """
+    Args:
+        tree: the worktree root.
+        path: a path in it.
+
+    Returns:
+        The path and, when it is a directory, everything below it.
+    """
+    found = [path]
+    full = os.path.join(tree, path)
+    for top, dirs, files in [] if os.path.islink(full) else os.walk(full):
+        dirs.sort()
+        found += [os.path.join(top, name) for name in sorted([*dirs, *files])]
+    return found
+
+
 def digest(tree: str, paths: list[str]) -> str:
     """
     Args:
         tree: the worktree root.
-        paths: its changed paths.
+        paths: its changed paths. A directory, such as a checkout git lists as
+            one path, stands for all that is in it.
 
     Returns:
         A digest that changes with the paths and with a later edit of one.
     """
     seen = hashlib.sha256()
     for path in paths:
-        seen.update(repr((path, _stamp(os.path.join(tree, path)))).encode())
+        for name in _with_content(tree, path):
+            seen.update(repr((name, _stamp(os.path.join(tree, name)))).encode())
     return seen.hexdigest()[:16]
 
 

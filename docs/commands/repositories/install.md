@@ -35,6 +35,11 @@ Arch PKGBUILD, Debian control, RPM spec, Nix flake and Python. A Makefile
 without an `install` target does not count, and neither does a
 `pyproject.toml` that only holds settings of tools.
 
+A folder that belongs to another user of the computer is not installed, because
+the installer would run what that user wrote. Folders of root are fine, and with
+`sudo` your own too. Keep the base folder closed to other users, so that nobody
+can exchange a folder in it.
+
 When an installer fails, the next one takes over. Python uses the pip that
 `PKGMGR_PIP` names, else the virtual environment you have activated, else
 `~/.venvs/NAME`. The environment that pkgmgr itself runs from does not count as
@@ -55,13 +60,13 @@ to its package, one line after the output of pip says so, and what the owner of
 the project can add to its `pyproject.toml`.
 
 When the comparison fails, `install` asks whether to go on. Without a yes it
-skips the repository. See
+skips the repository and keeps no new clone of it. See
 [verified repositories](config.md#verified-repositories).
 
 When the entry pins keys and no commit, a missing repository is cloned at its
 [newest signed state](config.md#the-newest-signed-state). A fresh merge arrives
 with the next release, because the owner signs releases. Without a signed
-version the repository is not installed.
+version the repository is not installed, and no option changes that.
 
 A checkout that is there already is installed only when its commit is signed in
 that way. When it is newer than the newest signed state, `install` names that
@@ -74,9 +79,9 @@ failures and exits 1.
 | --- | --- |
 | `--update` | run the installers again although the command is installed already |
 | `--clone-mode ssh\|https\|shallow` | how a missing repository is cloned; default: `clone_mode` of its config entry, else `ssh` |
-| `--no-verification` | skip the comparison with the `verified` entry |
+| `--no-verification` | skip the comparison with the `verified` entry; a missing signed version still stops |
 | `--quiet` | leave out most messages, also the list of failures |
-| `--silent` | ask nothing and exit 0 although a repository failed |
+| `--silent` | ask nothing and exit 0 although a repository failed, but 1 when a signed version is missing |
 | `--dependencies` | has no effect: no installer reads it |
 
 With `--silent` a repository that is not what its `verified` entry pins is
@@ -100,8 +105,8 @@ disk yet is cloned by the install step, so `update --all` clones every
 repository of the config that is missing, the default list included.
 
 A repository that fails does not stop the others. At the end pkgmgr lists
-the failures and exits 1, unless `--silent` is given. `--quiet` also
-leaves out that list.
+the failures and exits 1, unless `--silent` is given. When a signed version is
+missing it exits 1 with `--silent` too. `--quiet` also leaves out that list.
 
 When a repository was installed by Nix, its checkout is gone and the clone
 fails, the installed package stays as it is. pkgmgr names it, together with the
@@ -169,20 +174,25 @@ it found:
 - a rebase, merge, cherry-pick, revert, bisect or merge of notes that is not
   finished
 - a file system that is mounted in it
+- another repository of the config that borrows its git objects, made with
+  `git clone --shared` or `--reference`. Run `git repack -a -d` in that one and
+  remove its `.git/objects/info/alternates` to make it stand alone
 
 A directory that is a symbolic link, no git repository or only a folder inside
 another one is refused as well. So is one that
 [cannot be read](unsaved.md#what-it-cannot-read), for example because a branch
 file is damaged. Save what you need elsewhere, or remove the directory by hand.
 
-Two things it does not notice, so check them yourself:
+Three things it does not notice, so check them yourself:
 
 - a commit that only a tag on this machine holds
-- another clone that borrows the git objects of this one, made with
-  `git clone --shared` or `--reference`. It breaks when they are gone
+- a commit that a remote listed at the last fetch although nobody pushed it
+  there. `delete` believes what each remote says
+- a clone that borrows the git objects of this one and is in no config
 
-Otherwise `delete` asks one question per repository. After a yes it checks
-again and deletes the directory. A refusal, any answer but yes and a failed
+Otherwise `delete` asks one question per repository. It names the real path when
+a symbolic link lies on the way. After a yes it checks again and deletes exactly
+that directory. A refusal, any answer but yes and a failed
 deletion exit 1 after every repository was attempted.
 
 To see such work in all repositories without deleting anything, run

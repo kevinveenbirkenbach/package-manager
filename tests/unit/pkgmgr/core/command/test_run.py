@@ -19,6 +19,15 @@ class TestRunCommand(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             popen_mock.assert_not_called()
 
+    def test_the_shown_command_does_not_steer_the_terminal(self) -> None:
+        for preview in (True, False):
+            out = io.StringIO()
+            with redirect_stdout(out):
+                run_mod.run_command(["true", "./a\x1b[2J.spec"], preview=preview)
+
+            self.assertIn("a\\x1b[2J.spec", out.getvalue())
+            self.assertNotIn("\x1b", out.getvalue())
+
     def test_success_streams_and_returns_completed_process(self) -> None:
         cmd = [
             "python3",

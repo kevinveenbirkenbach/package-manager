@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from pkgmgr.github.workflow_runs import WorkflowRunError, validate_repo
+
 
 class CodeScanningError(RuntimeError):
     """Raised when code scanning results cannot be downloaded."""
@@ -36,7 +38,10 @@ def _gh(args: list[str]) -> subprocess.CompletedProcess[str]:
 
 def _resolve_repo(repo: str | None) -> str:
     if repo:
-        return repo
+        try:
+            return validate_repo(repo)
+        except WorkflowRunError as exc:
+            raise CodeScanningError(str(exc)) from exc
     proc = _gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])
     name = proc.stdout.strip()
     if proc.returncode != 0 or not name:

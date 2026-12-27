@@ -1,0 +1,5 @@
+#!/bin/sh
+case "$*" in
+  *"--entrypoint id"*) echo nix ;;
+  *tests/e2e/every_distro/broken*) exit 1 ;;
+esac

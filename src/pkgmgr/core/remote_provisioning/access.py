@@ -24,6 +24,7 @@ class AccessOptions:
 
 
 USUAL = AccessOptions()
+BODY_LENGTH = 200
 
 
 def token_of(
@@ -52,13 +53,28 @@ def token_of(
     return found.token
 
 
-def named_error(exc: HttpError, host: str) -> RemoteProvisioningError:
+def named_error(exc: HttpError, host: str, token: str) -> RemoteProvisioningError:
+    """
+    Args:
+        exc: the failed request.
+        host: the server.
+        token: what the request carried.
+
+    Returns:
+        The error for the user, with the start of the server's answer. The token
+        is blanked out, because an answer can repeat the request.
+    """
+    message, body = (
+        text.replace(token, "***") if token else text for text in (str(exc), exc.body)
+    )
     if exc.status == 0:
-        return NetworkError(f"Network error while talking to {host}: {exc}")
+        return NetworkError(f"Network error while talking to {host}: {message}")
     if exc.status == 401:
         return AuthError(f"Authentication failed for {host} (401).")
     if exc.status == 403:
         return PermissionError(f"Permission denied for {host} (403).")
+    if len(body) > BODY_LENGTH:
+        body = body[:BODY_LENGTH].rstrip() + "…"
     return NetworkError(
-        f"HTTP error from {host}: status={exc.status}, message={exc}, body={exc.body}"
+        f"HTTP error from {host}: status={exc.status}, message={message}, body={body}"
     )

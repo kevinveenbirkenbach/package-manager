@@ -10,8 +10,8 @@ from dataclasses import dataclass, replace
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
 from pkgmgr.actions.repository.push import refuse_unsafe_config, sign_unpushed
 from pkgmgr.core.git import run
-from pkgmgr.core.git.commands import fetch, tag_annotated
-from pkgmgr.core.git.queries import get_tags, list_remotes
+from pkgmgr.core.git.commands import tag_annotated
+from pkgmgr.core.git.queries import list_remotes
 from pkgmgr.core.repository.package_name import resolve_package_name
 from pkgmgr.core.repository.paths import RepoPaths
 from pkgmgr.core.text import visible
@@ -21,6 +21,7 @@ from pkgmgr.core.version.source import read_changelog_version
 from .closing import (
     Released,
     close_released_branch,
+    current_branch,
     preview_closing,
     refuse_closed_target,
     released_branch,
@@ -40,29 +41,34 @@ from .files import (
 from .finish import finish_release, sync_main
 from .git_ops import (
     MAIN_BRANCHES,
-    behind_links,
+    counted_tags,
     ensure_clean_and_synced,
     ensure_inputs_tracked,
-    ensure_inside,
     ensure_no_edits,
-    ensure_no_links,
     ensure_tree,
-    ensure_writable,
+    fetch_origin,
+    local_tags,
     pathspecs,
     release_subject,
     released_tags,
     tagging,
-    without_ignored,
 )
 from .options import ReleaseOptions
 from .prompts import confirm_proceed_release
 from .push import push_release, retry_release
 from .undo import Undo, taken_back
 from .versioning import (
+    behind_links,
     bump_semver,
     deleted_version_files,
     determine_current_version,
+    ensure_inside,
+    ensure_named_tracked,
+    ensure_no_links,
+    ensure_writable,
+    release_files,
     release_paths,
+    without_ignored,
 )
 
 CARGO_FILES = ("Cargo.toml", "Cargo.lock")
@@ -80,36 +86,34 @@ class _Prepared:
     files: list[str]
 
 
-def _release_files(
-    options: ReleaseOptions, paths: RepoPaths, extra: list[str]
-) -> list[str]:
+def _next_version(options: ReleaseOptions, repo_root: str) -> SemVer:
     """
     Args:
       options: the release to run.
-      paths: the packaging files of the repository.
-      extra: further files the release writes.
+      repo_root: the repository directory.
 
     Returns:
-      Every file a release writes when the repository has it. One can be missing:
-      deleted, never there, or a link that leads nowhere.
+      The version it makes.
+
+    Raises:
+      RuntimeError: it is not the one that somebody said yes to.
     """
-    files = (
-        options.pyproject_path,
-        version_module(options.pyproject_path),
-        options.changelog_path,
-        paths.flake_nix,
-        paths.arch_pkgbuild,
-        paths.rpm_spec,
-        paths.debian_changelog,
-        *extra,
-    )
-    return [name for name in files if name]
-
-
-def _next_version(options: ReleaseOptions, repo_root: str):
-    tags = released_tags() if options.prepare else get_tags()
+    if options.prepare:
+        tags, here = released_tags(), {}
+    else:
+        tags = counted_tags(current_branch(), preview=options.preview)
+        here = local_tags()
     current_ver = determine_current_version(repo_root, tags)
     new_ver = bump_semver(current_ver, options.release_type)
+    while new_ver.to_tag() in here:
+        print(f"[INFO] {new_ver.to_tag()} is here already, so it takes a later one.")
+        new_ver = bump_semver(new_ver, options.release_type)
+    if options.confirmed not in (None, new_ver.to_tag()):
+        raise RuntimeError(
+            f"The next version is {new_ver.to_tag()} by now, not {options.confirmed} as "
+            "in the preview, because the server has something new. Nothing was "
+            "released. Repeat it to see the new one."
+        )
     print(f"Release mode: {'PREVIEW' if options.preview else 'REAL'}")
     print(f"Current version: {current_ver}")
     print(f"New version:     {new_ver} ({options.release_type})")
@@ -216,13 +220,14 @@ def _prepare(options: ReleaseOptions, undo: Undo) -> _Prepared:
     repo_root = os.path.dirname(os.path.abspath(options.pyproject_path))
     paths = release_paths(repo_root)
     cargo_inputs = [os.path.join(repo_root, name) for name in CARGO_FILES]
-    inputs = _release_files(options, paths, cargo_inputs)
+    inputs = release_files(options, paths, cargo_inputs)
     ensure_inputs_tracked(options.expect_tree, inputs)
     ensure_no_edits([*inputs, *deleted_version_files(options.pyproject_path, paths)])
     ensure_writable(inputs)
     ensure_inside(inputs)
     if options.prepare:
         ensure_no_links(inputs)
+    ensure_named_tracked(inputs, version_module(options.pyproject_path))
     undo.watch(inputs)
     new_ver = _next_version(options, repo_root)
     version = str(new_ver)
@@ -234,7 +239,7 @@ def _prepare(options: ReleaseOptions, undo: Undo) -> _Prepared:
         undo.begin()
     with undo.writing():
         message, cargo_files = _update_files(options, repo_root, paths, version)
-    written = _release_files(options, paths, cargo_files)
+    written = release_files(options, paths, cargo_files)
     return _Prepared(
         version=version,
         tag=new_ver.to_tag(with_prefix=True),
@@ -335,7 +340,7 @@ def prepare_release(options: ReleaseOptions) -> None:
     """
     refuse_unsafe_config(".")
     if "origin" in list_remotes():
-        fetch("origin", tags=True, force=True, preview=options.preview)
+        fetch_origin(prune=False, preview=options.preview)
     _refuse_second_prepare(options)
 
     with taken_back(options) as undo:
@@ -386,10 +391,10 @@ def _tag_and_push(options: ReleaseOptions) -> Released:
         return run_release(options)
 
     print("[INFO] Running preview before actual release...\n")
-    run_release(replace(options, preview=True))
+    shown = run_release(replace(options, preview=True))
 
     if not confirm_proceed_release():
         raise ReleaseCancelledError("Release cancelled, nothing was released.")
 
     print("\n[INFO] Running REAL release...\n")
-    return run_release(options)
+    return run_release(replace(options, confirmed=shown.tag))

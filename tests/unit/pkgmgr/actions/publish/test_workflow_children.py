@@ -18,6 +18,9 @@ MIRROR = "https://pypi.org/project/example/"
 
 
 class TestPublishWorkflowChildren(unittest.TestCase):
+    tag = "v1.0.0"
+    package = "example-1.0.0.tar.gz"
+
     def publish_with(
         self,
         mirror: str,
@@ -54,7 +57,7 @@ class TestPublishWorkflowChildren(unittest.TestCase):
                     out = argv[argv.index("--outdir") + 1]
                 else:
                     out = os.path.join(kwargs["cwd"], "dist")
-                Path(out, "example-1.0.0.tar.gz").touch()
+                Path(out, self.package).touch()
             return kwargs
 
         module = "pkgmgr.actions.publish.workflow"
@@ -63,7 +66,7 @@ class TestPublishWorkflowChildren(unittest.TestCase):
                 patch(f"{module}.read_mirrors_file", return_value={"pypi": mirror})
             )
             stack.enter_context(
-                patch(f"{module}.head_semver_tags", return_value=["v1.0.0"])
+                patch(f"{module}.head_semver_tags", return_value=[self.tag])
             )
             stack.enter_context(patch(f"{module}.tagged_checkout"))
             resolver = stack.enter_context(patch(f"{module}.TokenResolver"))
@@ -103,6 +106,21 @@ class TestPublishWorkflowChildren(unittest.TestCase):
 
         with self.assertRaisesRegex(PublishError, "example-1.0.0.tar.gz.* other"):
             self.publish_with(mirror, {}, failing="twine")
+
+    def test_a_package_of_another_version_is_not_uploaded(self):
+        self.tag = "v1.1.0"
+
+        with self.assertRaisesRegex(PublishError, "example-1.0.0.tar.gz.* v1.1.0"):
+            self.publish_with(MIRROR, {}, failing="twine")
+
+    def test_the_name_of_a_package_never_controls_the_terminal(self):
+        for self.package in ("evil\x1b[2J-1.0.0.tar.gz", "example-2\x1b[2J.tar.gz"):
+            with (
+                self.subTest(package=self.package),
+                self.assertRaises(PublishError) as raised,
+            ):
+                self.publish_with(MIRROR, {}, failing="twine")
+            self.assertTrue(str(raised.exception).isprintable())
 
     def test_every_child_runs_under_the_current_interpreter(self):
         calls, _ = self.publish_with("https://pypi.org/project/example/", {})

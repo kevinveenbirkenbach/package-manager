@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from typing import NoReturn
 
 from pkgmgr.cli.output.helptext import (
     ALL_HELP,
@@ -10,8 +11,10 @@ from pkgmgr.cli.output.helptext import (
     STRING_HELP,
     ExamplesHelpFormatter,
 )
+from pkgmgr.core.git.urls import without_secrets
 
 __all__ = [
+    "DiscreetParser",
     "SortedSubParsersAction",
     "add_identifier_arguments",
     "add_install_update_arguments",
@@ -26,6 +29,20 @@ ARGS_HELP = (
     "docker, make), each word as typed. Must come last. Has no effect on a "
     "command that runs no such tool."
 )
+
+
+class DiscreetParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        """
+        Args:
+            message: what is wrong with the command line. argparse repeats the
+                word that it does not take, which may be an address.
+
+        Raises:
+            SystemExit: always, with code 2, after the message went to stderr
+                without a password.
+        """
+        super().error(without_secrets(message))
 
 
 def _rest_options(parser: argparse.ArgumentParser) -> dict[str, str]:
@@ -217,7 +234,8 @@ def add_install_update_arguments(subparser: argparse.ArgumentParser) -> None:
         default=False,
         help=(
             "Skip the check against the commit and GPG keys that the config "
-            "declares as verified for a repository."
+            "declares as verified for a repository. One that pins keys still "
+            "needs a signed version."
         ),
     )
 
@@ -249,6 +267,7 @@ def add_install_update_arguments(subparser: argparse.ArgumentParser) -> None:
         help=(
             "Ask nothing, and exit with 0 although a repository failed; the "
             "failures are listed as warnings. A repository that fails its "
-            "verification is skipped."
+            "verification is skipped. When a signed version is missing, the "
+            "exit code is 1 all the same."
         ),
     )

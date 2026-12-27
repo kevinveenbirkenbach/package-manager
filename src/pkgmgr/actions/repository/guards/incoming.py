@@ -8,6 +8,7 @@ from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.queries import (
     get_config_value,
     get_current_branch,
+    get_head_commit,
     get_upstream_ref,
 )
 
@@ -82,6 +83,20 @@ def split_pull_args(args: list[str]) -> tuple[list[str], list[str]]:
     return fetch, merge
 
 
+def _fetch_head(repo_dir: str) -> Path:
+    path = run(["rev-parse", "--git-path", "FETCH_HEAD"], cwd=repo_dir)
+    return Path(repo_dir, path)
+
+
+def forget_fetched(repo_dir: str) -> None:
+    """
+    Args:
+        repo_dir: Directory of the checkout. A `git pull` that appends to what it
+            fetched before finds nothing there any more.
+    """
+    _fetch_head(repo_dir).write_text("", encoding="utf-8")
+
+
 def fetch_incoming(repo_dir: str, fetch_args: list[str]) -> list[str]:
     """
     Args:
@@ -92,11 +107,22 @@ def fetch_incoming(repo_dir: str, fetch_args: list[str]) -> list[str]:
         The full hashes of the fetched commits a `git pull` would merge.
 
     Raises:
-        GitBaseError: The fetch failed or brought nothing for this branch.
+        GitBaseError: The fetch failed or brought nothing for this branch, or it
+            moved the branch itself, which is back where it was then.
     """
-    run(["fetch", *fetch_args], cwd=repo_dir)
-    fetch_head = run(["rev-parse", "--git-path", "FETCH_HEAD"], cwd=repo_dir)
-    text = Path(repo_dir, fetch_head).read_text(encoding="utf-8", errors="replace")
+    head = get_head_commit(cwd=repo_dir)
+    try:
+        run(["fetch", *fetch_args], cwd=repo_dir)
+    finally:
+        moved = get_head_commit(cwd=repo_dir) != head
+        if moved:
+            run(["update-ref", "HEAD", head or ""], cwd=repo_dir)
+    if moved:
+        raise GitRunError(
+            f"The arguments let the fetch move the branch checked out in '{repo_dir}'. "
+            "It is back where it was. Leave out --update-head-ok."
+        )
+    text = _fetch_head(repo_dir).read_text(encoding="utf-8", errors="replace")
     entries = [line.split("\t") for line in text.split("\n")]
     tips = [entry[0] for entry in entries if entry[1:2] == [""]]
     if not tips:

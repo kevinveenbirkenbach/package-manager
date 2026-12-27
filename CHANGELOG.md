@@ -1,5 +1,41 @@
 # Changelog
 
+## [2.26.0] - 2026-12-27
+
+Changed:
+
+- Install: a folder that belongs to another user is refused and named
+- Install: on Arch, *yay* is not installed any more; *update* uses yours
+- Clone: a repository that fails its check does not stay on the disk
+- Mirror: an address that names no clear server is refused with the reason
+- Publish: *--all* takes only projects that your config names for PyPI
+- Publish: refuses a package whose version is not the one of the tag
+- Package: the Linux packages hold only files that git tracks
+- Release: more is checked before the first change, so it stops earlier
+- Release: a tag on files that main never had needs *--expect-tree*
+- Branch: *cleanup* keeps more and points to *branch purge* for the rest
+- Branch, Release: *close* refuses while your local base is ahead
+- Delete: refuses a repository whose objects another one borrows
+- Config: *config add --replacement* refuses an address with a password
+
+Fixed:
+
+- Install: a signed state never lies behind a version the branch contains
+- Create: no push after you refused the mirrors, and the author is you
+- Nix: root starts no program out of the home of another user
+- Images: Arch and Fedora start from their newest base
+
+Upgrade notes:
+
+- A missing signed state stops *install*, also with *--no-verification*
+- Your own pinned keys follow the newest signed state as well
+- Write a server name with other letters than a to z in its *xn--* form
+- *publish --all*: *mirror merge file config* takes a project into it
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world): all changes
+
 ## [2.25.0] - 2026-12-26
 
 Added:

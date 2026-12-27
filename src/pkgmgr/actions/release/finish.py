@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import os
 import re
-import tempfile
-from pathlib import Path
 
 from pkgmgr.actions.repository._trusted import push_remote
 from pkgmgr.actions.repository.push import refuse_unsafe_config
 from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.commands import tag_annotated
-from pkgmgr.core.git.queries import get_current_branch, get_tags, get_upstream_remote
+from pkgmgr.core.git.queries import get_current_branch, get_upstream_remote
 from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import SemVer, find_latest_version
 from pkgmgr.core.version.source import pyproject_version
@@ -21,20 +18,16 @@ from .git_ops import (
     ensure_clean_and_synced,
     ensure_tree,
     git_here,
-    listed_files,
+    local_tags,
     server_refs,
     tagging,
 )
 from .options import ReleaseOptions
 from .push import push_finished
-from .versioning import declared_versions
+from .versioning import packaged_versions, text_at
 
 PREPARE_FIRST = (
     "Write the next version with 'pkgmgr release <type> --prepare' and merge it first."
-)
-PACKAGING = re.compile(
-    r"pyproject\.toml|Cargo\.toml|flake\.nix|(packaging/arch/)?PKGBUILD"
-    r"|(packaging/)?debian/(changelog|control)|(packaging/fedora/)?[^/]+\.spec"
 )
 
 
@@ -63,18 +56,21 @@ def sync_main(preview: bool) -> None:
     ensure_clean_and_synced(preview=preview)
 
 
-def _tags_of_server() -> dict[str, str]:
+def _tags_of_server(branch: str, head: str) -> dict[str, str]:
     """
+    Args:
+        branch: the main branch, which is checked out.
+        head: its commit here.
+
     Returns:
         Every tag of the server with the commit it marks.
 
     Raises:
         RuntimeError: the main branch here is not the one of the server.
     """
-    branch = get_current_branch()
     main = f"refs/heads/{branch}"
     commits = server_refs("origin", main, "refs/tags/*")
-    if commits.pop(main, None) != run(["rev-parse", "HEAD"]):
+    if commits.pop(main, None) != head:
         raise RuntimeError(
             f"Your {branch} is not the {branch} of the server, so nothing was "
             f"tagged. Run '{git_here()} pull --ff-only' and repeat. Commits that "
@@ -83,29 +79,9 @@ def _tags_of_server() -> dict[str, str]:
     return {ref.removeprefix("refs/tags/"): commit for ref, commit in commits.items()}
 
 
-def _text_at(commit: str, path: str) -> str:
-    """
-    Args:
-        commit: a commit of the main branch.
-        path: a file of the checkout.
-
-    Returns:
-        The text of that file in the commit, empty when it is not there.
-
-    Raises:
-        RuntimeError: the text cannot be read.
-    """
-    try:
-        return run(["show", f"{commit}:./{os.path.relpath(path)}"])
-    except GitRunError:
-        return ""
-    except UnicodeDecodeError as exc:
-        raise RuntimeError(f"{path} cannot be read: {exc}.") from exc
-
-
 def _has_entry(commit: str, entry: tuple[SemVer, str], changelog_path: str) -> bool:
     try:
-        return newest_entry(_text_at(commit, changelog_path)) == entry
+        return newest_entry(text_at(commit, changelog_path)) == entry
     except RuntimeError:
         return False
 
@@ -213,35 +189,6 @@ def _tagged_commit(tags: dict[str, str], version: SemVer) -> str | None:
     return tagged
 
 
-def _packaged_versions(commit: str) -> dict[str, str]:
-    """
-    Args:
-        commit: a commit of the main branch.
-
-    Returns:
-        The version that each packaging file of that commit gives the project,
-        without the number of the package that some add. One that is no UTF-8
-        text is left out, as when a release writes them, and so is a spec file
-        whose name is no UTF-8. pyproject.toml, which holds the name of the
-        project, is not among them.
-    """
-    files = listed_files("ls-tree", "-r", "--name-only", commit)
-    with tempfile.TemporaryDirectory() as folder:
-        copy = os.path.join(folder, os.path.basename(os.getcwd()))
-        for path in filter(PACKAGING.fullmatch, files):
-            try:
-                text = _text_at(commit, path)
-            except RuntimeError:
-                continue
-            if text:
-                target = Path(copy, path)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(text, encoding="utf-8")
-        named = declared_versions(copy)
-        named.pop("pyproject.toml", None)
-        return named
-
-
 def _refuse_other_versions(
     commit: str, version: SemVer, options: ReleaseOptions, packaged: dict[str, str]
 ) -> None:
@@ -258,7 +205,7 @@ def _refuse_other_versions(
     """
     try:
         declared = pyproject_version(
-            options.pyproject_path, lambda path: _text_at(commit, path)
+            options.pyproject_path, lambda path: text_at(commit, path)
         )
     except ValueError as exc:
         raise RuntimeError(f"pyproject.toml is not valid: {exc}.") from exc
@@ -306,7 +253,7 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
         f"expected tree {expected}; refusing to release an unaudited tree"
     )
     for commit in commits:
-        packaged = _packaged_versions(commit)
+        packaged = packaged_versions(commit)
         try:
             _refuse_other_versions(commit, version, options, packaged)
         except RuntimeError as exc:
@@ -314,6 +261,25 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
         else:
             return commit
     raise RuntimeError(problem)
+
+
+def _refuse_foreign(commit: str, tag: str) -> None:
+    """
+    Raises:
+        RuntimeError: the main branch never had what the commit holds.
+    """
+    listed = run(["log", "--first-parent", "--no-show-signature", "--format=%H %T"])
+    tree = run(["rev-parse", f"{commit}^{{tree}}"])
+    if {commit, tree} & {*listed.split()}:
+        return
+    raise RuntimeError(
+        f"{tag} marks {commit} on the server, and the main branch never had the files "
+        "of that commit. Look at what differs with:\n"
+        f"  {git_here()} diff HEAD {commit}\n"
+        "If that is what you want to release, repeat with "
+        f"'pkgmgr release --finish --expect-tree {tree}'. If not, take the tag off the "
+        "server."
+    )
 
 
 def _check_tagged(commit: str, version: SemVer, options: ReleaseOptions) -> None:
@@ -324,8 +290,9 @@ def _check_tagged(commit: str, version: SemVer, options: ReleaseOptions) -> None
         options: the files and the audited tree.
 
     Raises:
-        RuntimeError: it is not here or not the audited one, or its changelog or
-            its pyproject.toml names another version.
+        RuntimeError: it is not here or not the audited one, the main branch does
+            not have it and no tree was named, or its changelog or its
+            pyproject.toml names another version.
     """
     try:
         run(["cat-file", "-e", f"{commit}^{{commit}}"])
@@ -336,13 +303,15 @@ def _check_tagged(commit: str, version: SemVer, options: ReleaseOptions) -> None
         ) from exc
     ensure_tree(commit, options.expect_tree)
     wrong = f"{version.to_tag()} marks the wrong commit on the server, {commit[:10]}"
-    entry = newest_entry(_text_at(commit, options.changelog_path))
+    entry = newest_entry(text_at(commit, options.changelog_path))
     if entry is None or entry[0] != version:
         raise RuntimeError(f"{wrong}: CHANGELOG.md does not name the version there.")
     try:
         _refuse_other_versions(commit, version, options, {})
     except RuntimeError as exc:
         raise RuntimeError(f"{wrong}: {exc}") from exc
+    if options.expect_tree is None:
+        _refuse_foreign(commit, version.to_tag())
 
 
 def _create_tag(tag: str, text: str, commit: str, preview: bool) -> None:
@@ -350,7 +319,7 @@ def _create_tag(tag: str, text: str, commit: str, preview: bool) -> None:
     Raises:
         RuntimeError: the tag is here already, on another commit.
     """
-    if tag not in get_tags():
+    if tag not in local_tags():
         tag_annotated(tag, text, commit, preview=preview)
     elif run(["rev-parse", f"refs/tags/{tag}^{{commit}}"]) != commit:
         raise RuntimeError(
@@ -373,8 +342,9 @@ def finish_release(options: ReleaseOptions) -> Released:
         RuntimeError: no commit is ready to be released, or none is the audited
             one, and nothing was pushed; or a server refused the push.
     """
-    tags = _tags_of_server()
-    changelog = _text_at("HEAD", options.changelog_path)
+    branch, head = current_branch(), run(["rev-parse", "HEAD"])
+    tags = _tags_of_server(branch, head)
+    changelog = text_at("HEAD", options.changelog_path)
     entry = newest_entry(changelog)
     if entry is None:
         raise RuntimeError(f"CHANGELOG.md names no version. {PREPARE_FIRST}")
@@ -395,5 +365,5 @@ def finish_release(options: ReleaseOptions) -> Released:
             f"{git_here()} log --first-parent {commit[:10]}..HEAD"
         )
     _create_tag(tag, text, commit, options.preview)
-    push_finished(tag, options)
-    return Released(tag, current_branch())
+    push_finished(Released(tag, branch), head, options)
+    return Released(tag, branch)

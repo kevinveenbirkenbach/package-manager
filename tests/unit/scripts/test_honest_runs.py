@@ -10,6 +10,7 @@ import warnings
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.run import misnamed
 from tests.support.cli import context_of, run_cli
 from tests.support.programs import needs_normal_user
 
@@ -25,6 +26,14 @@ HEIR = """@needs_programs("no-such-tool")
 class Base(unittest.TestCase): pass
 class Heir(Base):
     def test_equipped(self): pass
+"""
+OFF_AT_IMPORT = 'import unittest\nraise unittest.SkipTest("off here")\n'
+TEST_CASE = """import unittest
+class Other(unittest.TestCase):
+    def test_other(self): pass
+"""
+NO_TESTS = """import unittest
+def load_tests(*_): return unittest.TestSuite()
 """
 UNEQUIPPED = '@needs_programs("no-such-tool")\n    def test_equipped(self): pass'
 
@@ -48,6 +57,21 @@ class HonestRunTests(unittest.TestCase):
             encoding="utf-8",
         )
         return Path(scratch.name)
+
+    def _file(self, suite: Path, name: str, content: str = "") -> Path:
+        """
+        Args:
+            suite: the folder of a suite.
+            name: the new file, relative to it.
+            content: what it holds.
+
+        Returns:
+            The new file.
+        """
+        new = suite / name
+        new.parent.mkdir(exist_ok=True)
+        new.write_text(content, encoding="utf-8")
+        return new
 
     def _run(
         self, suite: Path, *options: str, must_run: str = ""
@@ -76,6 +100,13 @@ class HonestRunTests(unittest.TestCase):
         done = self._run(self._suite(PASSING))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("Skipped tests: 0\n", done.stderr)
+
+    def test_a_run_narrowed_to_one_test_names_no_other_file(self) -> None:
+        suite = self._suite(PASSING)
+        self._file(suite, "test_other.py", TEST_CASE)
+        done = self._run(suite, "-k", "test_case")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("Not read", done.stderr)
 
     def test_a_run_in_which_no_test_ran_is_red(self) -> None:
         for tests, above in (
@@ -110,15 +141,77 @@ class HonestRunTests(unittest.TestCase):
                 self.assertIn("not installed: no-such-tool", done.stderr)
 
     def test_a_test_file_that_unittest_passes_over_turns_the_run_red(self) -> None:
-        for name in ("no_package/test_new.py", "test_not-a-module.py"):
+        for name in (
+            "no_package/test_new.py",
+            "test_not-a-module.py",
+            "new_test.py",
+            "branch_tests.py",
+        ):
             with self.subTest(name=name):
                 suite = self._suite(PASSING)
-                new = suite / name
-                new.parent.mkdir(exist_ok=True)
-                new.touch()
+                new = self._file(suite, name)
                 done = self._run(suite)
                 self.assertEqual(done.returncode, 1, done.stderr)
                 self.assertIn(f"did not run: {new}\n", done.stderr)
+
+    def test_a_narrowed_pattern_still_names_a_misnamed_test_file(self) -> None:
+        for name in (
+            "new_test.py",
+            "testclone.py",
+            "tests_new.py",
+            "TestNew.py",
+            "newtest.py",
+            "new.test.py",
+        ):
+            with self.subTest(name=name):
+                suite = self._suite(PASSING)
+                (suite / "test_case.py").rename(suite / "test_kept.py")
+                new = self._file(suite, name, TEST_CASE)
+                done = self._run(suite, "-p", "test_*.py")
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn(f"did not run: {new}\n", done.stderr)
+
+    def test_an_import_does_not_stand_in_for_a_test_of_its_own(self) -> None:
+        for above, files, named in (
+            ("", {"test_plain.py": "def test_loose():\n    assert False\n"}, 0),
+            (
+                "import quiet.test_hidden",
+                {"quiet/__init__.py": NO_TESTS, "quiet/test_hidden.py": TEST_CASE},
+                1,
+            ),
+        ):
+            with self.subTest(files=sorted(files)):
+                suite = self._suite(PASSING, above=above)
+                new = [self._file(suite, path, text) for path, text in files.items()]
+                done = self._run(suite)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn(f"did not run: {new[named]}\n", done.stderr)
+
+    def test_every_file_named_like_a_test_is_one_that_every_run_finds(self) -> None:
+        files = (ROOT / "tests").rglob("*.py")
+        self.assertEqual([str(path) for path in files if misnamed(path.name)], [])
+
+    def test_an_import_does_not_stand_in_for_the_missing_package(self) -> None:
+        suite = self._suite(PASSING, above="import no_package.test_new")
+        new = self._file(suite, "no_package/test_new.py", TEST_CASE)
+        done = self._run(suite)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(f"did not run: {new}\n", done.stderr)
+
+    def test_a_module_that_skips_itself_on_import_counts_as_skipped(self) -> None:
+        for files in (
+            {"test_off.py": OFF_AT_IMPORT},
+            {"off/__init__.py": OFF_AT_IMPORT, "off/test_below.py": TEST_CASE},
+        ):
+            with self.subTest(files=sorted(files)):
+                suite = self._suite(PASSING)
+                for name, content in files.items():
+                    self._file(suite, name, content)
+                done = self._run(suite)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn("Skipped tests: 1\n", done.stderr)
+                self.assertNotIn("did not run", done.stderr)
+                self.assertEqual(self._run(suite, must_run="1").returncode, 1)
 
     @needs_normal_user
     def test_a_folder_that_the_user_cannot_read_turns_the_run_red(self) -> None:

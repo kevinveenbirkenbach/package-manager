@@ -101,7 +101,17 @@ def preview_closing(branch: str, options: ReleaseOptions) -> None:
 
 
 def _closing(branch: str) -> str:
-    return f"'pkgmgr branch close {branch}' in {here()}"
+    """
+    Args:
+        branch: a branch as a shell takes it.
+
+    Returns:
+        The command that closes it. One that has quotes in it stands without others
+        around it, so that it does the same wherever it is pasted from.
+    """
+    command = f"pkgmgr branch close {branch}"
+    shown = command if "'" in branch else f"'{command}'"
+    return f"{shown} in {here()}"
 
 
 def _way_on(released: Released) -> str:

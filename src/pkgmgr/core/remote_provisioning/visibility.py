@@ -37,9 +37,7 @@ def set_repo_visibility(
     wanted = "private" if private else "public"
     if options.preview:
         return EnsureResult(
-            status="skipped",
-            message=f"Preview: would make {spec.host}/{spec.owner}/{spec.name} "
-            f"{wanted}.",
+            status="skipped", message=f"Preview: would make it {wanted}."
         )
 
     token = token_of(spec, provider, options, token_resolver)
@@ -51,5 +49,5 @@ def set_repo_visibility(
             return EnsureResult(status="noop", message=f"Repository already {wanted}.")
         provider.set_repo_private(token, spec, private=private)
     except HttpError as exc:
-        raise named_error(exc, spec.host) from exc
+        raise named_error(exc, spec.host, token) from exc
     return EnsureResult(status="updated", message=f"Visibility updated to {wanted}.")

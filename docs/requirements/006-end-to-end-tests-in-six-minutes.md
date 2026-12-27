@@ -108,7 +108,7 @@ The missing integration test starts containers and runs on the runner itself.
 In run 51663972855 *test-integration* took 424 seconds and was the slowest job
 of all.
 
-## Proposed decisions (2026-12-24, by the agent of this change, not confirmed)
+## Decisions of 2026-12-24 (operator-confirmed 2026-12-27)
 
 1. **CentOS gets two jobs**: *every_distro* and *only_centos*, each on a
    machine of its own. This changes decision 4 for this one folder: the image
@@ -150,38 +150,71 @@ of all.
 - [x] Every distribution runs all folders of *tests/e2e/every_distro*, and
       only Arch and CentOS run one more:
       *make test-e2e PKGMGR_DISTRO=\<distribution>*.
-- [ ] A failing suite is named and fails the job, also when the others pass:
-      the same command with a broken test.
+- [x] A failing suite is named and fails the job, also when the others pass:
+      the same command with a broken test, or
+      *python3 -m unittest tests.unit.scripts.test_e2e_script* without Docker.
 - [x] No end-to-end test is skipped: the logs of the five jobs hold no
       *skipped=*.
-- [ ] A pattern that matches no test of the distribution fails:
-      *make test-e2e PKGMGR_DISTRO=debian TEST_PATTERN='test_clone_\*.py'*.
-- [ ] A test outside these folders fails the job and is named, and so does a
+- [x] A pattern that matches no test of the distribution fails:
+      *make test-e2e PKGMGR_DISTRO=debian TEST_PATTERN='test_clone_\*.py'*, or
+      *python3 -m unittest tests.unit.scripts.test_e2e_script* without Docker.
+- [x] A test outside these folders fails the job and is named, and so does a
       folder without *\_\_init\_\_.py*: the same command with a new
-      *tests/e2e/test_new.py*, then with *tests/e2e/only_arch/new/test_new.py*.
+      *tests/e2e/test_new.py*, then with *tests/e2e/only_arch/new/test_new.py*,
+      or *python3 -m unittest tests.unit.scripts.test_e2e_script* without Docker.
 
-Proposed with the decisions above, by which there are six end-to-end jobs and
-not five:
+With the decisions above there are six end-to-end jobs, not five:
 
-- [ ] The log of each test run ends with *Skipped tests:* and names every
+- [x] The log of each test run ends with *Skipped tests:* and names every
       skipped test with its reason: *make test-unit* and
       *make test-integration*.
-- [ ] The unit, integration and end-to-end tests of the pull request skip
+- [x] The unit, integration and end-to-end tests of the pull request skip
       nothing: their logs hold *Skipped tests: 0*, and a skip turns them red.
-- [ ] A missing tool turns the run red, and so does a run without a test or one
+- [x] A missing tool turns the run red, and so does a run without a test or one
       that passes over a test file:
       *python3 -m unittest tests.unit.scripts.test_honest_runs*.
-- [ ] A job runs every folder of *tests* that holds tests, the jobs of a
+- [x] A job runs every folder of *tests* that holds tests, the jobs of a
       distribution run each of its end-to-end suites once, and
       *remember-tree* waits for every test job:
       *python3 -m unittest tests.unit.scripts.test_ci_runs_every_test*.
-- [ ] The unit tests pass on Python 3.9 and on the newest released version,
+- [x] The unit tests pass on Python 3.9 and on the newest released version,
       which was 3.15.3 when this was written: the jobs *test-python*, or
       *bash scripts/test/test-host.sh tests/unit* with each of them.
 - [ ] The integration tests pass there too:
       *bash scripts/test/test-host.sh tests/integration* with each of them. A
       job runs this on 3.9 only. Both suites need *curl*, *git*, *gpg*, *jq*,
       *make*, *ssh-keygen* and *markdownlint-cli2*.
+
+## Decisions of 2026-12-26 (operator-confirmed 2026-12-27)
+
+1. **A guard of the test jobs reads the jobs and their steps**: a test job of
+   *ci.yml* or of a test workflow is reported with *continue-on-error*, with an
+   *exclude* in its matrix, or with an *if* other than the skip of a tree that
+   was tested before.
+2. **Every run finds every test file**: a Python file of *tests* with *test* in
+   its name that does not match *test\_\*.py* is named as not run, and so is a
+   test file without a collected test, such as one below a folder without
+   *\_\_init\_\_.py*, even when it was imported. A module that skips itself
+   while it is imported counts as skipped. When *-k* picks single tests, an
+   imported file counts as read.
+3. **A run on this machine reads no git settings of the developer**:
+   *scripts/test/test-host.sh* gives the tests an empty *HOME*, leaves out the
+   settings of the system and drops the variables of git that name more of them.
+   Docker keeps its settings.
+4. **make test starts every folder of tests**, *tests/docker* too.
+
+Criteria of these decisions:
+
+- [x] A switched off test job and a fake program without the execute bit turn
+      the run red:
+      *python3 -m unittest tests.unit.scripts.test_ci_runs_every_test*.
+- [x] A misnamed test file and one without a package are named, and a module
+      that skips itself is counted:
+      *python3 -m unittest tests.unit.scripts.test_honest_runs*.
+- [x] The git settings of the developer change nothing, *make test* starts the
+      tests with containers and a red suite in the container keeps its exit
+      code: *python3 -m unittest tests.unit.scripts.test_host_suites
+      tests.unit.scripts.test_container_user*.
 
 ### Tests
 

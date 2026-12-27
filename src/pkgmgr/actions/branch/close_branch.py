@@ -10,7 +10,14 @@ from pkgmgr.core.git.commands import (
 )
 from pkgmgr.core.prompt import confirmed
 
-from .tips import delete_both, feature_branch, local_tip, origin_tip
+from .tips import (
+    delete_both,
+    feature_branch,
+    local_tip,
+    origin_tip,
+    require_merged,
+    require_pushed,
+)
 
 
 def _closable(name: str | None, base: str, cwd: str) -> tuple[str, str]:
@@ -41,9 +48,11 @@ def _merge_and_delete(branch: str, base: str, tip: str, cwd: str) -> None:
     """
     fetch("origin", cwd=cwd)
     remote = origin_tip(branch, tip, cwd)
+    require_pushed(base, tip, cwd)
     checkout(base, cwd=cwd)
     pull("origin", f"refs/heads/{base}", cwd=cwd)
     merge_no_ff(tip, f"Merge branch '{branch}' into {base}", cwd=cwd)
+    require_merged(branch, tip, base, cwd)
     push("origin", f"refs/heads/{base}", cwd=cwd)
 
     delete_both(branch, tip, remote, "merged and deleted", cwd)
@@ -65,8 +74,9 @@ def close_branch(
     Raises:
         RuntimeError: the branch cannot be closed, or the answer was no; also
             when origin has commits of it that the local branch lacks, when
-            either got some while closing, or when the base takes changes only
-            through a pull request.
+            either got some while closing, when the base has other commits that
+            origin lacks, when the merge did not bring the branch into it, or
+            when the base takes changes only through a pull request.
     """
     branch, base = _closable(name, base_branch, cwd)
     if not force and not confirmed(

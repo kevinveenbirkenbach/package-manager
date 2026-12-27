@@ -127,6 +127,78 @@ class MirrorRemoteTests(MirrorCase):
         self.assertEqual((code, self.github.requests), (1, []))
         self.assertIn("git@github.com:proj.git", err)
 
+    def test_only_an_address_with_one_owner_and_one_name_changes_anything(
+        self,
+    ) -> None:
+        for path in (
+            "me/notes/../../me/proj.git",
+            "me/%6eotes/../proj.git",
+            "me/notes/mirrors/proj.git",
+            "me/notes?/../proj.git",
+            "me/notes#/../proj.git",
+        ):
+            for command in (("visibility", "public"), ("provision", "--public")):
+                with self.subTest(path=path, command=command):
+                    self.github.requests.clear()
+                    self.github.private = {"me/proj": True, "me/notes": True}
+                    self.entry["mirrors"] = {"origin": f"https://github.com/{path}"}
+
+                    code, _, err = self.pkgmgr("mirror", *command, "proj")
+
+                    self.assertEqual((code, self.github.requests), (1, []))
+                    self.assertIn("one owner and one repository", err)
+
+    def test_a_host_with_other_letters_gets_no_token(self) -> None:
+        self.entry["mirrors"] = {"origin": "https://fa\u00df.example/me/proj.git"}
+
+        with patch.object(
+            TokenResolver, "get_token", side_effect=AssertionError("a token")
+        ):
+            code, _, err = self.pkgmgr("mirror", "visibility", "public", "proj")
+
+        self.assertEqual((code, self.github.requests), (1, []))
+        self.assertIn("xn--", err)
+
+    def test_no_other_repository_takes_the_place_of_an_unclear_address(self) -> None:
+        unclear = "ssh://git@github.com/me/x%40%5Bevil.example%5D/proj.git"
+        self.github.private = {"me/proj": True}
+        for config, file in (
+            ({"origin": unclear}, ""),
+            ({"origin": PROJ}, f"backup {unclear}\n"),
+            ({"origin": unclear}, "origin https://pypi.org/project/proj/\n"),
+        ):
+            self.entry["mirrors"] = config
+            (self.repo / "MIRRORS").write_text(file, encoding="utf-8")
+            for command in (("visibility", "public"), ("setup",)):
+                with self.subTest(config=config, file=file, command=command):
+                    code, _, err = self.pkgmgr("mirror", *command, "proj", typed="y\n")
+
+                    self.assertEqual(code, 1)
+                    self.assertIn("does not clearly name one server", err)
+                    self.assertEqual(self.github.private, {"me/proj": True})
+
+    def test_the_question_and_the_outcome_name_the_repository(self) -> None:
+        (self.repo / "MIRRORS").write_text(f"backup {NOTES}\n", encoding="utf-8")
+        self.github.private = {"me/proj": False, "me/notes": True}
+
+        _, out, _ = self.pkgmgr("mirror", "visibility", "public", "proj", typed="y\n")
+
+        question, _, outcome = out.partition("[y/N]")
+        self.assertIn("github.com/me/notes", question)
+        self.assertIn("NOOP: github.com/me/proj:", outcome)
+        self.assertIn("UPDATED: github.com/me/notes:", outcome)
+
+    def test_an_answer_that_repeats_the_request_shows_no_token(self) -> None:
+        page = f"<h1>Error</h1> Authorization: Bearer not-a-token {'x' * 5000}"
+        broken = HttpError(status=500, message="for not-a-token", body=page)
+        with patch.object(HttpClient, "request_json", side_effect=broken):
+            code, out, err = self.pkgmgr("mirror", "visibility", "public", "proj")
+
+        self.assertEqual(code, 1)
+        self.assertIn("500", err)
+        self.assertNotIn("not-a-token", out + err)
+        self.assertLess(len(err), 500)
+
     def test_provision_creates_what_is_missing_and_checks_that_it_answers(
         self,
     ) -> None:

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+from functools import partial
 from typing import Any
 
+from pkgmgr.actions.repository.clone import foreign_folder
 from pkgmgr.core.git.queries import get_config_value
 
 from .config_writer import ConfigRepoWriter, _configured
@@ -53,11 +55,14 @@ def _resume(planner: CreateRepoPlanner) -> bool:
         holds the marker of an interrupted create.
 
     Raises:
-        SystemExit: when repo_dir exists, is no empty directory and holds
-            no marker, or a resumed create has another branch checked out
-            while main exists.
+        SystemExit: when repo_dir belongs to another user, when it exists,
+            is no empty directory and holds no marker, or a resumed create
+            has another branch checked out while main exists.
     """
     repo_dir = planner.repo_dir
+    foreign = foreign_folder(repo_dir)
+    if foreign:
+        raise SystemExit(f"[ERROR] A repository needs a folder of your own: {foreign}")
     try:
         unoccupied = not os.path.lexists(repo_dir) or (
             os.path.isdir(repo_dir) and not os.listdir(repo_dir)
@@ -126,13 +131,13 @@ class CreateRepoService:
                 check; the existing file is left untouched and the marker
                 removed, so a rerun refuses the directory.
         """
+        author = partial(get_config_value, cwd=os.sep)
         try:
             self.templates.render(
                 repo_dir=planner.repo_dir,
                 context=planner.template_context(
-                    author_name=get_config_value("user.name") or "Unknown Author",
-                    author_email=get_config_value("user.email")
-                    or "unknown@example.invalid",
+                    author_name=author("user.name") or "Unknown Author",
+                    author_email=author("user.email") or "unknown@example.invalid",
                 ),
                 preview=preview,
                 resume=resume,
@@ -206,7 +211,7 @@ class CreateRepoService:
         )
         committed = self.git.init_repo(planner.repo_dir, preview=preview)
 
-        self.mirrors.setup(
+        agreed = self.mirrors.setup(
             repo=repo,
             repositories_base_dir=os.path.expanduser(base_dir),
             all_repos=self.config_merged.get("repositories", []),
@@ -216,7 +221,10 @@ class CreateRepoService:
 
         done = committed and (
             not remote
-            or self.git.push_default_branch(planner.repo_dir, preview=preview)
+            or (
+                agreed
+                and self.git.push_default_branch(planner.repo_dir, preview=preview)
+            )
         )
         if not preview:
             _conclude(planner.repo_dir, identifier, done)

@@ -35,6 +35,49 @@ class TestLayouts(UnsavedCase):
             ([{"directory": self.path, "losses": [loss]}], []),
         )
 
+    def _detached(self, main: str, place: str) -> None:
+        self._linked(main, place, "--detach")
+        self._commit(place, "loose.txt")
+
+    def _assert_loose(self) -> None:
+        losses = [loss for p in self._json()["demo"]["places"] for loss in p["losses"]]
+        self.assertIn({"kind": "commits", "names": ["the detached HEAD"]}, losses)
+        self.assertIn("the detached HEAD", self._refused("demo"))
+
+    def test_the_main_folder_took_the_place_of_a_worktree(self) -> None:
+        main = os.path.join(self.root, "main")
+        os.rename(self.path, main)
+        self._detached(main, self.path)
+        shutil.rmtree(self.path)
+        os.rename(main, self.path)
+        self._assert_loose()
+
+    def test_a_worktree_took_the_place_of_another_one(self) -> None:
+        main = os.path.join(self.root, "main")
+        os.rename(self.path, main)
+        self._detached(main, self.path)
+        two = os.path.join(self.root, "two")
+        git(main, "worktree", "add", "-b", "two", two)
+        shutil.rmtree(self.path)
+        os.rename(two, self.path)
+        self._assert_loose()
+
+    def test_a_worktree_took_the_place_of_one_beside_it(self) -> None:
+        one, two = (os.path.join(self.root, name) for name in ("one", "two"))
+        self._detached(self.path, one)
+        git(self.path, "worktree", "add", "-b", "two", two)
+        shutil.rmtree(one)
+        os.rename(two, one)
+        losses = [loss for p in self._json()["demo"]["places"] for loss in p["losses"]]
+        self.assertIn({"kind": "commits", "names": ["the detached HEAD"]}, losses)
+
+    def test_an_old_entry_that_holds_nothing_does_not_matter(self) -> None:
+        linked = os.path.join(self.root, "two")
+        self._linked(self.path, linked, "-b", "two")
+        write(self.path, ".git/worktrees/two/gitdir", f"{self.path}/.git\n")
+        self.assertEqual(self._states(), {"demo": "clean"})
+        self.assertEqual(self._delete("demo")[0], 0)
+
     def test_the_main_folder_is_looked_into_from_a_worktree(self) -> None:
         main = os.path.join(self.root, "main")
         os.rename(self.path, main)

@@ -5,6 +5,7 @@ import shutil
 import unittest
 from unittest.mock import patch
 
+from pkgmgr.actions.repository.guards.unsaved import unsaved_work
 from pkgmgr.cli.context import CLIContext
 from tests.support.cli import run_cli
 from tests.support.git_sandbox import (
@@ -101,7 +102,7 @@ class TestDelete(DeleteCase):
         rmtree = shutil.rmtree
 
         def fail_on_stuck(path: str) -> None:
-            if path == stuck:
+            if os.path.basename(path) == "stuck":
                 raise OSError("device busy")
             rmtree(path)
 
@@ -230,6 +231,64 @@ class TestDeleteRefusal(DeleteCase):
             code, _, err = self._delete("demo")
         self.assertEqual((code, os.path.isdir(self.path)), (1, True))
         self.assertIn("notes.txt", err)
+
+
+class TestDeleteOnlyWhatWasChecked(DeleteCase):
+    def test_a_link_on_the_way_is_resolved_before_the_question(self) -> None:
+        path = self._pushed("demo")
+        parent, real = os.path.dirname(path), os.path.join(self.root, "disk")
+        os.rename(parent, real)
+        os.symlink(real, parent)
+
+        code, out, err = self._delete("demo")
+
+        self.assertEqual((code, os.listdir(real)), (0, []), err)
+        self.assertIn(os.path.join(real, "demo"), out.partition("[y/N]")[0])
+
+    def test_a_folder_that_changed_places_after_the_check_stays(self) -> None:
+        path = self._pushed("demo")
+        parent, other = os.path.dirname(path), os.path.join(self.root, "other")
+        write(other, "demo/thesis.txt", "only copy")
+        checks = []
+
+        def and_then(directory: str) -> list:
+            found = unsaved_work(directory)
+            checks.append(directory)
+            if len(checks) == 2:
+                os.rename(parent, f"{parent}.away")
+                os.symlink(other, parent)
+            return found
+
+        with patch(
+            "pkgmgr.actions.repository.delete.unsaved_work", side_effect=and_then
+        ):
+            code, _, err = self._delete("demo")
+
+        self.assertEqual((code, len(checks)), (1, 2), err)
+        self.assertIn("was not deleted", err)
+        for kept in (f"{other}/demo/thesis.txt", f"{parent}.away/demo/init.txt"):
+            self.assertTrue(os.path.isfile(kept), kept)
+
+
+class TestDeleteOfWhatOthersNeed(DeleteCase):
+    def test_a_repository_that_lends_its_objects_stays(self) -> None:
+        path = self._pushed("demo")
+        borrower = self._configured("borrower")
+        git(self.root, "clone", "--shared", path, borrower)
+
+        self._assert_refused(path, f"borrow its git objects: {borrower}")
+
+        git(borrower, "repack", "-a", "-d")
+        os.remove(os.path.join(borrower, ".git", "objects", "info", "alternates"))
+        self.assertEqual(self._delete("demo")[0], 0)
+        git(borrower, "fsck")
+
+    def test_a_list_of_lenders_that_cannot_be_read_keeps_it(self) -> None:
+        path = self._pushed("demo")
+        other = self._pushed("other")
+        os.mkdir(os.path.join(other, ".git", "objects", "info", "alternates"))
+
+        self._assert_refused(path, "nobody can tell who borrows its git objects")
 
 
 class TestDeleteUnreadable(DeleteCase):

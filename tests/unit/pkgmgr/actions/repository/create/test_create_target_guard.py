@@ -9,6 +9,7 @@ from pkgmgr.actions.repository.create import service as service_mod
 from pkgmgr.actions.repository.create.git_bootstrap import GitBootstrapper
 from pkgmgr.actions.repository.create.mirrors import MirrorBootstrapper
 from pkgmgr.actions.repository.create.templates import TemplateRenderer
+from tests.support.programs import give_away
 
 
 class TestCreateTargetGuard(unittest.TestCase):
@@ -198,6 +199,35 @@ class TestCreateTargetGuard(unittest.TestCase):
             self._run("github.com/acme/repo", remote=True)
 
         push.assert_called_once()
+
+    def test_a_refused_mirror_set_up_skips_the_push_and_stays_resumable(self) -> None:
+        with patch.object(
+            GitBootstrapper, "push_default_branch", return_value=True
+        ) as push:
+            with patch.object(MirrorBootstrapper, "setup", return_value=False):
+                self._run("github.com/acme/repo", remote=True)
+            push.assert_not_called()
+
+            self._run("github.com/acme/repo", remote=True)
+
+        push.assert_called_once()
+
+    def test_a_folder_of_another_user_is_refused_and_untouched(self) -> None:
+        for name in ("empty", "begun"):
+            with self.subTest(name=name):
+                target = self.target.with_name(name)
+                target.mkdir(parents=True)
+                if name == "begun":
+                    (target / ".pkgmgr-create").touch()
+                before = sorted(target.iterdir())
+                give_away(self, target)
+
+                with self.assertRaises(SystemExit) as ctx:
+                    self._run(f"github.com/acme/{name}")
+
+                self.assertIn(f"'{target}' belongs to", str(ctx.exception.code))
+                self.assertEqual(sorted(target.iterdir()), before)
+                self.assertFalse(self.user_cfg.exists())
 
     def test_a_commit_leaving_staged_changes_skips_the_push_and_stays_resumable(
         self,

@@ -17,6 +17,7 @@ from pkgmgr.cli.tools.workspace import (
     locate,
 )
 from pkgmgr.core.command.run import run_command
+from pkgmgr.core.git.urls import without_secrets
 from pkgmgr.core.repository.resolve import resolve_repos
 
 Repository = dict[str, Any]
@@ -112,7 +113,8 @@ def resolve_target(
         repo = resolve_repos([text], ctx.all_repositories)[0]
     except SystemExit as exc:
         raise WorkspaceError(
-            f"{text} is no existing absolute directory nor a single managed repository"
+            f"{without_secrets(text)} is no existing absolute directory nor a single "
+            "managed repository"
         ) from exc
     return directory(resolve_repository_path(repo, ctx))
 

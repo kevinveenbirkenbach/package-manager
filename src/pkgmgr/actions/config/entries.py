@@ -8,7 +8,7 @@ import yaml
 from pkgmgr.actions.config.add import _load_user_config
 from pkgmgr.actions.repository.create.config_writer import _port_key
 from pkgmgr.actions.repository.create.model import RepoParts
-from pkgmgr.core.config.load import _repo_key
+from pkgmgr.core.config.load import _repo_key, _spelled_key
 from pkgmgr.core.config.save import save_user_config, user_config_lock
 
 Repository = dict[str, Any]
@@ -49,19 +49,21 @@ def known_entry(entry: Repository, repositories: list[Repository]) -> Repository
         repositories: the entries of the merged config.
 
     Returns:
-        The entry of the config for the same repository, None without one.
+        The entry of the config for the same repository, None without one. Of two
+        that differ in capital letters the one that is spelled the same.
 
     Raises:
         ValueError: that one has another port, so it is another server.
     """
-    for repo in repositories:
-        if _repo_key(repo) != _repo_key(entry):
-            continue
-        port = _port_key(repo.get("port") or SSH_PORT)
-        if entry.get("port") and _port_key(entry["port"]) != port:
-            raise ValueError(f"The config knows this repository with the port {port}.")
-        return repo
-    return None
+    same = [repo for repo in repositories if _repo_key(repo) == _repo_key(entry)]
+    if not same:
+        return None
+    exact = [repo for repo in same if _spelled_key(repo) == _spelled_key(entry)]
+    found = [*exact, *same][0]
+    port = _port_key(found.get("port") or SSH_PORT)
+    if entry.get("port") and _port_key(entry["port"]) != port:
+        raise ValueError(f"The config knows this repository with the port {port}.")
+    return found
 
 
 def stop_if_refused(command: str, refused: list[str]) -> None:

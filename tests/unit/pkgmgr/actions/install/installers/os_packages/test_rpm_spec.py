@@ -92,7 +92,8 @@ class RpmBuildTests(unittest.TestCase):
         (self.repo / spec).write_text(text, encoding="utf-8")
         build = f"echo built > '{self.packages / BUILT}'"
         calls = fake_programs(self, {"sudo": "", "dnf": "", "rpmbuild": build})
-        with redirect_stdout(io.StringIO()):
+        self.out = io.StringIO()
+        with redirect_stdout(self.out):
             RpmSpecInstaller().run(
                 SimpleNamespace(repo_dir=str(self.repo), preview=False)
             )
@@ -128,6 +129,18 @@ class RpmBuildTests(unittest.TestCase):
         self._install("demo.spec", "../../kept")
 
         self.assertTrue(kept.exists())
+
+    def test_the_name_of_a_spec_file_does_not_steer_the_terminal(self) -> None:
+        for name in ("", "../../kept"):
+            with self.subTest(name=name):
+                self._install("a\x1b[2J.spec", name)
+
+                shown = self.out.getvalue()
+                warning = next(
+                    line for line in shown.splitlines() if line.startswith("[Warning]")
+                )
+                self.assertIn("a\\x1b[2J.spec'", warning)
+                self.assertNotIn("\x1b", shown)
 
 
 if __name__ == "__main__":

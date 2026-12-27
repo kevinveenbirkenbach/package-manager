@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import io
 import os
 import stat
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from pkgmgr.core.command.resolve import (
@@ -207,6 +209,20 @@ class TestResolveCommandForRepo(unittest.TestCase):
                 repo_dir=tmpdir,
             )
             self.assertIsNone(cmd)
+
+    def test_the_name_of_a_folder_does_not_steer_the_terminal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            package = os.path.join(tmpdir, "src", "tool\x1b[2J")
+            os.makedirs(package)
+            with open(os.path.join(package, "__main__.py"), "w") as fh:
+                fh.write("")
+            out = io.StringIO()
+
+            with redirect_stdout(out):
+                resolve_command_for_repo({}, "no-such-command", tmpdir)
+
+        self.assertIn("tool\\x1b[2J'", out.getvalue())
+        self.assertNotIn("\x1b", out.getvalue())
 
 
 if __name__ == "__main__":

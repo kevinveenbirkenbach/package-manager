@@ -7,6 +7,9 @@ import shlex
 import subprocess
 import sys
 
+from pkgmgr.core.git.urls import redact_urls
+from pkgmgr.core.text import visible
+
 
 class CommandFailedError(SystemExit):
     """
@@ -94,8 +97,8 @@ def run_command(
         CommandFailedError: it failed and allow_failure is not set; what it wrote is
             printed once more.
     """
-    display = shlex.join(cmd)
-    where = cwd or "."
+    display = visible(redact_urls(shlex.join(cmd)))
+    where = visible(cwd or ".")
 
     if preview:
         print(f"[Preview] In '{where}': {display}")

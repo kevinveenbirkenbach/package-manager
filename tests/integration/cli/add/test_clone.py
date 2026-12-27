@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import os
 import shutil
 import unittest
+from unittest.mock import patch
 
 from tests.integration.cli.add._case import AddCase
 from tests.support.git_sandbox import git
@@ -46,6 +48,26 @@ class CloneAddressTests(AddCase):
         self.assertEqual(code, 1)
         self.assertEqual([e["repository"] for e in self._entries()], ["mytool"])
         self.assertFalse(self._clone_of("alice/gone").exists())
+
+    def test_without_git_the_message_says_what_to_install(self) -> None:
+        self._serve("https", "alice/mytool")
+
+        with patch.dict(os.environ, {"PATH": str(self.root / "nowhere")}):
+            code, _, err = self._run("clone", ADDRESS)
+
+        self.assertEqual((code, self._entries()), (1, []))
+        self.assertIn("git is not installed", err)
+        self.assertIn("sudo apt install git", err)
+        self.assertEqual(self._run("clone", ADDRESS)[0], 0)
+        with patch.dict(os.environ, {"PATH": str(self.root / "nowhere")}):
+            for command in ("install", "update"):
+                with self.subTest(command=command):
+                    shutil.rmtree(self._clone_of("alice/mytool"), ignore_errors=True)
+
+                    code, out, err = self._run(command, "mytool")
+
+                    self.assertEqual(code, 1)
+                    self.assertIn("git is not installed", out + err)
 
     def test_a_folder_in_the_way_leaves_no_entry(self) -> None:
         self._serve("https", "alice/mytool")

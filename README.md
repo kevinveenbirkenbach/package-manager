@@ -36,7 +36,8 @@ pkgmgr --version
 ```
 
 Only pipx itself needs root. The package is called `kpmx`: `pkgmgr` on PyPI
-is another project of somebody else.
+is another project of somebody else. pkgmgr calls `git`, and `gpg` to check
+signatures. `sudo apt install git gpg` brings them when they are missing.
 
 The second way builds a package for your distribution and sets up Nix, which
 that package runs through. It needs root and takes several minutes:

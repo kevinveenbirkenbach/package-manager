@@ -257,31 +257,71 @@ def _refs(
     return local, remote, tracking
 
 
+def _submodules(path: str) -> set[str]:
+    return {
+        line.partition("\t")[2]
+        for line in _git(["ls-files", "--stage", "-z"], path).split("\0")
+        if line.startswith(f"{GITLINK} ")
+    }
+
+
 def _has_submodules(path: str) -> bool:
-    return any(
-        line.startswith(f"{GITLINK} ")
-        for line in _git(["ls-files", "--stage"], path).splitlines()
-    )
+    return bool(_submodules(path))
+
+
+def _beside_submodules(tree: str, modules: set[str]) -> tuple[str, list[str]]:
+    """
+    Args:
+        tree: the worktree root.
+        modules: the submodules in it.
+
+    Returns:
+        SUBMODULES with the number of changed paths beside them, and those.
+    """
+    own = [p for p in worktree_status(tree)[0] if p.rstrip("/") not in modules]
+    return f"{SUBMODULES}; dirty: {len(own)} paths" if own else SUBMODULES, own
+
+
+def _partly_read(tree: str) -> tuple[str, list[str]] | None:
+    """
+    Args:
+        tree: the worktree root.
+
+    Returns:
+        Why git cannot tell every change in it, and the changed paths that are
+        known; None when it can.
+    """
+    modules = _submodules(tree)
+    unsafe = local_config(tree, FILTER_CONFIG)
+    if modules:
+        return (SUBMODULES, []) if unsafe else _beside_submodules(tree, modules)
+    if unsafe:
+        named = ", ".join(unsafe)
+        return f"status skipped: {named} in the repository config", []
+    return None
 
 
 def _read_worktree(item: Item, checkout: bool) -> tuple[int, str | None, list[str]]:
+    """
+    Args:
+        item: the item to read; its state is set, and its counts when all of
+            its worktree can be read.
+        checkout: whether its worktree is there.
+
+    Returns:
+        How many paths are changed, -1 when nobody can tell for all of them,
+        then why, else None, and the changed paths that are known.
+    """
     if item.worktree is None:
         return 0, None, []
     if not checkout:
         item.worktree_state = "missing"
         return 0, None, []
     try:
-        if _has_submodules(item.worktree):
+        partly = _partly_read(item.worktree)
+        if partly:
             item.worktree_state = "changed"
-            return -1, SUBMODULES, []
-        unsafe = local_config(item.worktree, FILTER_CONFIG)
-        if unsafe:
-            item.worktree_state = "changed"
-            return (
-                -1,
-                f"status skipped: {', '.join(unsafe)} in the repository config",
-                [],
-            )
+            return -1, *partly
         paths, item.staged, item.unstaged, item.untracked = worktree_status(
             item.worktree
         )

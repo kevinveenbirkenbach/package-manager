@@ -57,11 +57,17 @@ The release workflow enforces strict Git safety guarantees:
   none of them: a server that refuses the branch gets no tag either
 - `git push --tags` is intentionally **not** used
 - The floating `latest` tag is force-pushed only when required
+- Tags follow the server, and a replaced one is named with the commit it was on.
+  A tag that alone holds a commit is never replaced: the release stops and prints
+  the command that keeps it under another name
+- A commit that somebody makes between the start and the release commit stops the
+  release before its tag
 - The release commit holds only the files the release writes, and what your
   hooks add. What somebody edits elsewhere meanwhile stays uncommitted. These
   stop the release: a change of one of these files until it is staged, a new
-  commit before the first write, and a link that leads one of them out of the
-  repository. A change in the very moment in which the release writes the same
+  commit before the first write, a link that leads one of them out of the
+  repository, and a file that a link or `pyproject.toml` names and that git does
+  not track. A change in the very moment in which the release writes the same
   file can get lost
 
 ---
@@ -120,6 +126,10 @@ What to expect:
   through a symbolic link, when `pyproject.toml` or `Cargo.toml` declares a
   version it cannot replace, or when the server has no tag for the newest
   version in `CHANGELOG.md` yet
+- When the server has the version on a commit that main does not have, and whose
+  files main never had, `--finish` stops before `latest`, the mirrors and the
+  upload. It prints the command that compares the two, and the one with
+  `--expect-tree` that accepts it
 - `--finish` stops without a tag when the server has the version already, when
   your main is not the main of the server, or when `pyproject.toml` or a
   packaging file names another version. Correct that through a second pull
@@ -153,7 +163,10 @@ What to expect:
 
 ## Semantic Versioning
 
-The next version is calculated from existing Git tags:
+The next version follows the highest one among the tags of the server and those
+on the commits of the current branch. Tags that came along with other commits do
+not count. A version whose tag is in the checkout already is left out. When the
+version is another one than the preview has shown, the release stops.
 
 - Tags must follow the format `vX.Y.Z`
 - The release type controls the version bump:

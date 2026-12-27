@@ -18,8 +18,9 @@ class PublishRefusedTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = isolated_root(self, AUTHOR)
         self.repos = repositories_of("acme", *NAMES, "absent")
-        for name in NAMES:
+        for name, repo in zip(NAMES, self.repos):
             pypi_checkout(Path(self.root, "github.com", "acme", name))
+            repo["mirrors"] = {"pypi": f"https://pypi.org/project/{name}/"}
         self.refused = {"one"}
         self.taken = upload_server(self, self.refused)
 

@@ -32,13 +32,18 @@ from pkgmgr.actions.repository.guards.checkouts import (
     below,
     elsewhere,
     other_checkouts,
+    same_place,
+    servers,
     ways,
 )
 from pkgmgr.actions.repository.guards.damage import (
+    NOT_OWN,
+    PER_WORKTREE,
     STASH_REF,
     damage,
     large_files,
     missing,
+    own_damage,
     passed_over,
     vet,
 )
@@ -47,7 +52,6 @@ from pkgmgr.core.text import visible
 
 REFS = ("for-each-ref", "--format=%(refname) %(objectname) %(refname:short)%00")
 TYPES = ("for-each-ref", "--format=%(objecttype) %(refname:short)%00")
-NOT_OWN = ("refs/remotes/", "refs/prefetch/", "refs/tags/")
 REV_LIST = ("-c", "core.commitGraph=false", "rev-list")
 NAMED = 5
 DETACHED = "the detached HEAD"
@@ -138,14 +142,34 @@ def _tips(directory: str, refs: dict[str, tuple[str, str]]) -> list[tuple[str, s
     return tips
 
 
-def _unpushed(directory: str, refs: dict[str, tuple[str, str]]) -> list[str]:
-    tips = _tips(directory, refs)
+def _only_there(
+    directory: str,
+    tips: list[tuple[str, str]],
+    refs: dict[str, tuple[str, str]],
+    known: list[str],
+) -> list[Loss]:
+    """
+    Args:
+        directory: absolute path of a checkout.
+        tips: commits and the names of what holds them.
+        refs: those of these that are refs.
+        known: what else holds commits, as arguments for git.
+
+    Returns:
+        One loss per name whose commit nothing in known has.
+    """
     if not tips:
         return []
-    listing = [*REV_LIST, *dict(tips), "--not", "--remotes"]
+    listing = [*REV_LIST, *dict(tips), "--not", *known]
     only_here = set(_git(listing, directory).split())
     odd = _without_commit(directory, refs)
-    return [name for tip, name in tips if tip in only_here or name in odd]
+    names = [name for tip, name in tips if tip in only_here or name in odd]
+    return _named(COMMITS, names)
+
+
+def _own_refs(tree: str, refs: dict[str, tuple[str, str]]) -> list[Loss]:
+    own = {ref: found for ref, found in refs.items() if ref.startswith(PER_WORKTREE)}
+    return _only_there(tree, [*own.values()], own, [*servers(tree), "--branches"])
 
 
 def _checkout_losses(directory: str, git_dir: str, apart: list[str]) -> list[Loss]:
@@ -170,11 +194,12 @@ def _losses(directory: str, apart: list[str]) -> list[Loss]:
     refs = _refs(directory)
     mount = mounted(os.path.realpath(directory))
     return [
-        *_named(COMMITS, _unpushed(directory, refs)),
+        *_only_there(directory, _tips(directory, refs), refs, servers(directory)),
         *([Loss(STASH, None, "stashed changes")] if STASH_REF in refs else []),
         *checkout,
         *([mount] if mount else []),
         *damage(common, refs),
+        *own_damage(git_dir, refs),
         *large_files(common),
     ]
 
@@ -182,16 +207,33 @@ def _losses(directory: str, apart: list[str]) -> list[Loss]:
 def _loose(directory: str, head: str | None) -> list[Loss]:
     if head is None:
         return []
-    shared = ["--not", "--remotes", "--branches"]
-    only_here = _git([*REV_LIST, "--max-count=1", head, *shared], directory)
-    return _named(COMMITS, [DETACHED] if only_here else [])
+    known = [*servers(directory), "--branches"]
+    return _only_there(directory, [(head, DETACHED)], {}, known)
 
 
 def _worktree_losses(directory: str, tree: str, apart: list[str]) -> list[Loss]:
     owner, git_dir = _own_git_dir(tree)
     if owner != os.path.realpath(_common_dir(directory)):
         return [_unreadable(f"it belongs to the git repository {owner}")]
-    return [*_loose(tree, _head(tree)), *_checkout_losses(tree, git_dir, apart)]
+    refs = _refs(tree)
+    return [
+        *_loose(tree, _head(tree)),
+        *_own_refs(tree, refs),
+        *_checkout_losses(tree, git_dir, apart),
+        *own_damage(git_dir, refs),
+    ]
+
+
+def _recorded(directory: str, tree: Worktree) -> list[Loss]:
+    """
+    Args:
+        directory: absolute path of a working copy.
+        tree: another checkout that git lists for its repository.
+
+    Returns:
+        What git still knows of it, whatever is in its folder now.
+    """
+    return _loose(directory, tree.head if tree.branch is None else None)
 
 
 def _misplaced(directory: str) -> Loss | None:
@@ -223,10 +265,11 @@ def _judged(directory: str, read: Callable[[], list[Loss]]) -> list[Loss]:
 def _worktree_work(directory: str, tree: Worktree, apart: list[str]) -> list[Loss]:
     if not os.path.isabs(tree.path):
         return [_unreadable("git does not know the full path of this worktree")]
-    if missing(tree.path):
-        head = tree.head if tree.branch is None else None
-        return _judged(directory, partial(_loose, directory, head))
-    return _judged(tree.path, partial(_worktree_losses, directory, tree.path, apart))
+    known = _judged(directory, partial(_recorded, directory, tree))
+    if missing(tree.path) or same_place(directory, tree):
+        return known
+    there = partial(_worktree_losses, directory, tree.path, apart)
+    return list(dict.fromkeys([*known, *_judged(tree.path, there)]))
 
 
 def first_names(names: list[str]) -> str:
@@ -243,8 +286,11 @@ def first_names(names: list[str]) -> str:
 
 def _repository_losses(directory: str) -> list[Loss]:
     losses = _losses(directory, [])
-    paths = [tree.path for tree in other_checkouts(directory)]
-    return [*losses, *_named(WORKTREES, paths)]
+    others = other_checkouts(directory)
+    gone = [tree for tree in others if same_place(directory, tree)]
+    paths = [tree.path for tree in others if tree not in gone]
+    known = [loss for tree in gone for loss in _recorded(directory, tree)]
+    return [*dict.fromkeys([*losses, *known]), *_named(WORKTREES, paths)]
 
 
 def unsaved_work(directory: str) -> list[Loss]:

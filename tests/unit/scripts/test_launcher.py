@@ -11,6 +11,7 @@ from tests.support.programs import fake_programs
 
 SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
 INSTALLED = "/usr/lib/package-manager"
+LEAVES_A_MARK = Path(__file__).with_name("fake_programs") / "leaves_a_mark"
 
 RATE_LIMIT = (
     "error: unable to download 'https://api.github.com/repos/NixOS/nixpkgs/commits/x': "
@@ -134,23 +135,50 @@ class LauncherTests(unittest.TestCase):
 
         self.assertEqual(calls, [self.build, ["pkgmgr", *args]])
 
-    def test_without_nix_the_command_to_type_is_named_and_nothing_starts(self) -> None:
-        home = self.fetched.with_name("home")
-        home.mkdir()
+    def _launch_in(
+        self, home: Path, programs: dict[str, str]
+    ) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+        """
+        Args:
+            home: stands for / where the launcher looks for Nix, and for HOME.
+            programs: as fake_programs takes them.
+
+        Returns:
+            The result and the calls of the programs.
+        """
         script = self.launcher.read_text(encoding="utf-8")
         for place in ('"/nix/', '"/home/nix/'):
             script = script.replace(place, f'"{home}{place[1:]}')
         self.launcher.write_text(script, encoding="utf-8")
         bash = shutil.which("bash", path=self.path)
-        calls = fake_programs(self, dict.fromkeys(("curl", "sudo", "su"), ""))
-        programs = os.environ["PATH"]
-        Path(programs, "bash").symlink_to(bash)
+        dirname = shutil.which("dirname", path=self.path)
+        calls = fake_programs(self, programs)
+        path = os.environ["PATH"]
+        Path(path, "bash").symlink_to(bash)
+        Path(path, "dirname").symlink_to(dirname)
+        return self.launch("list", PATH=path, HOME=str(home))[0], calls()
 
-        result, _ = self.launch("list", PATH=programs, HOME=str(home))
+    def test_without_nix_the_command_to_type_is_named_and_nothing_starts(self) -> None:
+        home = self.fetched.with_name("home")
+        home.mkdir()
+
+        result, calls = self._launch_in(home, dict.fromkeys(("curl", "sudo", "su"), ""))
 
         self.assertEqual((result.returncode, result.stdout), (1, ""))
         self.assertIn("sudo make install", result.stderr)
-        self.assertEqual((calls(), list(home.iterdir())), ([], []))
+        self.assertEqual((calls, list(home.iterdir())), ([], []))
+
+    def test_the_nix_of_another_account_is_not_started(self) -> None:
+        home = self.fetched.with_name("home")
+        profile = home / "home" / "nix" / ".nix-profile" / "bin"
+        profile.mkdir(parents=True)
+        started = home / "started"
+        shutil.copy(LEAVES_A_MARK, profile / "nix")
+
+        result, _ = self._launch_in(home, {})
+
+        self.assertEqual((result.returncode, started.exists()), (1, False))
+        self.assertIn("sudo make install", result.stderr)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,9 @@ echo "[arch/package] Building Arch package (makepkg --nodeps) in an isolated bui
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
+# shellcheck source=./scripts/installation/sources.sh
+source "${SCRIPT_DIR}/../sources.sh"
+
 PKG_SRC_DIR="${PROJECT_ROOT}/packaging/arch"
 
 if [[ ! -f "${PKG_SRC_DIR}/PKGBUILD" ]]; then
@@ -19,14 +22,7 @@ trap 'rm -rf "${BUILD_ROOT}"' EXIT
 PKG_BUILD_DIR="${BUILD_ROOT}/packaging/arch"
 
 echo "[arch/package] Syncing project sources to ${BUILD_ROOT}..."
-# Keep it simple: copy everything; adjust excludes if needed later.
-rsync -a --delete \
-  --exclude '.git' \
-  --exclude '.venv' \
-  --exclude '.venvs' \
-  --exclude '__pycache__' \
-  --exclude '*.pyc' \
-  "${PROJECT_ROOT}/" "${BUILD_ROOT}/"
+copy_sources "${PROJECT_ROOT}" "${BUILD_ROOT}"
 
 if [[ ! -d "${PKG_BUILD_DIR}" ]]; then
   echo "[arch/package] ERROR: Build PKG dir missing: ${PKG_BUILD_DIR}"

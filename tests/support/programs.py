@@ -12,11 +12,27 @@ from pathlib import Path
 from typing import Any, TypeVar
 from unittest.mock import patch
 
+CALL_END = "\x1e"
 Test = TypeVar("Test", bound=Callable)
 
 needs_normal_user = unittest.skipIf(
     os.geteuid() == 0, "root passes every permission check, run it as a normal user"
 )
+
+
+def give_away(case: unittest.TestCase, folder: str | Path) -> None:
+    """
+    Args:
+        case: the test whose cleanups restore who runs it.
+        folder: a folder of the user that belongs to somebody else afterwards. Only
+            root can hand it over, so another user becomes somebody else instead.
+    """
+    if os.geteuid() == 0:
+        os.chown(folder, 12345, 12345)
+        return
+    caller = patch.object(os, "geteuid", return_value=os.geteuid() + 1)
+    caller.start()
+    case.addCleanup(caller.stop)
 
 
 def fake_programs(
@@ -30,7 +46,8 @@ def fake_programs(
 
     Returns:
         A function that reads the calls so far, each a program with its
-        arguments.
+        arguments. A program writes its call at once, so several of them can run
+        at the same time.
     """
     scratch = tempfile.TemporaryDirectory()
     case.addCleanup(scratch.cleanup)
@@ -42,7 +59,7 @@ def fake_programs(
         program = programs / name
         program.write_text(
             "#!/bin/sh\n"
-            f"{{ printf '%s\\0' {name} \"$@\"; echo; }} >> '{calls}'\n"
+            f"printf '%s\\0' {name} \"$@\" '{CALL_END}' >> '{calls}'\n"
             f"{script}\n",
             encoding="utf-8",
         )
@@ -51,7 +68,8 @@ def fake_programs(
     path.start()
     case.addCleanup(path.stop)
     return lambda: [
-        line.split("\0")[:-1] for line in calls.read_text(encoding="utf-8").splitlines()
+        call.split("\0")[:-1]
+        for call in calls.read_text(encoding="utf-8").split(f"{CALL_END}\0")[:-1]
     ]
 
 

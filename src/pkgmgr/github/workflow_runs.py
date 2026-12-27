@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import TypeVar
 
+from pkgmgr.core.git.urls import without_secrets
 from pkgmgr.core.text import visible
 
 ACTION_REQUIRED = "action_required"
@@ -78,7 +79,9 @@ def validate_owner(owner: str) -> str:
         WorkflowRunError: when ``owner`` is no valid GitHub login.
     """
     if not _OWNER.fullmatch(owner):
-        raise WorkflowRunError(f"invalid owner {owner!r}: expected a GitHub login")
+        raise WorkflowRunError(
+            f"invalid owner {without_secrets(owner)!r}: expected a GitHub login"
+        )
     return owner
 
 
@@ -99,7 +102,9 @@ def validate_repo(repo: str) -> str:
         or not _REPO_NAME.fullmatch(name)
         or name in (".", "..")
     ):
-        raise WorkflowRunError(f"invalid repository {repo!r}: expected OWNER/REPO")
+        raise WorkflowRunError(
+            f"invalid repository {without_secrets(repo)!r}: expected OWNER/REPO"
+        )
     return repo
 
 

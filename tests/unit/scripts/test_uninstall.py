@@ -12,6 +12,18 @@ ACTIVATION = (
     'if [ -d "$HOME/.venvs/pkgmgr" ]; then\n  . "$HOME/.venvs/pkgmgr/bin/activate"\n'
 )
 
+ONE_LINE = (
+    'if [ -d "${HOME}/.venvs/pkgmgr" ]; then '
+    '. "${HOME}/.venvs/pkgmgr/bin/activate"; if [ -n "${PS1:-}" ]; then '
+    'echo "Global Python virtual environment '
+    "'~/.venvs/pkgmgr' activated.\"; fi; fi\n"
+)
+OWN = (
+    'export PATH="$HOME/.venvs/pkgmgr-tools/bin:$PATH"\n'
+    '. "$HOME/.venvs/pkgmgr-tools/bin/activate"\n'
+    "alias old='ls ~/.venvs/pkgmgr'\n"
+)
+
 
 class UninstallTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -39,6 +51,14 @@ class UninstallTests(unittest.TestCase):
         for name in (".bashrc", ".zshrc"):
             self.assertEqual((self.home / name).read_text(encoding="utf-8"), KEPT)
         self.assertFalse((self.home / ".venvs" / "pkgmgr").exists())
+
+    def test_lines_that_pkgmgr_did_not_write_stay(self) -> None:
+        shell = self.home / ".bashrc"
+        shell.write_text(KEPT + ONE_LINE + OWN, encoding="utf-8")
+
+        self._uninstall()
+
+        self.assertEqual(shell.read_text(encoding="utf-8"), KEPT + OWN)
 
     def test_a_shell_file_that_is_a_link_stays_one(self) -> None:
         target = self.home / "dotfiles"

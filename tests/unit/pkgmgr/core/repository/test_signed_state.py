@@ -136,10 +136,44 @@ class NewestSignedStateTests(unittest.TestCase):
 
     def test_a_commit_inside_a_branch_does_not_count(self) -> None:
         self.history.merge("feature", self.key)
-        inside = git(self.history.repo, "rev-parse", "feature")
-        self.history.tag("v1.0.0", self.key, inside)
 
         self.assertEqual(self._newest(), SignedState(self.base, 1))
+
+    def test_a_merge_cannot_lead_back_to_an_older_version(self) -> None:
+        old = self.history.commit("old", self.key)
+        self.history.tag("v1.9.0", self.key)
+        self.history.commit("new", self.key)
+        self.history.tag("v1.10.0", self.key)
+        self.history.commit("later")
+        git(self.history.repo, "checkout", "-b", "swapped", old)
+        git(self.history.repo, "merge", "--no-ff", "-m", "Merge main", "main")
+
+        with self.assertRaisesRegex(GitBaseError, "v1.9.0.*v1.10.0.*step back"):
+            self._newest()
+
+    def test_a_merged_fix_of_an_older_version_leaves_the_state(self) -> None:
+        self.history.commit("old", self.key)
+        git(self.history.repo, "branch", "fix")
+        newest = self.history.commit("new", self.key)
+        self.history.tag("v2.0.0", self.key)
+        git(self.history.repo, "checkout", "fix")
+        git(self.history.repo, "commit", "--allow-empty", "-m", "fix")
+        self.history.tag("v1.0.1", self.key)
+        git(self.history.repo, "checkout", "main")
+        git(self.history.repo, "merge", "--no-ff", "-m", "Merge fix", "fix")
+
+        self.assertEqual(self._newest(), SignedState(newest, 1, "v2.0.0"))
+
+    def test_only_a_version_of_the_owner_in_this_history_stops(self) -> None:
+        self.history.tag("v1.0.0", self.key)
+        self.history.merge("feature")
+        self.history.tag("v8.0.0", self.foreign, "feature")
+        git(self.history.repo, "checkout", "-b", "elsewhere")
+        self.history.commit("elsewhere")
+        self.history.tag("v9.0.0", self.key)
+        git(self.history.repo, "checkout", "main")
+
+        self.assertEqual(self._newest(), SignedState(self.base, 1, "v1.0.0"))
 
     def test_a_foreign_signature_does_not_count_with_and_without_its_key(self) -> None:
         self.history.commit("foreign", self.foreign)

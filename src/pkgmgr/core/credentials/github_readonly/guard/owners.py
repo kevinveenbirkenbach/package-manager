@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 import urllib.parse
 
+from pkgmgr.core.git.urls import without_secrets
+
 from ..gh import HOST
 from .args import (
     OTHER_REPO_FLAGS,
@@ -167,8 +169,8 @@ def _api_owners(endpoints: list[str]) -> tuple[list[tuple[str, str]], str]:
             return named, "gh api graphql may read any owner, which cannot be proven"
         if _climbs(endpoint) or not (match or API_OWNER_FREE.match(endpoint)):
             return named, (
-                f"cannot tell which owner the gh api path {endpoint} reads: use a "
-                "repos/OWNER/..., orgs/OWNER/... or users/OWNER/... path"
+                f"cannot tell which owner the gh api path {without_secrets(endpoint)} "
+                "reads: use a repos/OWNER/..., orgs/OWNER/... or users/OWNER/... path"
             )
         if match and match.group("owner") not in OWNER_PLACEHOLDERS:
             named.append((match.group("owner"), f"the api path {endpoint}"))
@@ -281,8 +283,8 @@ def _refusal(gh_args: list[str]) -> str:
     if command in CROSS_OWNER_COMMANDS:
         return f"gh {command} reads across owners, so no owner token fits it"
     return (
-        f"pkgmgr cannot tell which owner gh {command} reads, or whether it shows or "
-        "changes the stored token or starts another program. Only these commands "
+        f"pkgmgr cannot tell which owner gh {without_secrets(command)} reads, or "
+        "whether it shows or changes the stored token or starts another program. Only these commands "
         f"run: {', '.join(COMMANDS)}"
     )
 

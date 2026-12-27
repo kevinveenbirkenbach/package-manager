@@ -24,8 +24,9 @@ class PublishOutcomeTests(unittest.TestCase):
     def setUp(self):
         self.root = isolated_root(self, AUTHOR)
         self.repos = repositories_of("acme", "one", "two")
-        for name in ("one", "two"):
+        for name, repo in zip(("one", "two"), self.repos):
             pypi_checkout(self._path(name))
+            repo["mirrors"] = {"pypi": f"https://pypi.org/project/{name}/"}
 
     def _path(self, name):
         return Path(self.root, "github.com", "acme", name)

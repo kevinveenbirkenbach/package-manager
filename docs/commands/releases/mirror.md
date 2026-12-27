@@ -114,6 +114,11 @@ pkgmgr mirror visibility public mytool
 `visibility` sets the visibility of the remote repository behind every git
 mirror. Making a repository public publishes its whole history.
 
+`provision` and `visibility` take only an address of one owner and one
+repository, such as `https://git.example.org/me/tool.git`, and name host, owner
+and repository in what they print. A host with other letters than a to z needs
+its `xn--` form.
+
 ## API tokens
 
 `provision` and `visibility` need an API token for the provider. pkgmgr

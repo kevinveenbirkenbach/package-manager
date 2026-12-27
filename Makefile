@@ -1,7 +1,7 @@
 .PHONY: install uninstall \
         build build-no-cache build-no-cache-all build-missing \
 		delete-volumes purge \
-        test test-unit test-e2e test-integration test-env-virtual test-env-nix \
+        test test-unit test-e2e test-integration test-docker test-env-virtual test-env-nix \
         lint \
 		setup setup-venv setup-nix
 
@@ -72,6 +72,9 @@ lint:
 # Test targets (delegated to scripts/test)
 # ------------------------------------------------------------
 
+test-docker:
+	@bash scripts/test/test-host.sh tests/docker
+
 test-unit: build-missing
 	@bash scripts/test/test-unit.sh
 
@@ -88,7 +91,7 @@ test-env-nix: build-missing
 	@bash scripts/test/test-env-nix.sh
 
 # Combined test target for local + CI (lint + unit + integration + e2e)
-test: lint test-env-virtual test-unit test-integration test-e2e
+test: lint test-env-virtual test-unit test-integration test-docker test-e2e
 
 delete-volumes: 
 	@docker volume rm "pkgmgr_nix_store_${PKGMGR_DISTRO}" "pkgmgr_nix_cache_${PKGMGR_DISTRO}" || echo "No volumes to delete."

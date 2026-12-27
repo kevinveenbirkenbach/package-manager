@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,17 @@ except ImportError as exc:  # pragma: no cover
     _JINJA_IMPORT_ERROR = exc
 else:
     _JINJA_IMPORT_ERROR = None
+
+
+def _toml_text(value: str) -> str:
+    """
+    Args:
+        value: any text.
+
+    Returns:
+        It as a quoted TOML string.
+    """
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def _partial(path: str) -> str:
@@ -126,6 +138,7 @@ class TemplateRenderer:
             ),
             keep_trailing_newline=True,
         )
+        env.filters["toml"] = _toml_text
 
         for root, _, files in os.walk(self.templates_dir):
             for fn in files:

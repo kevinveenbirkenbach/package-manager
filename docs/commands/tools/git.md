@@ -71,7 +71,8 @@ instead of the newest commit, and names how many newer commits it left out.
 They arrive with the next release. When the working copy has that state
 already, `pull` says so and changes nothing. It never goes back. git brings no
 new tags when you name a branch, as in `-a origin main`, so a release that only
-its tag signs is not seen then.
+its tag signs is not seen then. Without any signed version `pull` merges nothing,
+asks nothing and exits 1, also with `--no-verification`.
 
 When the pull of such a repository rebases and the server dropped commits that
 your branch still has, it stops, because a rebase would bring them back. The
@@ -156,7 +157,7 @@ When the entry pins keys and no commit, `clone` checks out the
 judges the commits first, so nothing of a newer one is checked out. A fresh
 merge arrives with the next release. A `shallow` clone fetches the whole
 history when its newest commit is not signed. Without a signed version the
-clone is removed again and the exit code is 1.
+clone is removed again and the exit code is 1, also with `--no-verification`.
 
 When the entry pins a commit, pkgmgr compares the clone with it, unless
 `--no-verification` is given. When it does not match, pkgmgr asks. Without a
