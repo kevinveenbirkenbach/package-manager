@@ -14,8 +14,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: [arch, debian, ubuntu, fedora]
+        distro: [debian, ubuntu, fedora]
         include:
+          - distro: arch
+            folder: every_distro
+          - distro: arch
+            folder: only_arch
+            job: arch, only_arch
           - distro: centos
             folder: every_distro
           - distro: centos

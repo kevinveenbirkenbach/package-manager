@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pkgmgr.core.credentials.github_readonly.checks.repos import (
@@ -48,7 +48,7 @@ COMMAND = ("credentials", "github-readonly")
 
 
 def expires_in(days: float) -> str:
-    moment = datetime.now(timezone.utc) + timedelta(days=days)
+    moment = datetime.now(UTC) + timedelta(days=days)
     return moment.strftime("%Y-%m-%d %H:%M:%S UTC")
 
 

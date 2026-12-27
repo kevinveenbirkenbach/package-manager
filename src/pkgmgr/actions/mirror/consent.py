@@ -4,11 +4,23 @@ import sys
 from dataclasses import replace
 
 from pkgmgr.core.git.queries import get_config_values
-from pkgmgr.core.git.urls import api_repository, looks_like_git_remote, redact_urls
+from pkgmgr.core.git.urls import (
+    api_repository,
+    looks_like_git_remote,
+    redact_urls,
+    shown_in_full,
+)
 from pkgmgr.core.prompt import confirmed
+from pkgmgr.core.text import visible
 
 from .git_remote import build_default_ssh_url
-from .types import MirrorMap, RepoMirrorContext, Repository, git_mirrors_only
+from .types import (
+    MirrorMap,
+    RepoMirrorContext,
+    Repository,
+    UnclearAddressError,
+    git_mirrors_only,
+)
 
 
 def _replaced(ctx: RepoMirrorContext, name: str) -> str:
@@ -49,6 +61,21 @@ def _only_in_file(repo: Repository, ctx: RepoMirrorContext) -> MirrorMap:
     return {name: url for name, url in listed.items() if not chosen(name, url)}
 
 
+def _refuse_unclear(mirrors: MirrorMap) -> None:
+    """
+    Raises:
+        UnclearAddressError: A question could not show where one of them leads.
+    """
+    for name, url in mirrors.items():
+        if not shown_in_full(url):
+            raise UnclearAddressError(
+                f"mirror {visible(name)}: {visible(redact_urls(url))} does not show "
+                "where it leads, so nothing was done with it. Only the MIRRORS file "
+                "names it, and everybody who can change the repository can change "
+                "that file. Use the plain form 'https://HOST/OWNER/NAME.git' there."
+            )
+
+
 def agreed(
     repo: Repository, ctx: RepoMirrorContext, question: str, preview: bool
 ) -> RepoMirrorContext:
@@ -65,10 +92,14 @@ def agreed(
 
     Returns:
         ctx, or after a no a copy whose MIRRORS file lacks these mirrors.
+
+    Raises:
+        UnclearAddressError: The question could not show where one of them leads.
     """
     unknown = _only_in_file(repo, ctx)
     if not unknown:
         return ctx
+    _refuse_unclear(unknown)
     print(f"Only the MIRRORS file of {ctx.identifier} names these mirrors:")
     for name, url in unknown.items():
         declared = redact_urls(_replaced(ctx, name))

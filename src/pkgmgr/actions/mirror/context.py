@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import Callable
+from collections.abc import Callable
 
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.repository.dir import resolve_repo_dir

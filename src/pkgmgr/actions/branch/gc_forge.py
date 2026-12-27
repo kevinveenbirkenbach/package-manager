@@ -9,16 +9,20 @@ from pkgmgr.actions.branch.default_ref import ALWAYS_PROTECTED
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 from pkgmgr.core.credentials.types import CredentialError
 from pkgmgr.core.git.urls import parse_repo_from_git_url
+from pkgmgr.core.remote_provisioning.github_rules import (
+    GITHUB_API,
+    GITHUB_HOST,
+    LEFT_OUT,
+    api_headers,
+    bypass_mode,
+)
 from pkgmgr.core.remote_provisioning.http.client import HttpClient
 from pkgmgr.core.remote_provisioning.http.errors import HttpError
 
-GITHUB_HOST = "github.com"
-GITHUB_API = "https://api.github.com"
 PAGE_SIZE = 100
 TIMEOUT_S = 10
 BUDGET_S = 60
 ALL_BRANCHES = "~ALL"
-LEFT_OUT = ("always", "exempt")
 RULES_QUERY = """query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     refs(refPrefix: "refs/heads/", first: 100, after: $after) {
@@ -245,9 +249,7 @@ def _left_open(
         passed = set()
         for number in _general(found):
             _check_budget(deadline)
-            url = f"{GITHUB_API}/repos/{slug[0]}/{slug[1]}/rulesets/{number}"
-            resp = http.request_json("GET", url, headers=headers)
-            if json.loads(resp.text)["current_user_can_bypass"] in LEFT_OUT:
+            if bypass_mode(http, headers, slug, number) in LEFT_OUT:
                 passed.add(number)
         return {
             name
@@ -349,11 +351,7 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
     facts = ForgeFacts()
     http = HttpClient(timeout_s=TIMEOUT_S)
     deadline = time.monotonic() + BUDGET_S
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "pkgmgr",
-    }
+    headers = api_headers(token)
     for owner, name in slugs:
         try:
             facts.add(_repository_facts(http, headers, (owner, name), deadline))

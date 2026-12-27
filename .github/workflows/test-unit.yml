@@ -30,10 +30,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.x"]
+        python: ["3.11", "3.x"]
         suite: [tests/unit]
         include:
-          - {python: "3.9", suite: tests/integration}
+          - {python: "3.11", suite: tests/integration}
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,7 +47,9 @@ jobs:
           check-latest: true
 
       - name: 📝 Install the Markdown linter that the tests start
-        run: npm install --global --ignore-scripts markdownlint-cli2@0.18.1
+        run: |
+          npm ci --ignore-scripts --prefix scripts/test/host
+          echo "${PWD}/scripts/test/host/node_modules/.bin" >> "${GITHUB_PATH}"
 
       - name: 🧪 Run ${{ matrix.suite }}
         env:

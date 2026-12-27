@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import functools
 import importlib
-import importlib.util
 import os
 import shutil
 import tempfile
@@ -83,17 +82,6 @@ def needs_programs(*names: str) -> Callable[[Test], Test]:
         a program is missing, because a skip would leave the run green.
     """
     return _needs([name for name in names if shutil.which(name) is None])
-
-
-def needs_module(name: str) -> Callable[[Test], Test]:
-    """
-    Args:
-        name: the Python module that the test imports.
-
-    Returns:
-        The decorator of needs_programs, for a module.
-    """
-    return _needs([] if importlib.util.find_spec(name) else [name])
 
 
 def _needs(missing: list[str]) -> Callable[[Test], Test]:

@@ -19,6 +19,9 @@ build/
 venv/
 .venvs/
 
+# Packages of the tests without a container
+scripts/test/host/node_modules/
+
 # Editor/OS noise
 .vscode/
 .idea/

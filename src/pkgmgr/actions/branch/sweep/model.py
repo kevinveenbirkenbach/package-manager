@@ -4,19 +4,18 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Optional, Union
 
 from ..gc_forge import ForgeFacts
 
 Registrations = tuple[str, dict[str, list[str]]]
-Tracking = tuple[Optional[str], Optional[int], Optional[int], bool]
+Tracking = tuple[str | None, int | None, int | None, bool]
 Snapshot = tuple[
     dict[str, str],
     dict[str, dict[str, str]],
     dict[int, str],
     dict[str, Tracking],
     Registrations,
-    Callable[[], Union[dict[str, list[str]], Exception]],
+    Callable[[], dict[str, list[str]] | Exception],
 ]
 
 # PROC_PID_INIT_INO: only the initial PID namespace sees every process of the host.

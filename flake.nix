@@ -32,7 +32,7 @@
         rec {
           pkgmgr = pyPkgs.buildPythonApplication {
             pname   = "package-manager";
-            version = "2.26.0";
+            version = "2.27.0";
 
             # Use the git repo as source
             src = ./.;
@@ -124,9 +124,6 @@
           tests = pkgs.mkShell {
             inputsFrom = [ self.devShells.${system}.default ];
             packages = [ pkgs.curl pkgs.gnumake pkgs.markdownlint-cli2 ];
-            shellHook = ''
-              export PYTHONPATH="$PYTHONPATH:${python.pkgs.tomli}/${python.sitePackages}"
-            '';
           };
         }
       );

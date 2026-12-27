@@ -15,9 +15,9 @@ import argparse
 import io
 import os
 import unittest
+from collections.abc import Callable
 from contextlib import redirect_stderr
 from types import SimpleNamespace
-from typing import Callable
 from unittest.mock import ANY, call, patch
 
 from pkgmgr.actions.mirror.io import MirrorsFileError

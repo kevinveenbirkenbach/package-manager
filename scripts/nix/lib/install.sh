@@ -12,16 +12,20 @@ PKGMGR_NIX_INSTALL_SH=1
 install_nix_with_retry() {
   local mode="$1"
   local run_as="${2:-}"
-  local installer elapsed=0 mode_flag
+  local installer elapsed=0
+  local options=()
 
   case "$mode" in
-    daemon)    mode_flag="--daemon" ;;
-    no-daemon) mode_flag="--no-daemon" ;;
+    daemon)    options=(--daemon) ;;
+    no-daemon) options=(--no-daemon) ;;
     *)
       echo "[init-nix] ERROR: Invalid mode '$mode' (expected 'daemon' or 'no-daemon')."
       exit 1
       ;;
   esac
+  if [[ -v PKGMGR_BUILDS_IMAGE ]]; then
+    options+=(--no-channel-add)
+  fi
 
   installer="$(mktemp -t nix-installer.XXXXXX)"
   chmod 0644 "$installer"
@@ -53,11 +57,11 @@ install_nix_with_retry() {
   fi
 
   if [[ -n "$run_as" ]]; then
-    echo "[init-nix] Running installer as user '$run_as' ($mode_flag)..."
-    su - "$run_as" -s /bin/bash -c "bash -lc \"sh '$installer' $mode_flag\""
+    echo "[init-nix] Running installer as user '$run_as' (${options[*]})..."
+    su - "$run_as" -s /bin/bash -c "bash -lc \"sh '$installer' ${options[*]}\""
   else
-    echo "[init-nix] Running installer as current user ($mode_flag)..."
-    sh "$installer" "$mode_flag"
+    echo "[init-nix] Running installer as current user (${options[*]})..."
+    sh "$installer" "${options[@]}"
   fi
 
   rm -f "$installer"

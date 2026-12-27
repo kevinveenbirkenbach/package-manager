@@ -83,6 +83,18 @@ image, replace the pinned one for a local build:
 BASE_IMAGE=<image> PKGMGR_DISTRO=debian make build
 ```
 
+## Nix in the images
+
+The images hold Nix, but no channel of nixpkgs, so `<nixpkgs>` names nothing
+there. pkgmgr takes its packages from the flake of a repository and needs none.
+Arch images never had one. In a running container this adds it:
+
+```bash
+bin="$(dirname "$(readlink -f "$(command -v nix)")")"
+"${bin}/nix-channel" --add https://channels.nixos.org/nixpkgs-unstable nixpkgs
+"${bin}/nix-channel" --update
+```
+
 ## Running an image
 
 ```bash

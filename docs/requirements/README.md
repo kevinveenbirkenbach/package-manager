@@ -7,6 +7,7 @@ One feature per document, numbered in order of creation.
 - [001 - Declarative GitHub repository configuration](001-repo-configure.md)
 - [005 - A release goes through a pull request](005-release-through-a-pull-request.md)
 - [006 - End-to-end tests in six minutes](006-end-to-end-tests-in-six-minutes.md)
+- [014 - A release is finished on a branch of its own](014-a-release-is-finished-on-its-own-branch.md)
 
 ## Done
 

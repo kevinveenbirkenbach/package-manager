@@ -13,6 +13,28 @@ updates:
     labels:
       - "dependencies"
 
+  - package-ecosystem: "uv"
+    directory: "/scripts/test/host"
+    schedule:
+      interval: "weekly"
+    groups:
+      test-python:
+        applies-to: version-updates
+        patterns: ["*"]
+    labels:
+      - "dependencies"
+
+  - package-ecosystem: "npm"
+    directory: "/scripts/test/host"
+    schedule:
+      interval: "weekly"
+    groups:
+      test-node:
+        applies-to: version-updates
+        patterns: ["*"]
+    labels:
+      - "dependencies"
+
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

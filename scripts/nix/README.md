@@ -37,7 +37,8 @@ The entry point sources small, focused modules from *scripts/nix/lib/*:
 - *symlinks.sh*: user/global symlink helpers for stable `nix` discovery
 - *users.sh*: build group/users and container ownership/perms helpers
 - *install.sh*: installer download + retry logic, checksum check and execution
-  helpers
+  helpers. With `PKGMGR_BUILDS_IMAGE` set the installer adds no channel of
+  nixpkgs: pkgmgr reads none, and an image would keep its half gigabyte
 
 Each library file includes a simple guard to prevent double-sourcing.
 

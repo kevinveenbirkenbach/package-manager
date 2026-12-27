@@ -92,6 +92,46 @@ first update took 114 seconds on CentOS and the development shell 15.
 In run 51663972855 the two slowest end-to-end jobs were CentOS with 368 seconds
 and Arch with 358. The first criterion below is therefore not met yet.
 
+## Where the minutes went on 2026-12-26 and 2026-12-27
+
+The last three green runs with end-to-end jobs. Runs 52006519420 and 52076958134
+had version 2.25.0, run 52095618338 had 2.26.0.
+
+| Seconds of the job | 52006519420 | 52076958134 | 52095618338 |
+| --- | --- | --- | --- |
+| *arch* | 383 | 398 | 409 |
+| *centos* | 273 | 304 | 342 |
+| *centos, only_centos* | 383 | 290 | 471 |
+| *debian* | 311 | 298 | 447 |
+| *ubuntu* | 321 | 285 | 421 |
+| *fedora* | 211 | 244 | 425 |
+
+The slowest jobs of each run, step by step:
+
+| Seconds | arch, 52006519420 | only_centos, 52006519420 | arch, 52076958134 | only_centos, 52095618338 |
+| --- | --- | --- | --- | --- |
+| Start and checkout | 4 | 10 | 4 | 3 |
+| Image build | 48 | 68 | 53 | 66 |
+| of it the channel of nixpkgs | none | 23 | none | 24 |
+| of it the export of the image | 4 | 10 | 4 | 13 |
+| Package of the checkout | 56 | 25 | 57 | 25 |
+| Development shell | 15 | 9 | 16 | 9 |
+| The slowest test | 257 | 267 | 264 | 366 |
+| End | 3 | 4 | 4 | 2 |
+| **Whole job** | **383** | **383** | **398** | **471** |
+
+- Every job waits for one test, *update --all*. On empty folders it
+  clones 58 repositories, makes 18 virtual environments and runs *pip install* 22
+  times, one after the other. *only_centos* does that by *nix run* (201, 151 and
+  291 seconds) and updates it with the installed command (57, 44 and 68).
+- The installer of Nix loads a channel of nixpkgs, 96,000 files that pkgmgr never
+  reads. That took 8 to 28 seconds in each image but the one of Arch, and the
+  export of the image had to carry it.
+- Arch runs three suites and the first start side by side on four cores. Its
+  package takes twice as long as in *only_centos*, which runs alone.
+- In run 52095618338 all jobs were slow: the same *update --all* took 229 to 305
+  seconds on the five distributions, against 134 to 257 in run 52006519420.
+
 ## What the unit and integration tests skipped
 
 Both suites in the Arch container, tests that ran and tests that were skipped.
@@ -143,6 +183,28 @@ of all.
    installs a copy of the package into a new environment, so that the installed
    pkgmgr of the caller and the checkout stay as they are.
 
+## Decisions of 2026-12-27 (taken without a question, open for the review)
+
+1. **An image holds no channel of nixpkgs**: the installer of Nix gets
+   *--no-channel-add* while an image is built. A real build of the image of
+   CentOS took 29 seconds instead of 69 outside GitHub, and the image has 957 MB
+   instead of 1.62 GB. On a computer nothing changes. Rejected: only in the
+   images of the tests (they would test something else than what is published).
+2. **Arch gets two jobs** like CentOS: *every_distro* and *only_arch*, each on a
+   machine of its own. The job of *every_distro* keeps the name *(arch)*. Until
+   the owner adds *test-e2e / test-e2e (arch, only_arch)* to the required checks,
+   a red one does not stop a merge.
+3. **Python 3.11 is the oldest one**, no longer 3.9. The owner decided on
+   2026-12-27 to follow what Infinito.Nexus supports: it asks for 3.11, and
+   CentOS Stream 10 brings 3.12. So the jobs of decision 5 are named
+   *(3.11, tests/unit)*, *(3.11, tests/integration)* and *(3.x, tests/unit)*.
+4. **The first criterion stays open.** In a run like 52006519420 both changes
+   together should bring the slowest job below 360 seconds, which only a run on
+   GitHub proves. In an hour like that of run 52095618338 they are not enough:
+   the two updates of *only_centos* alone took 359 seconds there. Rejected:
+   *update --all* over fewer repositories, or its two halves on two machines (the
+   installed command would no longer update what *nix run* installed).
+
 ## Acceptance Criteria
 
 - [ ] The slowest end-to-end job takes at most six minutes:
@@ -163,7 +225,7 @@ of all.
       *tests/e2e/test_new.py*, then with *tests/e2e/only_arch/new/test_new.py*,
       or *python3 -m unittest tests.unit.scripts.test_e2e_script* without Docker.
 
-With the decisions above there are six end-to-end jobs, not five:
+With the decisions above there are seven end-to-end jobs, not five:
 
 - [x] The log of each test run ends with *Skipped tests:* and names every
       skipped test with its reason: *make test-unit* and
@@ -177,13 +239,16 @@ With the decisions above there are six end-to-end jobs, not five:
       distribution run each of its end-to-end suites once, and
       *remember-tree* waits for every test job:
       *python3 -m unittest tests.unit.scripts.test_ci_runs_every_test*.
-- [x] The unit tests pass on Python 3.9 and on the newest released version,
+- [x] The unit tests pass on the oldest Python that *pyproject.toml* names
+      (3.9 then, 3.11 since version 2.27.0) and on the newest released version,
       which was 3.15.3 when this was written: the jobs *test-python*, or
       *bash scripts/test/test-host.sh tests/unit* with each of them.
 - [ ] The integration tests pass there too:
       *bash scripts/test/test-host.sh tests/integration* with each of them. A
-      job runs this on 3.9 only. Both suites need *curl*, *git*, *gpg*, *jq*,
-      *make*, *ssh-keygen* and *markdownlint-cli2*.
+      job runs this on the oldest one only. Both suites need *curl*, *git*,
+      *gpg*, *jq*, *make*, *ssh-keygen* and *markdownlint-cli2*.
+      On 2026-12-27 they passed by this command on 3.15.3 and on 3.9.25, with git
+      2.51.2 and outside GitHub, and none was skipped.
 
 ## Decisions of 2026-12-26 (operator-confirmed 2026-12-27)
 

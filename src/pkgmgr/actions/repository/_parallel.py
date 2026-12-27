@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Callable
+from typing import Any
 
 from pkgmgr.core.repository.dir import resolve_repo_dir, warn_not_cloned
 from pkgmgr.core.repository.identifier import get_repo_identifier

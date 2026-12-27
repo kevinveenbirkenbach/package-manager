@@ -51,7 +51,10 @@ me.
    the commands that still bring the commit to main. *pkgmgr push* needs no stop
    of its own, because nothing else has happened when git refuses it. Rejected:
    asking GitHub before every release (only an admin may read the protection of
-   a branch).
+   a branch). Changed on 2026-12-27, 08:06 UTC, in message d5758ec0371d4f0c: the
+   one-step release asks GitHub for the rulesets of the branch and stops when
+   they take changes only through a pull request and the user may not bypass
+   them.
 7. **The one-step release stays** for repositories without the rule, and for a
    branch that a pull request brings to main afterwards. The tag of such a
    branch is online before its checks ran, which the two steps avoid.

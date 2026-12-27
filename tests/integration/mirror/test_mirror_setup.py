@@ -146,6 +146,50 @@ class MirrorSetupTests(MirrorCase):
         self.assertEqual(self._origin()["url"], [GITHUB])
         self.assertFalse((self.repo.parent / "later").exists())
 
+    def test_an_address_that_the_question_cannot_show_is_not_used(self) -> None:
+        for address in (
+            "https://github.com/me/proj;key=/../../other/proj.git",
+            "https://github.com/me/proj/../../other/proj.git",
+            "https://github.com/me/proj/%2e%2e/%2e%2e/other/proj.git",
+            "https://me:secret@elsewhere.example/x@y/proj.git",
+            "https://elsewhere.example/me/proj?key=x.git",
+            "git@elsewhere.example:me/proj;key=x.git",
+            "ssh://git@elsewhere.example/me/../other/proj.git",
+            "ssh://git@elsewhere.example/me/proj?/../../other/proj.git",
+            "ssh://git@elsewhere.example/me/proj#/../../other/proj.git",
+        ):
+            for options in ((), ("--preview",)):
+                with self.subTest(address=address, options=options):
+                    (self.repo / "MIRRORS").write_text(f"origin {address}\n", "utf-8")
+
+                    code, out, err = self._setup("y\n", *options)
+
+                    self.assertEqual(code, 1)
+                    self.assertNotIn("[y/N]", out)
+                    self.assertIn("does not show where it leads", err)
+                    self.assertEqual(self._origin(), UNSET)
+
+    def test_a_login_in_an_address_does_not_hide_where_it_leads(self) -> None:
+        for login in ("me", "me:secret", "me%40corp:se%2Fcret", "git@corp:secret"):
+            with self.subTest(login=login):
+                address = f"https://{login}@elsewhere.example/me/proj.git"
+                (self.repo / "MIRRORS").write_text(f"origin {address}\n", "utf-8")
+
+                code, out, _ = self._setup("n\n")
+
+                self.assertEqual(code, 1)
+                self.assertIn("https://***@elsewhere.example/me/proj.git", out)
+                self.assertIn("[y/N]", out)
+
+    def test_an_address_of_the_config_needs_no_plain_form(self) -> None:
+        address = "https://me:secret@forge.example/~me@corp/proj.git"
+        self.entry["mirrors"] = {"origin": address}
+        (self.repo / "MIRRORS").write_text(f"origin {address}\n", encoding="utf-8")
+
+        self.assertEqual(self._setup()[0], 0)
+
+        self.assertEqual(self._origin(), {"url": [address], "pushurl": [address]})
+
     def test_a_password_in_an_address_is_never_shown(self) -> None:
         self.entry["mirrors"] = {"origin": "https://me:hunter2@github.com/me/one.git"}
         text = "backup https://me:hunter2@github.com/me/two.git\n"

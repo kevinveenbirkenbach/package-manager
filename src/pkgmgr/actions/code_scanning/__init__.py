@@ -14,7 +14,7 @@ import shutil
 import subprocess
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pkgmgr.github.workflow_runs import WorkflowRunError, validate_repo
@@ -128,11 +128,11 @@ def download_code_scanning(
     repo_name = repo.rstrip("/").split("/")[-1]
 
     if output_dir is None:
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
         output_dir = os.path.join("/tmp", repo_name, "code-scanner", timestamp)
     output_dir = os.path.abspath(os.path.expanduser(output_dir))
     os.makedirs(output_dir, exist_ok=True)
-    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    generated_at = datetime.now(UTC).isoformat(timespec="seconds")
 
     alerts = _fetch_json(
         f"repos/{repo}/code-scanning/alerts",

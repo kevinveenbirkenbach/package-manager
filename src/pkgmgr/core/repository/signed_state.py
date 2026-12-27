@@ -120,13 +120,43 @@ def _first_signed(
     return None
 
 
-def _refuse_step_back(
+def lost_versions(repo_dir: str, before: str, tip: str) -> list[AnnotatedTag]:
+    """
+    Args:
+        repo_dir: Directory of the checkout.
+        before: A state of the main branch.
+        tip: The commit of a version that was finished on a branch of its own.
+
+    Returns:
+        The versions that the state contains and the tip does not.
+    """
+    lost = set(run(["rev-list", before, f"^{tip}", "--"], cwd=repo_dir).split())
+    return [tag for tag in _version_tags(repo_dir) if tag.commit in lost]
+
+
+def _before_merge(repo_dir: str, commit: str, merged: str) -> str:
+    """
+    Args:
+        repo_dir: Directory of the checkout.
+        commit: The newest commit of the branch.
+        merged: A commit that a merge brought into it.
+
+    Returns:
+        The last state of the branch without that commit.
+    """
+    path = ["rev-list", "--ancestry-path", commit, f"^{merged}", "--"]
+    after = set(run(path, cwd=repo_dir).split())
+    states = run(["rev-list", "--first-parent", commit, "--"], cwd=repo_dir)
+    return next(state for state in states.split() if state not in after)
+
+
+def _with_merged_version(
     repo_dir: str,
     commit: str,
     keys: list[str],
     tags: list[AnnotatedTag],
     state: SignedState,
-) -> None:
+) -> SignedState:
     """
     Args:
         repo_dir: As newest_signed_state takes it.
@@ -135,26 +165,45 @@ def _refuse_step_back(
         tags: What _version_tags gives.
         state: What _first_signed found.
 
+    Returns:
+        The highest signed version that a merge above the state brings in, when
+        it goes on from the state, as a release that was finished on a branch of
+        its own does; else the state.
+
     Raises:
-        StepBackError: The highest signed version in the history of the commit is
-            not in the history of the state, as after a merge that names an old
-            version as its first parent.
+        StepBackError: That version lacks commits of the state, or a signed
+            version that the branch had before the merge, so it would be a step
+            back.
         GitBaseError: As newest_signed_state.
     """
     kept = set(run(["rev-list", state.commit, "--"], cwd=repo_dir).split())
     beyond = ["rev-list", commit, f"^{state.commit}", "--"]
     left_out = set(run(beyond, cwd=repo_dir).split())
     for tag in tags:
-        if tag.commit in kept | left_out and _is_tag_signed(repo_dir, tag, keys):
-            if tag.commit in kept:
-                return
+        if tag.commit not in kept | left_out or not _is_tag_signed(repo_dir, tag, keys):
+            continue
+        if tag.commit in kept:
+            return state
+        missing = ["rev-list", "--max-count=1", state.commit, f"^{tag.commit}", "--"]
+        lacking = [state.name()] if run(missing, cwd=repo_dir) else []
+        before = _before_merge(repo_dir, commit, tag.commit)
+        lacking += [
+            lost.name
+            for lost in lost_versions(repo_dir, before, tag.commit)
+            if lost.commit != state.commit and _is_tag_signed(repo_dir, lost, keys)
+        ]
+        if lacking:
             raise StepBackError(
                 f"The newest signed state is {state.name()}, but a merge above it "
-                f"brings in the higher signed version {tag.name}. Taking the state "
-                "would be a step back, so pkgmgr takes nothing, also not with "
-                "--no-verification. The owner has to sign a version of the branch "
-                "as it is now."
+                f"brings in the higher signed version {tag.name}, which lacks commits "
+                f"of {', '.join(lacking)}. Taking one of them would be a step back, "
+                "so pkgmgr takes nothing, also not with --no-verification. The owner "
+                "has to sign a version of the branch as it is now."
             )
+        newer = ["--count", "--first-parent", commit, f"^{tag.commit}", "--"]
+        count = int(run(["rev-list", *newer], cwd=repo_dir))
+        return SignedState(tag.commit, count, tag.name)
+    return state
 
 
 def newest_signed_state(
@@ -168,19 +217,20 @@ def newest_signed_state(
 
     Returns:
         The first commit that counts among this one and its first parents, the
-        former states of the branch; None when none counts. The search ends
-        there, so gpg reads no older commit signature.
+        former states of the branch, or a higher signed version that goes on from
+        it and was merged later; None when no former state counts. The search
+        ends there, so gpg reads no older commit signature.
 
     Raises:
-        GitBaseError: As _is_signed and _refuse_step_back, or git could not list
-            the commits or tags.
+        GitBaseError: As _is_signed and _with_merged_version, or git could not
+            list the commits or tags.
     """
     if not commit:
         return None
     tags = _version_tags(repo_dir)
     state = _first_signed(repo_dir, commit, keys, tags)
     if state is not None and state.left_out:
-        _refuse_step_back(repo_dir, commit, keys, tags, state)
+        return _with_merged_version(repo_dir, commit, keys, tags, state)
     return state
 
 
@@ -200,10 +250,14 @@ def fetch_signed_state(
     Raises:
         GitBaseError: As newest_signed_state, or the fetch failed.
     """
-    state = newest_signed_state(repo_dir, commit, keys)
-    if state is not None and not state.left_out:
-        return state
-    if run(["rev-parse", "--is-shallow-repository"], cwd=repo_dir) != "true":
-        return state
+    shallow = run(["rev-parse", "--is-shallow-repository"], cwd=repo_dir) == "true"
+    try:
+        state = newest_signed_state(repo_dir, commit, keys)
+    except StepBackError:
+        if not shallow:
+            raise
+    else:
+        if not shallow or (state is not None and not state.left_out):
+            return state
     run(["fetch", "--unshallow"], cwd=repo_dir)
     return newest_signed_state(repo_dir, commit, keys)

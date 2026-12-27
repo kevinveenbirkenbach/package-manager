@@ -5,6 +5,7 @@ import re
 import shlex
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 from pkgmgr.actions.install.context import RepoContext
@@ -12,12 +13,6 @@ from pkgmgr.actions.install.installers.base import BaseInstaller
 from pkgmgr.core.command.ink import own_venv
 from pkgmgr.core.command.resolve import command_names
 from pkgmgr.core.command.run import CommandFailedError, run_command
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
-
 
 FLAT_LAYOUT = re.compile(
     r"Multiple top-level (packages|modules) discovered in a flat-layout: \[(.*)\]"

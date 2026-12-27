@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import os
 import re
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.integration.release._case import (
     TAG,
@@ -12,8 +14,15 @@ from tests.integration.release._case import (
     git,
 )
 from tests.integration.repository.test_push_mirror_leases import ssh_url
+from tests.unit.pkgmgr.actions.repository.test_closed_on_github import (
+    ONE,
+    RulesOfGithub,
+    closing,
+    on_github,
+)
 
 OTHER_URL = "ssh://t@localhost"
+SSH_TO_GITHUB = Path(__file__).with_name("sources") / "ssh_to_github.sh"
 CLOSED = """branches:
   - default: true
     protection:
@@ -204,6 +213,91 @@ class RefusedMainTests(PullRequestCase):
 
         self.assertEqual((code, self.uploads), (0, []), out)
         self.assertNotEqual(self._tip(self.canonical, TAG), "")
+
+
+class ClosedOnGithubTests(ReleaseCase):
+    def setUp(self) -> None:
+        super().setUp()
+        Path(self.root, "me").symlink_to(self.root)
+        servers = patch.dict(os.environ, {"SERVERS": self.root})
+        servers.start()
+        self.addCleanup(servers.stop)
+        git(self.repo, "config", "--global", "core.sshCommand", str(SSH_TO_GITHUB))
+        git(self.repo, "config", "--unset-all", "remote.origin.pushurl")
+        url = "git@github.com:me/canonical.git"
+        git(self.repo, "config", "remote.origin.url", url)
+        self.release = ("release", "patch", "-m", "Fix", "--force")
+
+    def test_a_refused_release_changes_nothing(self) -> None:
+        git(self.canonical, "update-ref", "refs/heads/main", "refs/heads/feat")
+        ahead = self._tip(self.canonical)
+        for branch, *options in (("main",), ("feat",), ("feat", "--close")):
+            with self.subTest(branch=branch, options=options):
+                git(self.repo, "switch", "-q", branch)
+                before = (self.left_behind(), git(self.repo, "for-each-ref"))
+                github = RulesOfGithub(closing(ONE), {ONE: "never"})
+
+                with on_github(github, "token"):
+                    code, out = self.pkgmgr(*self.release, *options)
+
+                self.assertEqual(code, 1, out)
+                self.assertIn("release patch --prepare", out)
+                self.assertIn("release --finish", out)
+                self.assertNotIn("token", out)
+                after = (self.left_behind(), git(self.repo, "for-each-ref"))
+                self.assertEqual(after, before, out)
+                self.assertEqual(self._tip(self.canonical), ahead)
+                self.assertEqual(self._tip(self.canonical, TAG), "")
+
+    def test_closing_asks_about_main_too(self) -> None:
+        github = RulesOfGithub([], {})
+        for options, asked in ((("--close",), ["feat", "main"]), ((), ["feat"])):
+            with self.subTest(options=options), on_github(github, "token"):
+                github.asked.clear()
+                self.pkgmgr(*self.release, *options)
+
+                rules = "me/canonical/rules/branches"
+                there = [f"{rules}/{name}?per_page=100" for name in asked]
+                self.assertEqual(github.asked, there)
+            git(self.repo, "switch", "-q", "-C", "feat", "main")
+
+    def test_a_branch_that_github_leaves_open_is_released(self) -> None:
+        for reason, github, token, lines in (
+            ("may bypass", RulesOfGithub(closing(ONE), {ONE: "always"}), "token", 0),
+            ("no answer", RulesOfGithub("<html>", {}), "token", 0),
+            ("no token", RulesOfGithub(closing(ONE), {}), None, 1),
+        ):
+            with self.subTest(reason=reason), on_github(github, token):
+                before = git(self.repo, "tag", "--list", "v*").split()
+
+                code, out = self.pkgmgr(*self.release)
+
+                self.assertEqual(code, 0, out)
+                self.assertEqual(out.count("GitHub may refuse the push"), lines)
+                after = git(self.repo, "tag", "--list", "v*").split()
+                self.assertEqual(len(after), len(before) + 1)
+
+    def test_a_dry_run_and_the_two_steps_do_not_ask(self) -> None:
+        github = RulesOfGithub(closing(ONE), {ONE: "never"})
+        with on_github(github, "token"):
+            for argv in (
+                (*self.release, "--preview"),
+                (*self.release, "--prepare"),
+                ("release", "--retry", "--preview"),
+            ):
+                with self.subTest(argv=argv):
+                    _, out = self.pkgmgr(*argv)
+                    self.assertEqual(github.asked, [], out)
+
+    def test_a_terminal_is_asked_before_github(self) -> None:
+        github = RulesOfGithub(closing(ONE), {ONE: "never"})
+        before = self.left_behind()
+        for typed, requests in (("n\n", 0), ("y\n", 2)):
+            with self.subTest(typed=typed), on_github(github, "token"):
+                code, out = self.pkgmgr("release", "patch", "-m", "Fix", typed=typed)
+
+                self.assertEqual((code, len(github.asked)), (1, requests), out)
+                self.assertEqual(self.left_behind(), before)
 
 
 if __name__ == "__main__":

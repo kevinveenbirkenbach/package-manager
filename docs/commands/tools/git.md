@@ -161,6 +161,6 @@ clone is removed again and the exit code is 1, also with `--no-verification`.
 
 When the entry pins a commit, pkgmgr compares the clone with it, unless
 `--no-verification` is given. When it does not match, pkgmgr asks. Without a
-yes the clone stays where it is and the exit code is 1.
+yes the clone is removed again and the exit code is 1.
 
 A clone that fails does not stop the others. pkgmgr then exits 1.

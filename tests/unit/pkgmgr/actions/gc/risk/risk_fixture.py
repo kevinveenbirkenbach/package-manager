@@ -6,7 +6,7 @@ import os
 import subprocess
 import time
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 from pkgmgr.actions.branch import gc
@@ -73,7 +73,7 @@ OLD_SCRATCH = ("old-done.log", "old-stopped", "old-running.log", "old-unknown.lo
 
 
 def stamp(epoch: float) -> str:
-    moment = datetime.fromtimestamp(epoch, tz=timezone.utc)
+    moment = datetime.fromtimestamp(epoch, tz=UTC)
     return moment.strftime("%Y-%m-%d %H:%M:%S.%f") + "123 +0000 UTC"
 
 

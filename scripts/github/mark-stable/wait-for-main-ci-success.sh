@@ -6,6 +6,17 @@ API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/ci.
 WAIT_INTERVAL_SECONDS=20
 MAX_ATTEMPTS=990 # 5 hours 30 minutes max wait
 
+if [[ "$(git rev-list --first-parent origin/main)" != *"${SHA}"* ]]; then
+  FOUND="$(mktemp)"
+  GITHUB_OUTPUT="${FOUND}" bash "$(dirname "${BASH_SOURCE[0]}")/../ci/find-tested-tree.sh"
+  if [[ -s "${FOUND}" ]]; then
+    echo "${SHA} is the tip of a merged branch, and its pull request was green."
+    exit 0
+  fi
+  echo "${SHA} is on a merged branch, where CI on main never runs, and no green pull request had its files."
+  exit 1
+fi
+
 STATUS=""
 CONCLUSION=""
 

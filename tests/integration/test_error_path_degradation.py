@@ -21,8 +21,6 @@ import urllib.error
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from tests.support.programs import needs_module
-
 BAD_UTF8 = b"\xff\xfe\x00\x80version = 1"
 
 
@@ -31,6 +29,24 @@ def _write(path: str, data: bytes | str) -> str:
     with open(path, mode) as handle:
         handle.write(data)
     return path
+
+
+def _repo_with_script(root: str) -> dict:
+    """
+    Args:
+        root: the folder that holds the repositories.
+
+    Returns:
+        A repository whose command is a script in its checkout.
+    """
+    repo_dir = os.path.join(root, "p", "a", "repo")
+    os.makedirs(repo_dir)
+    return {
+        "provider": "p",
+        "account": "a",
+        "repository": "repo",
+        "command": _write(os.path.join(repo_dir, "main.py"), "print()\n"),
+    }
 
 
 class TestVersionSourceDegradation(unittest.TestCase):
@@ -118,25 +134,6 @@ class TestVersionSourceDegradation(unittest.TestCase):
         os.makedirs(os.path.join(self.dir, "meta"), exist_ok=True)
         _write(os.path.join(self.dir, "meta", "main.yml"), "a: [1,\nb: }{")
         self.assertIsNone(read_ansible_galaxy_version(self.dir))
-
-    @needs_module("tomli")
-    def test_missing_tomllib_falls_back_to_tomli(self) -> None:
-        import builtins
-
-        from pkgmgr.core.version.source import read_pyproject_version
-
-        _write(
-            os.path.join(self.dir, "pyproject.toml"), '[project]\nversion = "9.9.9"\n'
-        )
-        real_import = builtins.__import__
-
-        def fake_import(name, *args, **kwargs):
-            if name == "tomllib":
-                raise ImportError("no tomllib on this interpreter")
-            return real_import(name, *args, **kwargs)
-
-        with patch("builtins.__import__", side_effect=fake_import):
-            self.assertEqual(read_pyproject_version(self.dir), "9.9.9")
 
 
 class TestInstalledVersionDegradation(unittest.TestCase):
@@ -245,16 +242,8 @@ class TestInkDegradation(unittest.TestCase):
         import pkgmgr.core.command.ink as mod
 
         with tempfile.TemporaryDirectory() as tmp:
-            repo_dir = os.path.join(tmp, "p", "a", "repo")
             bin_dir = os.path.join(tmp, "bin")
-            os.makedirs(repo_dir)
-            _write(os.path.join(repo_dir, "main.py"), "print()\n")
-            repo = {
-                "provider": "p",
-                "account": "a",
-                "repository": "repo",
-                "command": os.path.join(repo_dir, "main.py"),
-            }
+            repo = _repo_with_script(tmp)
             buf = io.StringIO()
             with (
                 patch.object(mod.os, "chmod", side_effect=OSError("read-only fs")),
@@ -342,35 +331,23 @@ class TestProviderRegistryDegradation(unittest.TestCase):
 class TestCredentialProviderDegradation(unittest.TestCase):
     """gh token provider and token validation"""
 
-    def test_missing_gh_binary_returns_none(self) -> None:
+    def _token_when_gh_raises(self, error: Exception) -> str | None:
         import pkgmgr.core.credentials.providers.gh as mod
         from pkgmgr.core.credentials.types import TokenRequest
 
         req = TokenRequest(provider_kind="github", host="github.com", owner=None)
         with (
             patch.object(mod.shutil, "which", return_value="/usr/bin/gh"),
-            patch.object(
-                mod.subprocess,
-                "check_output",
-                side_effect=FileNotFoundError("gh vanished"),
-            ),
+            patch.object(mod.subprocess, "check_output", side_effect=error),
         ):
-            self.assertIsNone(mod.GhTokenProvider().get(req))
+            return mod.GhTokenProvider().get(req)
+
+    def test_missing_gh_binary_returns_none(self) -> None:
+        self.assertIsNone(self._token_when_gh_raises(FileNotFoundError("gh vanished")))
 
     def test_failing_gh_command_returns_none(self) -> None:
-        import pkgmgr.core.credentials.providers.gh as mod
-        from pkgmgr.core.credentials.types import TokenRequest
-
-        req = TokenRequest(provider_kind="github", host="github.com", owner=None)
-        with (
-            patch.object(mod.shutil, "which", return_value="/usr/bin/gh"),
-            patch.object(
-                mod.subprocess,
-                "check_output",
-                side_effect=subprocess.CalledProcessError(1, ["gh"]),
-            ),
-        ):
-            self.assertIsNone(mod.GhTokenProvider().get(req))
+        error = subprocess.CalledProcessError(1, ["gh"])
+        self.assertIsNone(self._token_when_gh_raises(error))
 
     def test_unreachable_host_leaves_token_validity_unknown(self) -> None:
         import pkgmgr.core.credentials.validate as mod
@@ -580,17 +557,8 @@ class TestInkAliasDegradation(unittest.TestCase):
         import pkgmgr.core.command.ink as mod
 
         with tempfile.TemporaryDirectory() as tmp:
-            repo_dir = os.path.join(tmp, "p", "a", "repo")
             bin_dir = os.path.join(tmp, "bin")
-            os.makedirs(repo_dir)
-            command = _write(os.path.join(repo_dir, "main.py"), "print()\n")
-            repo = {
-                "provider": "p",
-                "account": "a",
-                "repository": "repo",
-                "command": command,
-                "alias": "demo-alias",
-            }
+            repo = {**_repo_with_script(tmp), "alias": "demo-alias"}
             buf = io.StringIO()
             real_symlink = os.symlink
             calls = {"n": 0}
@@ -623,25 +591,3 @@ class TestNixIndexParsingDegradation(unittest.TestCase):
             stdout="  " + "9" * 5000 + " /nix/store/" + "a" * 32 + "-demo\n",
         )
         self.assertEqual(NixProfileListReader(runner).entries(SimpleNamespace()), [])
-
-
-class TestTomliFallbackDegradation(unittest.TestCase):
-    """second tomllib import guard in version/source.py"""
-
-    @needs_module("tomli")
-    def test_project_name_falls_back_to_tomli(self) -> None:
-        import builtins
-
-        from pkgmgr.core.version.source import read_pyproject_project_name
-
-        with tempfile.TemporaryDirectory() as tmp:
-            _write(os.path.join(tmp, "pyproject.toml"), '[project]\nname = "demo"\n')
-            real_import = builtins.__import__
-
-            def fake_import(name, *args, **kwargs):
-                if name == "tomllib":
-                    raise ImportError("no tomllib")
-                return real_import(name, *args, **kwargs)
-
-            with patch("builtins.__import__", side_effect=fake_import):
-                self.assertEqual(read_pyproject_project_name(tmp), "demo")

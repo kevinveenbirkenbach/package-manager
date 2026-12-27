@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.26.0
+Version:        2.27.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -68,6 +68,23 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Sun Dec 27 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.27.0-1
+- Added:
+
+- - Release: *--finish --expect-tree* tags the tested tip of a merged branch
+
+- Changed:
+
+- - Release: stops before its first change when GitHub wants a pull request
+- - Python: 3.11 is the oldest one now; an older one keeps version 2.26.0
+- - Install: a higher signed version from a merged branch is taken now
+- - Mirrors: an address is refused when the question cannot show it in full
+- - Images: all but Arch lose their nixpkgs channel and about 600 MB
+
+- Fixed:
+
+- - Help: *clone* says that it removes a clone you do not accept
+
 * Sun Dec 27 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.26.0-1
 - Changed:
 

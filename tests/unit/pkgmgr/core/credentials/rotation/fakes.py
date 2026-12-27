@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pkgmgr.core.credentials.rotation.context import RotateOptions, RotationContext
@@ -10,7 +10,7 @@ from pkgmgr.core.credentials.rotation.io import RunResult
 from pkgmgr.core.credentials.store_keys import build_keyring_key
 from pkgmgr.core.credentials.types import TokenRequest
 
-NOW = datetime(2026, 12, 7, 10, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 7, 10, 0, tzinfo=UTC)
 OK = RunResult(0, "")
 DIGEST_KEY = b"k" * 32
 

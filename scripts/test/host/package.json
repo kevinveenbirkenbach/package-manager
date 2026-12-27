@@ -1,0 +1,17 @@
+{
+  "name": "pkgmgr-test-host",
+  "private": true,
+  "description": "The Markdown linter that the tests start without a container",
+  "dependencies": {
+    "markdownlint-cli2": "0.18.1"
+  },
+  "overrides": {
+    "markdownlint-cli2@0.18.1": {
+      "js-yaml": "4.3.2",
+      "markdown-it": "14.3.3"
+    },
+    "micromark-extension-math@3.1.0": {
+      "katex": "0.18.2"
+    }
+  }
+}

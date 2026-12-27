@@ -72,3 +72,13 @@ class ReleaseOptions:
             text = ["-m", shlex.quote(self.message)]
         prepare = ["--prepare"] if self.prepare else []
         return self.command(" ".join([self.release_type, *text, *prepare]))
+
+    def in_two_steps(self) -> str:
+        """
+        Returns:
+          How the same kind of version goes out through a pull request.
+        """
+        return (
+            f"Run 'pkgmgr release {self.release_type} --prepare' on the branch of the "
+            "pull request and 'pkgmgr release --finish' after its merge."
+        )

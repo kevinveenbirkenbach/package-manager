@@ -5,7 +5,7 @@ import stat
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from itertools import chain, count
 from pathlib import Path
-from typing import Any, Union
+from typing import Any
 from urllib.parse import urlsplit
 
 from pkgmgr.core.git.urls import redact_urls
@@ -134,7 +134,7 @@ def read_mirrors_file(repo_dir: str) -> MirrorMap:
     return mirrors
 
 
-MirrorsInput = Union[Mapping[str, str], Iterable[str]]
+MirrorsInput = Mapping[str, str] | Iterable[str]
 
 
 def write_mirrors_file(

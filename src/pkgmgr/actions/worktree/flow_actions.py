@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import Optional
 
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.git.run import run
@@ -20,7 +19,7 @@ from .flow import (
     write_flow,
 )
 
-Located = tuple[str, str, Optional[str]]
+Located = tuple[str, str, str | None]
 
 
 def locate(path: str) -> Located:

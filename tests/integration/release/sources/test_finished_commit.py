@@ -49,6 +49,69 @@ class FinishedCommitTests(PullRequestCase):
         self.assertEqual(self._tip(self.canonical, LATEST), other, out)
         self.assertEqual(self._tip(self.mirror, TAGGED), other)
 
+    def _merge_beside_other_work(self, *versions: str) -> str:
+        """
+        Args:
+            versions: the tags that this other work gets.
+
+        Returns:
+            The tested tip of the release branch. The main branch got other work
+            before the merge, so no commit of its own has that tree.
+        """
+        self.assertEqual(self.prepare()[0], 0)
+        self.commit()
+        tested = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "switch", "-q", "main")
+        self._commit("untested", None, "-S")
+        for version in versions:
+            tag_annotated(version, "fix", "HEAD", preview=False)
+        merge = ("merge", "-q", "--no-ff", "-S", "-m", "Merge release", "feat")
+        git(self.repo, *merge)
+        git(self.canonical, "fetch", "-q", self.repo, "main:main")
+        return tested
+
+    def test_the_tested_tip_of_a_release_branch_gets_the_tag(self) -> None:
+        tested = self._merge_beside_other_work()
+        main = self._tip(self.canonical)
+        tree = git(self.repo, "rev-parse", f"{tested}^{{tree}}")
+
+        for _again in range(2):
+            _code, out = self.finish("--expect-tree", tree)
+
+            for server in (self.canonical, self.mirror):
+                self.assertEqual(self._tip(server, TAGGED), tested, out)
+            self.assertEqual(self._tip(self.canonical, LATEST), tested, out)
+            self.assertEqual(self._tip(self.canonical), main)
+            self.assertEqual(self.uploads, [])
+
+        git(self.repo, "switch", "-q", "--detach", "v0.0.1")
+        code, out = self.pkgmgr("publish")
+
+        self.assertEqual((code, self.uploads), (0, ["HEAD"]), out)
+
+    def test_a_tested_tip_that_lacks_a_version_of_main_gets_no_tag(self) -> None:
+        tested = self._merge_beside_other_work("v0.0.0")
+        tree = git(self.repo, "rev-parse", f"{tested}^{{tree}}")
+
+        code, out = self.finish("--expect-tree", tree)
+
+        self.assertEqual(code, 1, out)
+        self.assertIn("lacks v0.0.0", out)
+        self.assert_not_released()
+
+    def test_a_commit_inside_a_release_branch_gets_no_tag(self) -> None:
+        self.assertEqual(self.prepare()[0], 0)
+        self.commit()
+        inside = git(self.repo, "rev-parse", "HEAD^{tree}")
+        self._commit("repair", None, "-S")
+        self.merge()
+
+        code, out = self.finish("--expect-tree", inside)
+
+        self.assertEqual(code, 1, out)
+        self.assertIn("unaudited", out)
+        self.assert_not_released()
+
     def _tag_followed_by(self, theirs: tuple[str, ...]) -> Callable[..., None]:
         def tag(*args: object, **kwargs: object) -> None:
             tag_annotated(*args, **kwargs)

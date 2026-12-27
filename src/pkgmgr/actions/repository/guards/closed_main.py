@@ -13,6 +13,8 @@ from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.queries import get_repo_root
 from pkgmgr.core.text import visible
 
+from .github_rules import refuse_closed_on_github
+
 
 def _takes_no_push(protection: dict[str, Any]) -> bool:
     """
@@ -73,16 +75,18 @@ def _default_branch(branch: str, cwd: str) -> str:
     return branch if name in ("", "HEAD", head) else name
 
 
-def refuse_closed_main(branch: str, way: str, cwd: str) -> None:
+def refuse_closed_main(branch: str, way: str, cwd: str, remote: str = "") -> None:
     """
     Args:
         branch: the main branch that a command is about to push.
         way: a sentence that names what works instead.
         cwd: any directory inside the repository.
+        remote: where it goes, when GitHub is to be asked too.
 
     Raises:
-        RuntimeError: the repository's own declaration closes the branch, so
-            the server would refuse it after everything else was done.
+        RuntimeError: the repository's own declaration closes the branch, or
+            GitHub does, so the server would refuse it after everything else was
+            done.
     """
     declared = _declaration(cwd)
     settings = declared.get("repository") or {}
@@ -94,3 +98,5 @@ def refuse_closed_main(branch: str, way: str, cwd: str) -> None:
                 f"{branch} takes changes only through a pull request here, says "
                 f"{DECLARATION_PATH}. {way}"
             )
+    if remote:
+        refuse_closed_on_github(branch, remote, way, cwd)

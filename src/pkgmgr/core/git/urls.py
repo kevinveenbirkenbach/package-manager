@@ -311,6 +311,22 @@ def same_repository(url: str, other: str) -> bool:
     return host.lower() == other_host.lower() and len(names) == 1
 
 
+def shown_in_full(url: str) -> bool:
+    """
+    Args:
+        url: git URL of a repository.
+
+    Returns:
+        Whether redact_urls hides nothing of it but the login, and no step `.` or
+        `..` leads to another repository than the one it seems to name. An ssh
+        server gets what follows a `?` or `#` as part of the path.
+    """
+    login = _split(url).netloc.rpartition("@")[0]
+    steps = re.split("[/:?#]", unquote(url))
+    hidden = redact_urls(url) not in (url, url.replace(f"{login}@", "***@", 1))
+    return not hidden and not {".", ".."} & set(steps)
+
+
 def parse_repo_from_git_url(url: str) -> tuple[str, str | None, str | None]:
     """
     Args:
