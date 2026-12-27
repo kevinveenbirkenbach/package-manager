@@ -22,20 +22,29 @@ AUTHOR = {
 
 
 class TestFirstCommit(unittest.TestCase):
-    def test_the_first_commit_of_a_new_project_holds_every_file(self) -> None:
-        root = Path(isolated_root(self, {**AUTHOR, "GIT_SSH_COMMAND": "false"}))
-        config = {"directories": {"repositories": str(root)}, "repositories": []}
+    def _create(self, root: Path) -> Path:
+        """
+        Args:
+            root: where the repositories and the user's config lie.
 
+        Returns:
+            The folder of the new project.
+        """
         create_repo(
             "github.com/sam/tool",
-            config,
+            {"directories": {"repositories": str(root)}, "repositories": []},
             str(root / "config.yaml"),
             str(root / "bin"),
             remote=False,
             preview=False,
         )
+        return root / "github.com" / "sam" / "tool"
 
-        project = root / "github.com" / "sam" / "tool"
+    def test_the_first_commit_of_a_new_project_holds_every_file(self) -> None:
+        root = Path(isolated_root(self, {**AUTHOR, "GIT_SSH_COMMAND": "false"}))
+
+        project = self._create(root)
+
         committed = subprocess.check_output(
             ["git", "ls-tree", "--name-only", "HEAD"], cwd=project, text=True
         )
@@ -53,19 +62,10 @@ class TestFirstCommit(unittest.TestCase):
         git(str(root), "init", "-q", str(other))
         git(str(other), "config", "user.name", 'X" }]\nscripts = { x = "y:z" }\n#')
         os.chdir(other)
-        config = {"directories": {"repositories": str(root)}, "repositories": []}
 
-        create_repo(
-            "github.com/sam/tool",
-            config,
-            str(root / "config.yaml"),
-            str(root / "bin"),
-            remote=False,
-            preview=False,
-        )
+        written = self._create(root) / "pyproject.toml"
 
-        project = root / "github.com" / "sam" / "tool" / "pyproject.toml"
-        read = tomllib.loads(project.read_text(encoding="utf-8"))["project"]
+        read = tomllib.loads(written.read_text(encoding="utf-8"))["project"]
         self.assertEqual(
             read["authors"], [{"name": name, "email": 'sam"@example.invalid'}]
         )

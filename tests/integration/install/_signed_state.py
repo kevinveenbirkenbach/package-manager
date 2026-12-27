@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -91,6 +92,24 @@ class SignedStateCase(MirrorCase):
             self.assertEqual((code, self._head()), (0, commit), out)
             said.append(out)
         return said[0]
+
+    def _stays_at(self, commit: str, commands: tuple[str, ...], reason: str) -> None:
+        """
+        Args:
+            commit: where the checkout has to stay.
+            commands: what is run, with every combination of SWITCHES it knows.
+            reason: what each of them has to say.
+        """
+        for command, switches in product(commands, SWITCHES):
+            if command == "pull" and "--silent" in switches:
+                continue
+            with self.subTest(command=command, switches=switches):
+                code, out, err = self.pkgmgr(command, "tool", *switches, typed="y\ny\n")
+
+                self.assertEqual((code, self._head()), (1, commit))
+                self.assertIn(reason, out + err)
+                self.assertNotIn("[y/N]", out)
+                self.assertFalse(self.installed.exists())
 
     def _spy(self) -> Path:
         """

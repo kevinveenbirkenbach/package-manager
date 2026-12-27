@@ -96,16 +96,8 @@ class SignedStateTests(SignedStateCase):
     def test_without_a_signed_state_a_checkout_stays_as_it_is(self) -> None:
         before = self._unsigned_checkout()
 
-        for command, switches in product(("pull", "update", "install"), SWITCHES):
-            if command == "pull" and "--silent" in switches:
-                continue
-            with self.subTest(command=command, switches=switches):
-                code, out, err = self.pkgmgr(command, "tool", *switches, typed="y\ny\n")
-
-                self.assertEqual((code, self._head()), (1, before))
-                self.assertIn("signed version is missing", out + err)
-                self.assertNotIn("[y/N]", out)
-                self.assertFalse(self.installed.exists())
+        commands = ("pull", "update", "install")
+        self._stays_at(before, commands, "signed version is missing")
 
     def test_a_value_that_looks_like_a_dry_run_brings_nothing_in(self) -> None:
         before = self._unsigned_checkout()

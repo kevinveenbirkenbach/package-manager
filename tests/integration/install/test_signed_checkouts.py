@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import shutil
 import unittest
-from itertools import product
 
-from tests.integration.install._signed_state import SWITCHES, SignedStateCase
+from tests.integration.install._signed_state import SignedStateCase
 from tests.support.git_sandbox import git
 from tests.support.gpg_sandbox import needs_gpg
 
@@ -99,16 +98,7 @@ class SignedCheckoutTests(SignedStateCase):
         self.pkgmgr("clone", "tool")
         self._swap(old)
 
-        for command, switches in product(("pull", "update"), SWITCHES):
-            if command == "pull" and "--silent" in switches:
-                continue
-            with self.subTest(command=command, switches=switches):
-                code, out, err = self.pkgmgr(command, "tool", *switches, typed="y\ny\n")
-
-                self.assertEqual((code, self._head()), (1, old))
-                self.assertIn("v1.1.0", out + err)
-                self.assertNotIn("[y/N]", out)
-                self.assertFalse(self.installed.exists())
+        self._stays_at(old, ("pull", "update"), "v1.1.0")
 
     def test_an_old_shallow_checkout_finds_the_state_below_it(self) -> None:
         self._release()
