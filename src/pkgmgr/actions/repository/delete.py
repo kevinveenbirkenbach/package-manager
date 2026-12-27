@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 
+from pkgmgr.actions.branch.nofollow import remove_tree
 from pkgmgr.actions.branch.sweep.holds.losses import (
     CHANGED,
     CLOSED,
@@ -14,10 +14,12 @@ from pkgmgr.actions.branch.sweep.holds.losses import (
     WORKTREES,
     Loss,
 )
+from pkgmgr.actions.gc.risk.sources.store_items import _objects, borrowers
 from pkgmgr.actions.repository.guards.unsaved import first_names, unsaved_work
 from pkgmgr.core.prompt import confirmed
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.text import visible
 
 HEADINGS = {
     "changed or untracked files": (CHANGED, NEW),
@@ -47,22 +49,40 @@ def _reasons(losses: list[Loss]) -> list[str]:
     ]
 
 
-def _may_go(identifier: str, repo_dir: str) -> bool:
-    losses = unsaved_work(repo_dir)
-    if losses:
-        listed = "".join(f"\n  - {reason}" for reason in _reasons(losses))
+def _borrowed(repo_dir: str, known: list[str]) -> list[str]:
+    """
+    Args:
+        repo_dir: the working copy that is about to be deleted.
+        known: the folders of all configured repositories.
+
+    Returns:
+        A phrase that names those of them, and of the clones in them, that read
+        its git objects and break without it.
+    """
+    try:
+        found = borrowers(known).get(_objects(repo_dir), [])
+    except (OSError, UnicodeError) as exc:
+        return [f"nobody can tell who borrows its git objects: {visible(str(exc))}"]
+    names = first_names([visible(path) for path in found])
+    return [f"repositories that borrow its git objects: {names}"] if found else []
+
+
+def _may_go(identifier: str, repo_dir: str, known: list[str]) -> bool:
+    reasons = [*_reasons(unsaved_work(repo_dir)), *_borrowed(repo_dir, known)]
+    if reasons:
+        listed = "".join(f"\n  - {reason}" for reason in reasons)
         print(
             f"Refusing to delete '{repo_dir}' of {identifier}. It may hold work that "
             f"exists nowhere else:{listed}\n"
             "Save what you need elsewhere, or remove the directory by hand.",
             file=sys.stderr,
         )
-    return not losses
+    return not reasons
 
 
 def _remove(identifier: str, repo_dir: str) -> bool:
     try:
-        shutil.rmtree(repo_dir)
+        remove_tree(repo_dir)
     except OSError as exc:
         print(
             f"Error: '{repo_dir}' of {identifier} was not deleted completely: {exc}\n"
@@ -74,11 +94,11 @@ def _remove(identifier: str, repo_dir: str) -> bool:
     return True
 
 
-def _delete(identifier: str, repo_dir: str, preview: bool) -> bool:
+def _delete(identifier: str, repo_dir: str, known: list[str], preview: bool) -> bool:
     if not os.path.lexists(repo_dir):
         print(f"Repository directory '{repo_dir}' not found for {identifier}.")
         return True
-    if not _may_go(identifier, repo_dir):
+    if not _may_go(identifier, repo_dir, known):
         return False
     question = (
         f"Delete the whole working copy '{repo_dir}' of {identifier}, with its git "
@@ -90,14 +110,30 @@ def _delete(identifier: str, repo_dir: str, preview: bool) -> bool:
     if preview:
         print(f"[Preview] Would delete directory '{repo_dir}' for {identifier}.")
         return True
-    return _may_go(identifier, repo_dir) and _remove(identifier, repo_dir)
+    return _may_go(identifier, repo_dir, known) and _remove(identifier, repo_dir)
 
 
-def _list(targets: list[tuple[str, str]]) -> None:
+def _list(targets: list[tuple[str, str]], known: list[str]) -> None:
     found = [target for target in targets if os.path.lexists(target[1])]
-    going = [f"  - {name}: {path}" for name, path in found if _may_go(name, path)]
+    going = [
+        f"  - {name}: {path}" for name, path in found if _may_go(name, path, known)
+    ]
     print("[pkgmgr] Working copies that would be deleted:")
     print("\n".join(going) if going else "  none")
+
+
+def _folder(base: str, repo: dict) -> str:
+    """
+    Args:
+        base: base directory of repositories without a `directory` setting.
+        repo: a configured repository.
+
+    Returns:
+        Its folder, without a symbolic link on the way to it. The folder itself
+        may be one, which is refused later.
+    """
+    parent, name = os.path.split(os.path.abspath(resolve_repo_dir(base, repo)))
+    return os.path.join(os.path.realpath(parent), name)
 
 
 def delete_repos(
@@ -126,13 +162,14 @@ def delete_repos(
     targets = [
         (
             get_repo_identifier(repo, all_repos),
-            os.path.abspath(resolve_repo_dir(repositories_base_dir, repo)),
+            _folder(repositories_base_dir, repo),
         )
         for repo in selected_repos
     ]
+    known = [_folder(repositories_base_dir, repo) for repo in all_repos]
     if list_only:
-        _list(targets)
+        _list(targets, known)
         return
-    done = [_delete(name, path, preview) for name, path in targets]
+    done = [_delete(name, path, known, preview) for name, path in targets]
     if not all(done):
         sys.exit(1)

@@ -5,13 +5,18 @@ import sys
 from functools import partial
 from typing import Any
 
-from pkgmgr.actions.publish import PublishError, pypi_target
+from pkgmgr.actions.publish import (
+    PublishError,
+    ensure_chosen_project,
+    pypi_target,
+)
 from pkgmgr.actions.publish import publish as run_publish
 from pkgmgr.actions.publish.git_tags import head_semver_tags
 from pkgmgr.actions.release import ReleaseInterruptedError, ReleaseOptions
 from pkgmgr.actions.release import release as run_release
 from pkgmgr.actions.release.closing import retry_command
 from pkgmgr.actions.release.git_ops import git_here
+from pkgmgr.cli.commands.publish import in_bulk
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.output.errors import INTERRUPTED, fail, fail_without_selection
 from pkgmgr.core.repository.dir import resolve_repo_dir
@@ -119,24 +124,25 @@ def _require_version_here(repo_dir: str, tag: str) -> None:
 
 
 def _publish_released(
+    args,
     repo: Repository,
     repo_dir: str,
     identifier: str,
-    options: ReleaseOptions,
     tag: str,
 ) -> None:
     """
     Args:
+      args: parsed CLI arguments.
       repo: the released repository.
       repo_dir: its checkout.
       identifier: its name in the output.
-      options: how it was released.
       tag: its version tag.
 
     Raises:
       PublishError: the release is done, but its package was not uploaded.
       ReleaseInterruptedError: the same after Ctrl-C.
     """
+    options = _release_options(args)
     print(f"[pkgmgr] Running publish for repository {identifier}...")
     is_tty = sys.stdin.isatty()
     kept = " and its branch stays" if options.close else ""
@@ -147,6 +153,10 @@ def _publish_released(
             _require_version_here(repo_dir, tag)
         if options.close:
             again = retry_command(tag, options)
+        if (options.retry or options.finish) and in_bulk(args):
+            ensure_chosen_project(
+                repo, repo_dir, identifier, can_ask=True, preview=options.preview
+            )
         run_publish(
             repo=repo,
             repo_dir=repo_dir,
@@ -176,7 +186,7 @@ def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> boo
     action_label = "retry-release" if options.retry else "release"
     print(f"[pkgmgr] Running {action_label} for repository {identifier}...")
 
-    publish = partial(_publish_released, repo, repo_dir, identifier, options)
+    publish = partial(_publish_released, args, repo, repo_dir, identifier)
     cwd_before = os.getcwd()
     try:
         if not options.no_publish:

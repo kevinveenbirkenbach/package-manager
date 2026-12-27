@@ -83,7 +83,8 @@ def _build(
     checkout = tree is not None and not tree.prunable and os.path.isdir(tree.path)
     dirty, unread, changed = _read_worktree(item, checkout)
     item.dirty = max(dirty, 0)
-    item.changes = digest(tree.path, changed) if changed else None
+    seen = [tree.path] if unread and repo.scope == "purge" else changed
+    item.changes = digest(tree.path, seen) if seen else None
     protection = _protection(repo, branch)
     if protection:
         item.state, item.reason = "protected", protection
@@ -102,7 +103,7 @@ def _build(
         exc.observed = observed
         raise
     _restrict(repo, item)
-    _loss_skip(repo, item)
+    _loss_skip(repo, item, [path[:-1] for path in changed if path.endswith("/")])
     return item
 
 

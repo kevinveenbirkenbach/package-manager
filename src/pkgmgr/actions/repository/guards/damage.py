@@ -16,8 +16,9 @@ from pkgmgr.core.text import visible
 
 STASH_REF = "refs/stash"
 LOGS = "logs/"
-BRANCHES = ("refs/heads", "refs/notes", f"{LOGS}refs/heads")
-STASHES = (STASH_REF, f"{LOGS}{STASH_REF}")
+NOT_OWN = ("refs/remotes/", "refs/prefetch/", "refs/tags/")
+PER_WORKTREE = ("refs/worktree/", "refs/bisect/", "refs/rewritten/")
+BRANCHES = "refs/heads"
 GRAFTS = "info/grafts"
 LARGE_FILES = {"Git LFS": "lfs/objects", "git-annex": "annex/objects"}
 QUOTED = ("index", "shallow", "packed-refs", "objects/info/alternates", GRAFTS)
@@ -76,13 +77,33 @@ def _fail(error: OSError) -> None:
     raise error
 
 
-def _stored(common: str) -> Iterator[str]:
-    yield from (name for name in STASHES if not missing(os.path.join(common, name)))
-    starts = [os.path.join(common, part) for part in BRANCHES]
-    for start in filter(os.path.isdir, starts):
-        for top, _, files in os.walk(start, onerror=_fail):
-            place = os.path.relpath(top, common)
-            yield from (f"{place}/{name}" for name in files)
+def _below(git_dir: str, kind: str) -> Iterator[str]:
+    start = os.path.join(git_dir, kind)
+    if not os.path.isdir(start):
+        yield from () if kind == BRANCHES else (kind,)
+        return
+    for top, _, files in os.walk(start, onerror=_fail):
+        place = os.path.relpath(top, git_dir)
+        yield from (f"{place}/{name}" for name in files)
+
+
+def _stored(git_dir: str) -> set[str]:
+    """
+    Args:
+        git_dir: the git directory of a checkout, or the one they share.
+
+    Returns:
+        The full names of the refs that have a file or a log there, but for
+        NOT_OWN. A file in place of the folder of the branches says that git
+        keeps the refs elsewhere.
+    """
+    found: set[str] = set()
+    for start in ("refs", f"{LOGS}refs"):
+        folder = os.path.join(git_dir, start)
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            if f"refs/{name}/" not in NOT_OWN:
+                found.update(_below(git_dir, f"{start}/{name}"))
+    return {name.removeprefix(LOGS) for name in found}
 
 
 def _content(path: str) -> bytes:
@@ -95,22 +116,24 @@ def _content(path: str) -> bytes:
         return b""
 
 
-def _broken_refs(common: str, listed: Collection[str]) -> Iterator[str]:
+def _broken_refs(git_dir: str, listed: Collection[str], own: bool) -> Iterator[str]:
     """
     Args:
-        common: the git directory that all checkouts of a repository share.
+        git_dir: the git directory of a checkout, or the one they share.
         listed: the full names of the refs that git lists there.
+        own: whether the refs of this one checkout are meant, or all others.
 
     Returns:
         A text for each ref that has a file or a log and that git does not
         list. Git removes the log together with the ref. A name that only
         stands for another branch holds no commit itself.
     """
-    found = {name.removeprefix(LOGS) for name in _stored(common)}
-    for ref in sorted(found.difference(listed)):
+    for ref in sorted(_stored(git_dir).difference(listed)):
         name = os.path.basename(ref)
         aside = name.startswith(".") or name.endswith(".lock")
-        if not aside and not _content(os.path.join(common, ref)).startswith(b"ref:"):
+        if aside or ref.startswith(PER_WORKTREE) != own:
+            continue
+        if not _content(os.path.join(git_dir, ref)).startswith(b"ref:"):
             yield f"git cannot read {ref}"
 
 
@@ -135,21 +158,37 @@ def damage(common: str, listed: Collection[str]) -> list[Loss]:
     """
     Args:
         common: the git directory that all checkouts of a repository share.
-        listed: the full names of the branches, the notes and the stash that
-            git lists there.
+        listed: the full names of the refs that git lists there.
 
     Returns:
         What git passes over without an error, so that nobody can tell what is
-        lost: a branch, a note or a stash that is broken or that only its log
-        still names, a linked worktree whose entry names no folder, and a list
-        of grafts, which makes git show another history than the one it has.
+        lost: a branch, a note, a stash or another shared ref that is broken or
+        that only its log still names, a linked worktree whose entry names no
+        folder, and a list of grafts, which makes git show another history than
+        the one it has.
 
     Raises:
         OSError: when a folder of them cannot be read.
     """
     return _unreadable(
-        [*_broken_refs(common, listed), *_nameless(common), *_grafted(common)]
+        [*_broken_refs(common, listed, False), *_nameless(common), *_grafted(common)]
     )
+
+
+def own_damage(git_dir: str, listed: Collection[str]) -> list[Loss]:
+    """
+    Args:
+        git_dir: the git directory of one checkout.
+        listed: the full names of the refs that git lists in it.
+
+    Returns:
+        The refs that only this checkout has and that git passes over, as damage
+        tells it of the shared ones.
+
+    Raises:
+        OSError: when a folder of them cannot be read.
+    """
+    return _unreadable(_broken_refs(git_dir, listed, True))
 
 
 def large_files(common: str) -> list[Loss]:

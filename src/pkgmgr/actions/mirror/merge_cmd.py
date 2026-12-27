@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from pkgmgr.core.config.load import _repo_key, load_user_config
+from pkgmgr.core.config.load import _spelled_key, load_user_config
 from pkgmgr.core.config.save import save_user_config
 from pkgmgr.core.git.urls import redact_urls
 
@@ -21,7 +21,7 @@ def _identity(repo: Repository) -> tuple[str, ...]:
         What tells the entry from others: provider, account and repository, or
         the directory of an entry that has none of them.
     """
-    key = _repo_key(repo)
+    key = _spelled_key(repo)
     return key if any(key) else (str(repo.get("directory", "")),)
 
 
@@ -46,7 +46,7 @@ def _set_in_config(
         None,
     )
     if entry is None:
-        names = REPO_KEYS if any(_repo_key(repo)) else ("directory",)
+        names = REPO_KEYS if any(_spelled_key(repo)) else ("directory",)
         entry = {name: repo[name] for name in names if name in repo}
         entries.append(entry)
     entry["mirrors"] = mirrors

@@ -9,7 +9,7 @@ from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
 
 from .io import MirrorsFileError, load_config_mirrors, read_mirrors_file
-from .types import MirrorMap, RepoMirrorContext, Repository
+from .types import MirrorMap, RepoMirrorContext, Repository, UnclearAddressError
 
 Action = Callable[[Repository, RepoMirrorContext], bool]
 
@@ -64,7 +64,7 @@ def for_each(
         try:
             context = build_context(repo, repositories_base_dir, all_repos)
             done = action(repo, context) and done
-        except (GitBaseError, MirrorsFileError) as exc:
+        except (GitBaseError, MirrorsFileError, UnclearAddressError) as exc:
             name = get_repo_identifier(repo, all_repos)
             print(f"[ERROR] {name}: {exc}", file=sys.stderr)
             done = False

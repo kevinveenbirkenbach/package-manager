@@ -10,10 +10,16 @@ from typing import Any, NamedTuple
 from pkgmgr.actions.repository._parallel import run_on_repos
 from pkgmgr.actions.repository.guards.incoming import (
     fetch_incoming,
+    forget_fetched,
     refuse_dropped,
     split_pull_args,
 )
-from pkgmgr.actions.repository.guards.signed import signed_incoming
+from pkgmgr.actions.repository.guards.signed import (
+    NoSignedStateError,
+    UnsignedExit,
+    refuse_other_history,
+    signed_incoming,
+)
 from pkgmgr.core.git.commands import pull_args
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.prompt import confirmed
@@ -30,7 +36,9 @@ class PullOptions:
     """
     Attributes:
         extra_args: arguments for `git pull`.
-        no_verification: merge without a look at the `verified` pins.
+        no_verification: merge the newest commit, whatever the `verified` entry
+            pins. When that pins keys and no commit, a signed state still has to
+            exist.
         preview: print the git commands instead of running them.
         jobs: how many repositories are fetched and pulled at once.
         silent: ask nothing and skip a repository that is not what it pins.
@@ -52,6 +60,7 @@ class _Incoming(NamedTuple):
         failure: Why there is nothing to merge.
         tip: Full hash of the fetched commit.
         note: What the user is told before the merge.
+        unsigned: Whether the failure is that no signed state is known.
     """
 
     commits: list[str]
@@ -59,6 +68,7 @@ class _Incoming(NamedTuple):
     failure: str = ""
     tip: str = ""
     note: str = ""
+    unsigned: bool = False
 
 
 def _pull_one(repo_dir: str, extra_args: list[str], preview: bool) -> tuple[bool, str]:
@@ -73,13 +83,18 @@ def _fetch_and_verify(
     repo: Repository,
     repo_dir: str,
     fetch_args: list[str],
+    newest: bool,
 ) -> _Incoming:
     try:
+        if followed_keys(repo):
+            refuse_other_history(repo_dir)
         commits = fetch_incoming(repo_dir, fetch_args)
         if followed_keys(repo):
-            signed, errors, note = signed_incoming(repo, repo_dir, commits)
-            return _Incoming(signed, errors, tip=commits[0], note=note)
+            signed, note = signed_incoming(repo, repo_dir, commits, newest)
+            return _Incoming(signed, [], tip=commits[0], note=note)
         checks = [verify_repository(repo, repo_dir, commit=c) for c in commits]
+    except NoSignedStateError as exc:
+        return _Incoming([], [], f"{repo_dir}: {exc}", unsigned=True)
     except GitBaseError as exc:
         return _Incoming([], [], str(exc))
     errors = [err for _, errs, _, _ in checks for err in errs]
@@ -90,17 +105,27 @@ def _fetch_and_verify_all(
     candidates: list[tuple[Repository, str, str]],
     fetch_args: list[str],
     jobs: int,
+    newest: bool,
 ) -> dict[str, _Incoming]:
     """
     Fetch and verify every candidate with a "verified" entry (parallel if
-    ``jobs > 1``).
+    ``jobs > 1``). With ``newest`` those are only the ones that need a signed
+    state, and their newest commit is taken when one exists.
 
     Returns the result for each repository directory.
     """
-    pinned = {rd: repo for repo, _ident, rd in candidates if repo.get("verified")}
+    pinned = {
+        rd: repo
+        for repo, _ident, rd in candidates
+        if (followed_keys(repo) if newest else repo.get("verified"))
+    }
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as executor:
         results = executor.map(
-            _fetch_and_verify, pinned.values(), pinned, repeat(fetch_args)
+            _fetch_and_verify,
+            pinned.values(),
+            pinned,
+            repeat(fetch_args),
+            repeat(newest),
         )
         return dict(zip(pinned, results))
 
@@ -114,6 +139,7 @@ def _pull_verified(
         return (True, "")
     try:
         refuse_dropped(repo_dir, merge_args, incoming.commits[0], incoming.tip)
+        forget_fetched(repo_dir)
     except GitBaseError as exc:
         return (False, str(exc))
     return _pull_one(repo_dir, [*merge_args, ".", *incoming.commits], False)
@@ -126,10 +152,13 @@ def _is_dry_run(extra_args: list[str]) -> bool:
 
     Returns:
         Whether it shall only show what it would do. git takes the option
-        shortened as well, down to the letters no other option starts with.
+        shortened as well, down to the letters no other option starts with. With
+        the opposite option beside it nobody can tell, because either word may be
+        the value of another option.
     """
-    asked = [word for word in extra_args if word.startswith(("--dr", "--no-dr"))]
-    return "".join(asked[-1:]).startswith("--dr")
+    return any(word.startswith("--dr") for word in extra_args) and not any(
+        word.startswith("--no-dr") for word in extra_args
+    )
 
 
 def _is_approved(ident: str, incoming: _Incoming | None, silent: bool) -> bool:
@@ -186,25 +215,36 @@ def pull_with_verification(
       main thread after parallel verification completes.
     - Approved repos are then pulled in parallel when ``jobs > 1``.
     - On any pull failure, prints a summary and exits with status 1, which a
-      declined or skipped pull does as well.
+      declined or skipped pull does as well. A repository without any signed
+      state is such a failure, with ``no_verification`` too, and the exit is an
+      UnsignedExit then.
     """
     candidates = _present(selected_repos, repositories_base_dir, all_repos)
     extra_args, preview, jobs = options.extra_args, options.preview, options.jobs
     fetch_args, merge_args = split_pull_args(extra_args)
     verified: dict[str, _Incoming] = {}
-    if not (preview or options.no_verification or _is_dry_run(extra_args)):
-        verified = _fetch_and_verify_all(candidates, fetch_args, jobs)
+    dry_run = _is_dry_run(extra_args)
+    if not (preview or dry_run):
+        verified = _fetch_and_verify_all(
+            candidates, fetch_args, jobs, options.no_verification
+        )
 
     def pull(repo_dir: str) -> tuple[bool, str]:
         if repo_dir in verified:
             return _pull_verified(repo_dir, merge_args, verified[repo_dir])
-        return _pull_one(repo_dir, extra_args, preview)
+        first = ["--dry-run"] if dry_run else []
+        return _pull_one(repo_dir, [*first, *extra_args], preview)
 
     approved = [
         (ident, rd)
         for _repo, ident, rd in candidates
         if _is_approved(ident, verified.get(rd), options.silent)
     ]
-    run_on_repos(approved, pull, jobs=jobs, op_name="pull")
+    try:
+        run_on_repos(approved, pull, jobs=jobs, op_name="pull")
+    except SystemExit:
+        if any(incoming.unsigned for incoming in verified.values()):
+            raise UnsignedExit from None
+        raise
     if len(approved) < len(candidates):
         sys.exit(1)

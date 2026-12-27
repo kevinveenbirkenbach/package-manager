@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import unittest
 from pathlib import Path
 
 from pkgmgr.actions.repository.create import create_repo
-from tests.support.git_sandbox import isolated_root
+from tests.support.git_sandbox import git, isolated_root
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 AUTHOR = {
     "GIT_AUTHOR_NAME": "Sam",
@@ -37,6 +43,33 @@ class TestFirstCommit(unittest.TestCase):
             {*committed.split(), ".git"}, {path.name for path in project.iterdir()}
         )
         self.assertIn("MIRRORS", committed)
+
+    def test_the_author_is_the_user_and_not_the_current_folder(self) -> None:
+        root = Path(isolated_root(self, {**AUTHOR, "GIT_SSH_COMMAND": "false"}))
+        name = 'Sam "the \\ tool" Doe\tÄ\x7f'
+        git(str(root), "config", "--global", "user.name", name)
+        git(str(root), "config", "--global", "user.email", 'sam"@example.invalid')
+        other = root / "other"
+        git(str(root), "init", "-q", str(other))
+        git(str(other), "config", "user.name", 'X" }]\nscripts = { x = "y:z" }\n#')
+        os.chdir(other)
+        config = {"directories": {"repositories": str(root)}, "repositories": []}
+
+        create_repo(
+            "github.com/sam/tool",
+            config,
+            str(root / "config.yaml"),
+            str(root / "bin"),
+            remote=False,
+            preview=False,
+        )
+
+        project = root / "github.com" / "sam" / "tool" / "pyproject.toml"
+        read = tomllib.loads(project.read_text(encoding="utf-8"))["project"]
+        self.assertEqual(
+            read["authors"], [{"name": name, "email": 'sam"@example.invalid'}]
+        )
+        self.assertNotIn("scripts", read)
 
 
 if __name__ == "__main__":

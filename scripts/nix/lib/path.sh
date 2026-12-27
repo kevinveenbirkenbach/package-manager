@@ -11,13 +11,13 @@ ensure_nix_on_path() {
     PATH="/nix/var/nix/profiles/default/bin:$PATH"
   fi
   if [[ -x "$HOME/.nix-profile/bin/nix" ]]; then
-    PATH="$HOME/.nix-profile/bin:$PATH"
+    PATH="$PATH:$HOME/.nix-profile/bin"
   fi
-  if [[ -x /home/nix/.nix-profile/bin/nix ]]; then
-    PATH="/home/nix/.nix-profile/bin:$PATH"
+  if is_container && [[ -x /home/nix/.nix-profile/bin/nix ]]; then
+    PATH="$PATH:/home/nix/.nix-profile/bin"
   fi
-  if [[ -d "$HOME/.local/bin" ]]; then
-    PATH="$HOME/.local/bin:$PATH"
+  if [[ "$(id -u)" -ne 0 && -d "$HOME/.local/bin" ]]; then
+    PATH="$PATH:$HOME/.local/bin"
   fi
   export PATH
 }
@@ -57,11 +57,11 @@ resolve_nix_bin() {
     echo "$HOME/.nix-profile/bin/nix"; return 0;
   }
 
-  [[ -x "$HOME/.local/bin/nix" ]] && {
+  [[ "$(id -u)" -ne 0 && -x "$HOME/.local/bin/nix" ]] && {
     echo "$HOME/.local/bin/nix"; return 0;
   }
 
-  [[ -x /home/nix/.nix-profile/bin/nix ]] && {
+  is_container && [[ -x /home/nix/.nix-profile/bin/nix ]] && {
     echo "/home/nix/.nix-profile/bin/nix"; return 0;
   }
 

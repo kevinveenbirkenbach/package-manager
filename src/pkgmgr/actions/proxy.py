@@ -11,8 +11,10 @@ from typing import Any
 
 from pkgmgr.core.command.run import run_command
 from pkgmgr.core.git.run import SCAN_FLAGS
+from pkgmgr.core.git.urls import redact_urls
 from pkgmgr.core.repository.dir import resolve_repo_dir, warn_not_cloned
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.text import visible
 
 MAX_AHEAD = 8
 NO_PROMPT = {
@@ -121,7 +123,8 @@ def _run_in_turn(
     if preview:
         run_command(command, cwd=repo_dir, preview=True)
         return
-    print(f"Running in '{repo_dir}': {shlex.join(command)}", flush=True)
+    told = visible(redact_urls(shlex.join(command)))
+    print(f"Running in '{visible(repo_dir)}': {told}", flush=True)
     output = _clean_output(process) if process is not None else None
     if output is None:
         run_command(_unattended(command), cwd=repo_dir, announced=True)

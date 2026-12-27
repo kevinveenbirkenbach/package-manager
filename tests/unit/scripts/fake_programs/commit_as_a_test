@@ -1,0 +1,10 @@
+#!/bin/sh
+case "$*" in
+  "-m tests.run "*)
+    printf '%s' "$DOCKER_CONFIG" > "$SEEN"
+    repository="$(mktemp -d "$SEEN.XXXXXX")"
+    cd "$repository" || exit 1
+    git init --quiet
+    git -c user.name=t -c user.email=t@example.org commit --quiet --allow-empty -m test
+    ;;
+esac

@@ -33,7 +33,10 @@ exit code 1 when it does not, and change nothing.
 
 `close` stops before it changes anything when the file
 `.github/repository.yml` of the repository closes the base branch for every
-push. Merge the branch through a pull request then.
+push. Merge the branch through a pull request then. It stops as well when your
+local base has other commits that origin does not have, because it would push
+them too. When git merges without an error but the branch is not in the base,
+`close` pushes and deletes nothing.
 
 `drop` deletes the branch locally and on origin without merging it. It
 refuses the base branch, and a branch with commits that exist only on this
@@ -64,8 +67,10 @@ the remotes. It first fetches every remote.
 
 A branch counts as merged when its commits, or the same changes, are in the
 default branch or in a `--merged-into` REF. It also counts when a pull request
-brought it into the default branch of a configured remote or into such a REF.
-A pull request into any other branch does not count.
+brought it into the default branch or into such a REF, in the repository of
+`origin` or in one that it is a fork of. A pull request into any other branch or
+repository does not count. The plan names one of another repository, and
+[`purge`](#purge) deletes such a branch.
 
 These branches always stay:
 
@@ -91,6 +96,10 @@ the default branch.
 | `--merged-into REF` | also count an item as merged when its commits are in REF; REF is protected; repeatable |
 | `--sizes` | measure the disk usage of each worktree into the plan |
 | `--min-age HOURS` | skip items whose newest commit, worktree index or changed file is younger |
+
+A REF has to be exactly one branch or remote-tracking ref. A repository where it
+is something else, such as a tag or a sha, is refused. One without that REF gets
+a warning.
 
 Every branch is read again right before it is deleted. One that changed since
 the plan is skipped.
@@ -290,7 +299,9 @@ pkgmgr branch purge --branch feature/old
 worktrees, locally and on the remotes. It asks before each item. The question
 names what is lost: the commits that are not in the default branch, changed
 files, ignored files that look like a secret, and the volumes of a stopped
-compose stack. Without a yes the item stays.
+compose stack. It counts your own changes beside a submodule, and names each
+other git checkout in the worktree. Without a yes the item stays. So does a
+worktree with a locked one in it.
 
 An item that must not go is printed with its reason and not asked about, for
 example one with a running stack or an open pull request. When the fetch of a

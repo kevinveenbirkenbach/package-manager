@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Callable
-from functools import partial
 
 from pkgmgr.actions.repository._trusted import PushRefusedError, push_remote
 from pkgmgr.actions.repository.push import push_branch
+from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.text import visible
+from pkgmgr.core.version.semver import SemVer, find_latest_version
 
-from ..closing import Released, retry_command
-from ..git_ops import git_here, here, move_latest
+from ..closing import Released, current_branch, retry_command
+from ..git_ops import git_here, here, server_refs, update_latest_tag
 from ..options import ReleaseOptions
 from ..undo import ReleaseInterruptedError, Undo
 from .servers import ask, is_passed, shown
@@ -17,6 +18,39 @@ from .way_on import still_here, way_on
 
 Step = Callable[[], None]
 Text = Callable[[], str]
+CHANGED = (
+    "Somebody changed what is checked out while the release was running, so nothing "
+    "was pushed."
+)
+
+
+def _is_highest(tag: str) -> bool:
+    newest = find_latest_version(
+        ref.removeprefix("refs/tags/") for ref in server_refs("origin", "refs/tags/*")
+    )
+    return newest is None or newest[1] <= SemVer.parse(tag)
+
+
+def _move_latest(tag: str, *, preview: bool) -> None:
+    """
+    Args:
+        tag: the version tag that was just released; `latest` stays where it is
+            when the server has a higher one.
+        preview: only print the commands.
+    """
+    try:
+        if _is_highest(tag):
+            update_latest_tag(tag, preview=preview)
+        else:
+            print(f"[INFO] Skipping 'latest' update (tag {tag} is not the highest).")
+    except GitRunError as exc:
+        print(f"[WARN] Failed to update floating 'latest' tag for {tag}: {exc}")
+        print(
+            "The release itself is done. Once that is solved, and while no newer "
+            "version is out, move the tag with:\n"
+            f"  {git_here()} tag -f -a -m latest latest '{tag}^{{}}' &&\n"
+            f"  {git_here()} push --force origin refs/tags/latest"
+        )
 
 
 def _send(
@@ -46,7 +80,7 @@ def _send(
             if preview:
                 raise
             raise PushRefusedError(f"{exc}\n{way()}") from exc
-        move_latest(tag, preview=preview)
+        _move_latest(tag, preview=preview)
     except KeyboardInterrupt as exc:
         if preview:
             raise
@@ -110,10 +144,7 @@ def push_release(
 
     def push() -> None:
         if not (options.preview or released.is_checked_out()):
-            raise PushRefusedError(
-                "Somebody changed what is checked out while the release was running, "
-                "so nothing was pushed."
-            )
+            raise PushRefusedError(CHANGED)
         push_branch(".", [], sign=True, refs=(tag,), preview=options.preview)
 
     _send(
@@ -125,21 +156,28 @@ def push_release(
     )
 
 
-def push_finished(tag: str, options: ReleaseOptions) -> None:
+def push_finished(released: Released, head: str, options: ReleaseOptions) -> None:
     """
     Args:
-        tag: the version tag on a commit that the main branch has already.
+        released: the version with its tag on a commit that the main branch has
+            already, and that branch.
+        head: the commit of the branch, which the server has.
         options: how it is released.
 
     Raises:
         PushRefusedError, ReleaseInterruptedError: as _send raises them.
     """
+    tag = released.tag
     way = (
         f"Repeat '{options.command('--finish')}' in {here()} when that is solved, it "
         f"sends the same {tag}. Once the next version is merged, a mirror that misses "
         f"this one gets it with '{git_here()} push <address of the mirror> {tag}'."
     )
-    push = partial(
-        push_branch, ".", [], sign=True, refs=(tag,), preview=options.preview
-    )
+
+    def push() -> None:
+        now = (current_branch(), run(["rev-parse", "HEAD"]))
+        if not options.preview and now != (released.branch, head):
+            raise PushRefusedError(CHANGED)
+        push_branch(".", [], sign=True, refs=(tag,), preview=options.preview)
+
     _send(tag, options.preview, push, lambda: way, way)

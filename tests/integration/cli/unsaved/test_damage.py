@@ -159,6 +159,122 @@ class TestWhatGitPassesOver(DamageCase):
         self.assertEqual(self._states("demo"), {"demo": "unreadable"})
 
 
+class TestRefsOutsideOfTheBranches(DamageCase):
+    def test_any_ref_whose_file_is_empty(self) -> None:
+        for ref in ("refs/wip/x", "refs/keep", "refs/worktree/x"):
+            with self.subTest(ref=ref):
+                git(self.path, "update-ref", ref, "HEAD")
+                self.assertEqual(self._states(), {"demo": "clean"})
+                write(self.path, f".git/{ref}")
+                self._assert_unreadable(f"git cannot read {ref}")
+                os.remove(os.path.join(self.path, ".git", ref))
+
+    def test_a_note_that_only_its_log_names(self) -> None:
+        git(self.path, "notes", "add", "-m", "reviewed")
+        git(self.path, "pack-refs", "--all")
+        saved = git(self.path, "rev-parse", "main")
+        write(self.path, ".git/packed-refs")
+        write(self.path, ".git/refs/heads/main", f"{saved}\n")
+        self._assert_unreadable("git cannot read refs/notes/commits")
+
+    def test_refs_that_git_removed_are_no_damage(self) -> None:
+        git(self.path, "config", "core.logAllRefUpdates", "always")
+        for ref in ("refs/wip/x", "refs/worktree/x"):
+            git(self.path, "update-ref", ref, "HEAD")
+            git(self.path, "update-ref", "-d", ref)
+        git(self.path, "bisect", "start", "HEAD")
+        git(self.path, "bisect", "reset")
+        self.assertEqual(self._states(), {"demo": "clean"})
+
+    def _loose_commit(self) -> str:
+        tree = git(self.path, "rev-parse", "HEAD^{tree}")
+        return git(self.path, "commit-tree", "-p", "HEAD", "-m", "loose", tree)
+
+    def test_a_ref_that_only_a_worktree_has(self) -> None:
+        linked = self._linked(self.path, os.path.join(self.root, "two"), "-b", "two")
+        git(linked, "update-ref", "refs/worktree/x", "HEAD")
+        write(self.path, ".git/worktrees/two/refs/worktree/y.lock")
+        self.assertEqual(self._states(), {"demo": "clean"})
+
+        git(linked, "update-ref", "refs/worktree/x", self._loose_commit())
+
+        self.assertEqual(
+            self._json()["demo"]["places"],
+            [
+                {
+                    "directory": linked,
+                    "losses": [{"kind": "commits", "names": ["worktree/x"]}],
+                }
+            ],
+        )
+        write(self.path, ".git/worktrees/two/refs/worktree/x")
+        entry = self._json()["demo"]
+        self.assertEqual(entry["state"], "unreadable")
+        self.assertIn("git cannot read refs/worktree/x", entry["reason"])
+
+    def test_a_ref_of_the_main_folder_is_seen_from_a_worktree(self) -> None:
+        main = os.path.join(self.root, "main")
+        os.rename(self.path, main)
+        self._linked(main, self.path, "-b", "two")
+        git(main, "update-ref", "refs/worktree/x", "HEAD")
+        self.assertEqual(self._states(), {"demo": "clean"})
+        git(main, "update-ref", "refs/worktree/x", self._loose_commit())
+        places = self._json()["demo"]["places"]
+        self.assertEqual([place["directory"] for place in places], [main])
+
+
+class TestRemotesInTheRepository(DamageCase):
+    def setUp(self) -> None:
+        super().setUp()
+        git(self.path, "checkout", "-b", "idea")
+        self._commit(self.path, "idea.txt")
+
+    def test_a_remote_that_goes_with_the_repository_saves_nothing(self) -> None:
+        inside = os.path.join(self.path, ".git", "copy one.git")
+        git(self.root, "init", "--bare", inside)
+        for url in (
+            inside,
+            ".git/copy one.git",
+            f"file://{inside.replace(' ', '%20')}",
+            ".",
+        ):
+            with self.subTest(url=url):
+                git(self.path, "remote", "add", "copy", url)
+                git(self.path, "push", "copy", "idea")
+                git(self.path, "fetch", "copy")
+                self.assertEqual(self._states(), {"demo": "unsaved"})
+                self.assertIn("idea", self._refused("demo"))
+                git(self.path, "remote", "remove", "copy")
+
+    def test_a_remote_elsewhere_on_this_computer_counts(self) -> None:
+        outside = os.path.join(self.root, "copy.git")
+        git(self.root, "init", "--bare", outside)
+        git(self.path, "remote", "add", "copy", outside)
+        git(self.path, "push", "copy", "idea")
+        self.assertEqual(self._states(), {"demo": "clean"})
+
+    def test_an_address_counts_as_git_rewrites_it(self) -> None:
+        outside = os.path.join(self.root, "copy.git")
+        inside = os.path.join(self.path, ".git", "copy.git")
+        for place, state in ((outside, "clean"), (inside, "unsaved")):
+            with self.subTest(place=place):
+                git(self.root, "init", "--bare", place)
+                rule = f"url.{os.path.dirname(place)}/.insteadOf"
+                git(self.path, "config", rule, "short/")
+                git(self.path, "remote", "add", "copy", "short/copy.git")
+                git(self.path, "push", "copy", "idea")
+                git(self.path, "fetch", "copy")
+                self.assertEqual(self._states(), {"demo": state})
+                git(self.path, "remote", "remove", "copy")
+                git(self.path, "config", "--unset", rule)
+
+    def test_what_a_remote_left_behind_counts_no_more(self) -> None:
+        git(self.path, "push", "origin", "idea")
+        self.assertEqual(self._states(), {"demo": "clean"})
+        git(self.path, "config", "--remove-section", "remote.origin")
+        self.assertEqual(self._states(), {"demo": "unsaved"})
+
+
 class TestForeignGround(DamageCase):
     def test_a_link_in_the_git_directory_shows_no_other_file(self) -> None:
         secret = os.path.join(self.root, "secret")

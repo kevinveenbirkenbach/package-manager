@@ -12,8 +12,8 @@ def _would_create(spec: RepoSpec) -> EnsureResult:
     visibility = "private" if spec.private else "public"
     return EnsureResult(
         status="skipped",
-        message=f"Preview: would create {spec.host}/{spec.owner}/{spec.name} as a "
-        f"{visibility} repository if it does not exist yet.",
+        message=f"Preview: would create it as a {visibility} repository if it does "
+        "not exist yet.",
     )
 
 
@@ -46,4 +46,4 @@ def ensure_remote_repo(
     try:
         return provider.ensure_repo(token, spec)
     except HttpError as exc:
-        raise named_error(exc, spec.host) from exc
+        raise named_error(exc, spec.host, token) from exc

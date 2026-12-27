@@ -23,6 +23,7 @@ import tarfile
 from pkgmgr.actions.install.context import RepoContext
 from pkgmgr.actions.install.installers.base import BaseInstaller
 from pkgmgr.core.command.run import run_command
+from pkgmgr.core.text import visible
 
 PLAIN_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+~^-]*")
 
@@ -127,7 +128,7 @@ class RpmSpecInstaller(BaseInstaller):
         if not name or not version:
             print(
                 "[Warning] Could not determine Name/Version from spec file "
-                f"'{spec_path}'. Skipping RPM source tarball preparation."
+                f"'{visible(spec_path)}'. Skipping RPM source tarball preparation."
             )
             return None
 
@@ -151,7 +152,7 @@ class RpmSpecInstaller(BaseInstaller):
         name, version = parsed
         if not all(PLAIN_VALUE.fullmatch(value) for value in parsed):
             print(
-                f"[Warning] '{spec_path}' names {name!r} in version {version!r}, "
+                f"[Warning] '{visible(spec_path)}' names {name!r} in version {version!r}, "
                 "which is no plain file name. Skipping RPM source tarball preparation."
             )
             return

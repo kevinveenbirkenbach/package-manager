@@ -4,15 +4,17 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from pkgmgr.actions.mirror.io import MIRRORS, MirrorsFileError, read_mirrors_file
 from pkgmgr.actions.mirror.types import Repository
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 from pkgmgr.core.credentials.types import CredentialError
+from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import SemVer
 
 from .git_tags import head_semver_tags, tagged_checkout
-from .pypi_url import belongs_to, parse_pypi_project_url
+from .pypi_url import belongs_to, has_version, parse_pypi_project_url
 from .types import PublishError, PyPITarget
 
 UPLOAD_URLS = {
@@ -27,10 +29,11 @@ def _child_env(repo_dir: str) -> dict[str, str]:
         repo_dir: absolute path of the repository being published.
 
     Returns:
-        The environment for build and twine without pkgmgr's own variables,
-        so no PKGMGR_* token reaches a build backend or an upload, and
-        without PYTHONPATH entries inside repo_dir, so no repository file
-        shadows build or twine.
+        The environment for build and twine without pkgmgr's own variables and
+        without PYTHONPATH entries inside repo_dir, so no repository file shadows
+        build or twine. A build backend does not inherit a PKGMGR_* token, but it
+        runs as the same user and can read what this user can, the environment of
+        pkgmgr included.
     """
     env = {k: v for k, v in os.environ.items() if not k.startswith("PKGMGR_")}
     if "PYTHONPATH" in env:
@@ -165,9 +168,7 @@ def publish(
     with tempfile.TemporaryDirectory() as work:
         source = os.path.join(work, "source", os.path.basename(root))
         tagged_checkout(root, tag, source)
-        out = os.path.join(work, "out")
-        os.mkdir(out)
-        _upload(target, source, out, _child_env(root), options)
+        _upload(target, tag, source, _child_env(root), options)
 
     print("[INFO] Publish completed.")
 
@@ -195,24 +196,24 @@ def _pypi_token(host: str, options: ResolutionOptions) -> str:
 
 def _upload(
     target: PyPITarget,
+    tag: str,
     source: str,
-    out: str,
     env: dict[str, str],
     options: ResolutionOptions,
 ) -> None:
     """
     Args:
         target: the PyPI target parsed from the mirror URL.
-        source: absolute path of the files to build.
-        out: an empty private directory that receives the artifacts and is
-            the working directory of every child process.
+        tag: the version tag of the files to build.
+        source: their absolute path, two levels below a private directory.
         env: the environment of the children from _child_env.
         options: how the token may be looked up.
 
     Raises:
         PublishError: A tool or the token is missing, the build or the upload
-            failed, or the build made a package of another project.
+            failed, or the build made a package of another project or version.
     """
+    out = tempfile.mkdtemp(prefix="out-", dir=Path(source).parent.parent)
     _require_tool("build", out, env)
     _require_tool("twine", out, env)
 
@@ -224,8 +225,15 @@ def _upload(
     foreign = [name for name in artifacts if not belongs_to(name, target.project)]
     if foreign:
         raise PublishError(
-            f"The build made {', '.join(foreign)}, but {MIRRORS} names the PyPI "
-            f"project {target.project}. Nothing was uploaded."
+            f"The build made {visible(', '.join(foreign))}, but {MIRRORS} names "
+            f"the PyPI project {target.project}. Nothing was uploaded."
+        )
+    others = [name for name in artifacts if not has_version(name, tag)]
+    if others:
+        raise PublishError(
+            f"The build made {visible(', '.join(others))}, but the tag is {tag}. "
+            "Nothing was uploaded. Release the next version with that number in the "
+            "files that the build reads."
         )
 
     token = _pypi_token(target.host, options)

@@ -40,9 +40,9 @@ def determine_primary_remote_url(
     resolved = git_mirrors_only(ctx.resolved_mirrors)
     if "origin" in resolved:
         return resolved["origin"]
-    for mirrors in (ctx.file_mirrors, ctx.config_mirrors):
-        for url in git_mirrors_only(mirrors).values():
-            return url
+    for name in (*ctx.used_file_mirrors, *ctx.config_mirrors):
+        if name in resolved:
+            return resolved[name]
     return build_default_ssh_url(repo)
 
 

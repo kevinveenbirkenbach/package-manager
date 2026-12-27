@@ -204,6 +204,21 @@ class ConfigAddTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, 1)
             self.assertFalse(os.path.exists(self.path))
 
+    def test_an_address_typed_as_a_name_is_neither_shown_nor_kept(self):
+        out, err = io.StringIO(), io.StringIO()
+        answers = ["https://me:t0ken@github.com", "alice", "tool", *[""] * 4, "n", "y"]
+        with (
+            patch("builtins.input", side_effect=answers),
+            redirect_stdout(out),
+            redirect_stderr(err),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            interactive_add({}, self.path)
+
+        self.assertEqual(raised.exception.code, 2)
+        self.assertNotIn("t0ken", out.getvalue() + err.getvalue())
+        self.assertFalse(os.path.exists(self.path))
+
     def test_an_input_that_ends_early_says_what_to_do(self):
         with (
             patch("builtins.input", side_effect=["github.com", EOFError()]),

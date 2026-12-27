@@ -10,7 +10,9 @@ commands.
 | `pipx install kpmx` | only to install pipx | seconds | pkgmgr |
 | `sudo make install` | yes | several minutes | a system package, and Nix |
 
-pkgmgr calls `git`, so install that too when it is missing.
+pkgmgr calls `git`, and `gpg` to check the signatures of the default
+repositories. Install them too when they are missing, on Ubuntu with
+`sudo apt install git gpg`.
 
 ## Install with pipx
 
@@ -58,7 +60,11 @@ sudo make install
 
 This builds a package for your distribution, installs it, sets up Nix and
 starts pkgmgr once. The first start loads what pkgmgr needs, so it takes
-minutes.
+minutes. The package holds the files that git tracks in the cloned folder, with
+your changes to them, and nothing else that lies there.
+
+On Arch it installs nothing from the AUR. `pkgmgr update --system` uses `yay`
+when you have installed it, and `pacman` otherwise.
 
 The package only brings files. When the set-up of Nix fails, for example
 because its installer cannot be loaded, `make install` names the reason and
@@ -81,7 +87,8 @@ Nix stays, because other programs can use it. Its manual says
 Your repositories, the config in `~/.config/pkgmgr`, the links in
 `~/.local/bin` and the environments of your Python projects in `~/.venvs` stay.
 Delete them by hand if you do not need them. `make uninstall` in the cloned
-folder removes what `make setup` has added for your user.
+folder removes what `make setup` has added for your user. Lines of your own in
+`~/.bashrc` and `~/.zshrc` stay.
 
 ## What is tested where
 

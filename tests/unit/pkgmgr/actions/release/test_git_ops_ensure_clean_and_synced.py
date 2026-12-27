@@ -40,12 +40,12 @@ class TestEnsureCleanAndSynced(unittest.TestCase):
 
         ensure_clean_and_synced(preview=True)
 
-        mock_fetch.assert_called_once_with(
-            remote="origin",
-            prune=True,
-            tags=True,
-            force=True,
-            preview=True,
+        self.assertEqual(
+            mock_fetch.call_args_list,
+            [
+                call(remote="origin", prune=True, preview=True),
+                call(remote="origin", tags=True, preview=True),
+            ],
         )
         mock_ff_to_upstream.assert_called_once_with(cwd=".", preview=True)
 
@@ -63,13 +63,7 @@ class TestEnsureCleanAndSynced(unittest.TestCase):
 
         ensure_clean_and_synced(preview=False)
 
-        mock_fetch.assert_called_once_with(
-            remote="origin",
-            prune=True,
-            tags=True,
-            force=True,
-            preview=False,
-        )
+        mock_fetch.assert_called_once_with(remote="origin", prune=True, preview=False)
         mock_ff_to_upstream.assert_called_once_with(cwd=".", preview=False)
 
     @patch("pkgmgr.actions.release.git_ops.ff_to_upstream")
@@ -89,7 +83,7 @@ class TestEnsureCleanAndSynced(unittest.TestCase):
         self.assertEqual(
             mock_fetch.call_args_list,
             [
-                call(remote="origin", prune=True, tags=True, force=True, preview=False),
+                call(remote="origin", prune=True, preview=False),
                 call(remote="upstream", preview=False),
             ],
         )

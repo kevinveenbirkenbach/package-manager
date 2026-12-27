@@ -13,23 +13,29 @@ def fetch(
     *,
     prune: bool = False,
     tags: bool = False,
-    force: bool = False,
+    refspecs: tuple[str, ...] = (),
     cwd: str = ".",
     preview: bool = False,
 ) -> None:
     """
-    Fetch from a remote, optionally with prune/tags/force.
+    Args:
+        remote: the remote to fetch from.
+        prune: forget the branches that it has no more.
+        tags: fetch all of its tags; git refuses to replace one that is here.
+        refspecs: what to fetch in place of the refspecs in the config, which update
+            the branches of the remote.
+        cwd: the repository to fetch into.
+        preview: print the command instead of running it.
 
-    Equivalent to:
-      git fetch <remote> [--prune] [--tags] [--force]
+    Raises:
+        GitFetchError: git could not fetch, or refused to replace a tag.
     """
     args = ["fetch", remote]
     if prune:
         args.append("--prune")
     if tags:
         args.append("--tags")
-    if force:
-        args.append("--force")
+    args += refspecs
 
     try:
         run(args, cwd=cwd, preview=preview)

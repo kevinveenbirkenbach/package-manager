@@ -14,6 +14,7 @@ from ..default_ref import (
     _remote_default,
     _remote_heads,
     _tree_default,
+    names_one_branch,
 )
 from ..gc_forge import ForgeFacts, fetch_forge_facts
 from ..held import _common_dir
@@ -46,6 +47,10 @@ def _lines(
         except GitRunError:
             warnings.append(f"merged-into ref {ref} not found")
             continue
+        if not names_one_branch(repo_root, ref):
+            raise ValueError(
+                f"--merged-into {ref} is not exactly one branch or remote-tracking ref"
+            )
         first_parent = set(
             _git(
                 ["rev-list", "--first-parent", END_OF_OPTIONS, ref], repo_root

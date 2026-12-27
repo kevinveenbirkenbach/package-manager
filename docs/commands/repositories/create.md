@@ -24,8 +24,13 @@ these steps:
 3. Run `git init` with the branch `main` and make the first commit.
 4. Write a `MIRRORS` file and set the remote `origin`.
 
-A target directory that already holds files is refused. An interrupted
-create is resumed when the same command runs again.
+A target directory that already holds files is refused, and so is one that
+belongs to another user of the computer. An interrupted create is resumed when
+the same command runs again. With `--remote` nothing is pushed when you refuse
+the question about the server or the repository cannot be made there.
+
+The author in `pyproject.toml` and `README.md` is the `user.name` and
+`user.email` of your own git config, not that of the folder you are in.
 
 The `MIRRORS` file holds two lines: the URL of the repository and
 `https://pypi.org/project/<repository>/`. Because of the second line,

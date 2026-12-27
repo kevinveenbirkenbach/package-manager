@@ -9,6 +9,7 @@ from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.git.queries import get_head_commit
 from pkgmgr.core.repository.signed_state import (
     SignedState,
+    StepBackError,
     fetch_signed_state,
     followed_keys,
     newest_signed_state,
@@ -19,13 +20,85 @@ Repository = dict[str, Any]
 
 MISSING = (
     "A signed version is missing: no pinned key signed a commit or a version tag of "
-    "this branch. Its owner has to sign a version. --no-verification takes the "
-    "newest commit as it is."
+    "this branch. Its owner has to sign a version. Until then pkgmgr takes nothing of "
+    "it, also not with --no-verification."
 )
 
 
-def _missing(repo: Repository, repo_dir: str, commit: str) -> list[str]:
-    return [MISSING, *verify_repository(repo, repo_dir, commit)[1]]
+UNJUDGED = (
+    "pkgmgr cannot tell whether a pinned key signed a version, so it takes nothing. "
+)
+
+
+class NoSignedStateError(GitRunError):
+    pass
+
+
+class UnjudgedError(NoSignedStateError):
+    def __init__(self, reason: object) -> None:
+        super().__init__(f"{UNJUDGED}{reason}")
+
+
+class UnsignedExit(SystemExit):
+    def __init__(self) -> None:
+        super().__init__(1)
+
+
+def refuse_other_history(repo_dir: str) -> None:
+    """
+    Args:
+        repo_dir: the checkout of a repository that pins keys and no commit.
+
+    Raises:
+        UnjudgedError: git would read other commits there than the ones a key
+            signed, or none.
+    """
+    try:
+        inside = run(["rev-parse", "--show-prefix"], cwd=repo_dir)
+        replaced = run(["for-each-ref", "--count=1", "refs/replace"], cwd=repo_dir)
+    except GitBaseError as exc:
+        raise UnjudgedError(exc) from exc
+    if inside:
+        raise UnjudgedError(f"{repo_dir} only lies inside another git repository.")
+    if replaced:
+        raise UnjudgedError(
+            f"{repo_dir} has refs/replace, so git shows other files than the signed "
+            "ones."
+        )
+
+
+def _judged(
+    repo: Repository, repo_dir: str, commit: str, local: bool = False
+) -> SignedState:
+    """
+    Args:
+        repo: the repository's config entry, which pins keys and no commit.
+        repo_dir: its checkout.
+        commit: the newest commit to look at.
+        local: fetch nothing, also when the checkout is shallow.
+
+    Returns:
+        The newest signed state.
+
+    Raises:
+        NoSignedStateError: there is none, or it would be a step back.
+        UnjudgedError: git or gpg failed or may not look, so nobody can tell.
+    """
+    refuse_other_history(repo_dir)
+    look = newest_signed_state if local else fetch_signed_state
+    try:
+        state = look(repo_dir, commit, followed_keys(repo))
+        shallow = run(["rev-parse", "--is-shallow-repository"], cwd=repo_dir)
+    except StepBackError as exc:
+        raise NoSignedStateError(str(exc)) from exc
+    except GitBaseError as exc:
+        raise UnjudgedError(exc) from exc
+    if state:
+        return state
+    if shallow == "true":
+        raise UnjudgedError("The checkout is shallow, and a preview fetches nothing.")
+    errors = verify_repository(repo, repo_dir, commit)[1]
+    raise NoSignedStateError("\n".join([MISSING, *errors]))
 
 
 def _commits(count: int) -> str:
@@ -41,36 +114,57 @@ def _left_out(state: SignedState) -> str:
     )
 
 
-def _check_out(repo: Repository, repo_dir: str) -> SignedState:
+def _check_out(repo: Repository, repo_dir: str, newest: bool) -> str:
+    """
+    Args:
+        repo: as check_out_signed takes it.
+        repo_dir: as check_out_signed takes it.
+        newest: as check_out_signed takes it.
+
+    Returns:
+        What is checked out now, for the output.
+    """
     tip = get_head_commit(cwd=repo_dir) or ""
-    state = fetch_signed_state(repo_dir, tip, followed_keys(repo))
-    if state is None:
-        raise GitRunError("\n".join(_missing(repo, repo_dir, tip)))
-    run(["reset", "--hard", state.commit], cwd=repo_dir)
-    return state
+    state = _judged(repo, repo_dir, tip)
+    run(["reset", "--hard", tip if newest else state.commit], cwd=repo_dir)
+    if newest:
+        return (
+            f"{tip[:10]}, the newest commit, as --no-verification asks. The newest "
+            f"signed state is {state.name()}."
+        )
+    return f"{state.name()}.{_left_out(state)}"
 
 
-def check_out_signed(repo: Repository, identifier: str, repo_dir: str) -> bool:
+def check_out_signed(
+    repo: Repository, identifier: str, repo_dir: str, newest: bool
+) -> bool:
     """
     Args:
         repo: the repository's config entry, which pins keys and no commit.
         identifier: its name for the output.
         repo_dir: its fresh clone, in which nothing is checked out yet.
+        newest: check out the newest commit, signed or not, when a signed state
+            exists.
 
     Returns:
-        Whether the newest signed state is checked out now. If not, the reason is
-        printed and the clone is deleted, so that the next run starts anew.
+        Whether the commit is checked out now. If not, the reason is printed and
+        the clone is deleted, so that the next run starts anew.
+
+    Raises:
+        NoSignedStateError: that is the reason.
     """
     state = None
     try:
-        state = _check_out(repo, repo_dir)
-        print(f"[INFO] '{identifier}' is at {state.name()}.{_left_out(state)}")
+        state = _check_out(repo, repo_dir, newest)
+        print(f"[INFO] '{identifier}' is at {state}")
     except GitBaseError as exc:
         print(
             f"[ERROR] '{identifier}' is not cloned. {exc}\n"
             "Nothing of it stays here, so run the command again after that is solved.",
             file=sys.stderr,
         )
+        if isinstance(exc, NoSignedStateError):
+            raise
     finally:
         if state is None:
             shutil.rmtree(repo_dir)
@@ -78,27 +172,28 @@ def check_out_signed(repo: Repository, identifier: str, repo_dir: str) -> bool:
 
 
 def signed_incoming(
-    repo: Repository, repo_dir: str, tips: list[str]
-) -> tuple[list[str], list[str], str]:
+    repo: Repository, repo_dir: str, tips: list[str], newest: bool
+) -> tuple[list[str], str]:
     """
     Args:
         repo: the repository's config entry, which pins keys and no commit.
         repo_dir: its checkout.
         tips: the full hashes of the fetched commits.
+        newest: take these commits, signed or not, when a signed state exists.
 
     Returns:
-        The commits to merge, none when the checkout has them; the objections to
-        them, which are the fetched ones when no signed state exists; and what to
-        tell the user.
+        The commits to merge, none when the checkout has them, and what to tell
+        the user.
 
     Raises:
+        NoSignedStateError: no signed state exists.
         GitBaseError: git or gpg failed.
     """
     commits, notes = [], []
     for tip in tips:
-        state = fetch_signed_state(repo_dir, tip, followed_keys(repo))
-        if state is None:
-            return tips, _missing(repo, repo_dir, tip), ""
+        state = _judged(repo, repo_dir, tip)
+        if newest:
+            continue
         ahead = ["rev-list", "--max-count=1", state.commit, "^HEAD", "--"]
         if run(ahead, cwd=repo_dir):
             commits.append(state.commit)
@@ -108,14 +203,15 @@ def signed_incoming(
                 f"The checkout already has the newest signed state, {state.name()}, "
                 f"and stays as it is.{_left_out(state)}"
             )
-    return commits, [], " ".join(notes)
+    return tips if newest else commits, " ".join(notes)
 
 
-def checkout_errors(repo: Repository, repo_dir: str) -> list[str]:
+def checkout_errors(repo: Repository, repo_dir: str, local: bool = False) -> list[str]:
     """
     Args:
         repo: the repository's config entry.
         repo_dir: its checkout.
+        local: as _judged takes it.
 
     Returns:
         Why the checked-out commit is not what the entry pins, or, when it pins
@@ -123,17 +219,12 @@ def checkout_errors(repo: Repository, repo_dir: str) -> list[str]:
 
     Raises:
         GitNotRepositoryError: repo_dir is not inside a repository.
+        NoSignedStateError: the entry pins keys and no commit, and none of the
+            states below the checked-out commit is signed, or nobody can tell.
     """
-    keys = followed_keys(repo)
-    if not keys:
+    if not followed_keys(repo):
         return verify_repository(repo, repo_dir)[1]
-    try:
-        head = run(["rev-parse", "HEAD"], cwd=repo_dir)
-        state = newest_signed_state(repo_dir, head, keys)
-    except GitRunError as exc:
-        return [str(exc)]
-    if state is None:
-        return _missing(repo, repo_dir, head)
+    state = _judged(repo, repo_dir, "HEAD", local)
     if not state.left_out:
         return []
     newer = (

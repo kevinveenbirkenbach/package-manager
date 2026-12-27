@@ -31,6 +31,7 @@ from pkgmgr.cli.selection import (
 )
 from pkgmgr.core.lazy import lazy
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
+from pkgmgr.core.text import visible
 
 select_for_clone = lazy("pkgmgr.actions.config.clone_address", "select_for_clone")
 clone_and_keep = lazy("pkgmgr.actions.config.clone_address", "clone_and_keep")
@@ -213,8 +214,8 @@ def _push_here(args: argparse.Namespace) -> None:
     here = checkout_here()
     if here is None:
         fail(
-            f"push: the current directory {os.getcwd()} is not inside a git "
-            "working copy; nothing was pushed. Change into one, or pass an "
+            f"push: the current directory {visible(os.getcwd())} is not inside a "
+            "git working copy; nothing was pushed. Change into one, or pass an "
             "identifier or --all.",
             1,
         )

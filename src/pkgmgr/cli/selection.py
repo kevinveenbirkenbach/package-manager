@@ -10,6 +10,7 @@ from pkgmgr.core.git import run
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.text import visible
 
 Repository = dict[str, Any]
 
@@ -75,8 +76,8 @@ def _refuse_lost_checkout(around: str) -> None:
     lost = _checkout_below(around)
     if lost:
         fail(
-            f"git cannot open the working copy {lost}, which lies inside "
-            f"{around}; nothing was done. A worktree whose registration is gone "
+            f"git cannot open the working copy {visible(lost)}, which lies inside "
+            f"{visible(around)}; nothing was done. A worktree whose registration is gone "
             "looks like this, and one that belongs to another user. 'git "
             "status' there names the reason. Change into the working copy you "
             "mean, or name the repository.",
@@ -139,7 +140,7 @@ def print_targets(command: str, targets: list[tuple[str, str]]) -> None:
         targets: the name and directory of every repository it would act on.
     """
     print(f"[pkgmgr] Repositories that 'pkgmgr {command}' would act on:")
-    lines = [f"  - {name}: {path}" for name, path in targets]
+    lines = [f"  - {name}: {visible(path)}" for name, path in targets]
     print("\n".join(lines) if lines else "  none")
 
 

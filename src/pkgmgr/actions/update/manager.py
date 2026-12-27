@@ -1,9 +1,70 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from pkgmgr.actions.update.system_updater import SystemUpdater
+
+
+def _attempt(step: Callable[[Any], object], repo: Any) -> tuple[str, bool]:
+    """
+    Args:
+        step: what to do with one repository.
+        repo: the repository.
+
+    Returns:
+        How it failed, as the end of a sentence, "" when it did not, and
+        whether that was for want of a signed state.
+    """
+    from pkgmgr.actions.repository.guards.signed import UnsignedExit
+    from pkgmgr.core.git.errors import told
+
+    try:
+        step(repo)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else str(exc.code)
+        return f" (exit={code})", isinstance(exc, UnsignedExit)
+    except Exception as exc:  # noqa: BLE001 - batch boundary: one repository must never abort the run
+        return f": {told(exc)}", False
+    return "", False
+
+
+def _update_each(
+    repos: list[Any],
+    all_repos: Any,
+    steps: dict[str, Callable[[Any], object]],
+    quiet: bool,
+) -> tuple[list[str], bool]:
+    """
+    Args:
+        repos: the repositories to update.
+        all_repos: every repository of the config, for their names.
+        steps: what to do with each of them, in this order; one that fails ends
+            it for that repository.
+        quiet: print no warning.
+
+    Returns:
+        The failures, one line each, and whether a signed state was missing.
+    """
+    from pkgmgr.core.repository.identifier import get_repo_identifier
+
+    failures: list[str] = []
+    unsigned = False
+    for repo in repos:
+        identifier = get_repo_identifier(repo, all_repos)
+        for name, step in steps.items():
+            failure, missing = _attempt(step, repo)
+            if not failure:
+                continue
+            unsigned |= missing
+            failures.append(f"{identifier}: {name} failed{failure}")
+            if not quiet:
+                print(
+                    f"[Warning] update: {name} failed for {identifier}{failure}. "
+                    "Continuing..."
+                )
+            break
+    return failures, unsigned
 
 
 class UpdateManager:
@@ -32,71 +93,38 @@ class UpdateManager:
         force_update: bool = True,
     ) -> None:
         from pkgmgr.actions.install import install_repos
+        from pkgmgr.actions.repository.guards.signed import UnsignedExit
         from pkgmgr.actions.repository.pull import PullOptions, pull_with_verification
-        from pkgmgr.core.repository.identifier import get_repo_identifier
 
-        failures: list[tuple[str, str]] = []
-        pull = PullOptions([], no_verification, preview, jobs=1, silent=silent)
+        options = PullOptions([], no_verification, preview, jobs=1, silent=silent)
 
-        for repo in list(selected_repos):
-            identifier = get_repo_identifier(repo, all_repos)
+        def pull(repo: Any) -> None:
+            pull_with_verification([repo], repositories_base_dir, all_repos, options)
 
-            try:
-                pull_with_verification([repo], repositories_base_dir, all_repos, pull)
-            except SystemExit as exc:
-                code = exc.code if isinstance(exc.code, int) else str(exc.code)
-                failures.append((identifier, f"pull failed (exit={code})"))
-                if not quiet:
-                    print(
-                        f"[Warning] update: pull failed for {identifier} (exit={code}). Continuing..."
-                    )
-                continue
-            except Exception as exc:  # noqa: BLE001 - batch boundary: one repository must never abort the run
-                failures.append((identifier, f"pull failed: {exc}"))
-                if not quiet:
-                    print(
-                        f"[Warning] update: pull failed for {identifier}: {exc}. Continuing..."
-                    )
-                continue
+        def install(repo: Any) -> None:
+            install_repos(
+                [repo],
+                repositories_base_dir,
+                bin_dir,
+                all_repos,
+                no_verification,
+                preview,
+                quiet,
+                clone_mode,
+                update_dependencies,
+                force_update=force_update,
+                silent=silent,
+                emit_summary=False,
+            )
 
-            try:
-                install_repos(
-                    [repo],
-                    repositories_base_dir,
-                    bin_dir,
-                    all_repos,
-                    no_verification,
-                    preview,
-                    quiet,
-                    clone_mode,
-                    update_dependencies,
-                    force_update=force_update,
-                    silent=silent,
-                    emit_summary=False,
-                )
-            except SystemExit as exc:
-                code = exc.code if isinstance(exc.code, int) else str(exc.code)
-                failures.append((identifier, f"install failed (exit={code})"))
-                if not quiet:
-                    print(
-                        f"[Warning] update: install failed for {identifier} (exit={code}). Continuing..."
-                    )
-                continue
-            except Exception as exc:  # noqa: BLE001 - batch boundary: one repository must never abort the run
-                failures.append((identifier, f"install failed: {exc}"))
-                if not quiet:
-                    print(
-                        f"[Warning] update: install failed for {identifier}: {exc}. Continuing..."
-                    )
-                continue
-
+        steps = {"pull": pull, "install": install}
+        failures, unsigned = _update_each([*selected_repos], all_repos, steps, quiet)
         if failures and not quiet:
-            print("\n[pkgmgr] Update finished with warnings:")
-            for ident, msg in failures:
-                print(f"  - {ident}: {msg}")
-
+            lines = "".join(f"\n  - {failure}" for failure in failures)
+            print(f"\n[pkgmgr] Update finished with warnings:{lines}")
         if failures and not silent:
             raise SystemExit(1)
-
         if system_update:
             self._system_updater.run(preview=preview)
+        if unsigned:
+            raise UnsignedExit

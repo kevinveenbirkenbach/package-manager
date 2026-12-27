@@ -9,6 +9,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from pkgmgr.actions.publish import PublishError
 from pkgmgr.actions.publish.workflow import publish
 from tests.support.git_sandbox import git, isolated_root
 
@@ -20,6 +21,7 @@ class TestPublishCheckout(unittest.TestCase):
     """
     Attributes:
         built: per build the files it was started on, with their content.
+        version: the version of the package that the build makes.
     """
 
     def setUp(self) -> None:
@@ -28,6 +30,7 @@ class TestPublishCheckout(unittest.TestCase):
         self._git("tag", "-a", "v1.0.0", "-m", "v1.0.0")
         (self.repo / "MIRRORS").write_text("https://pypi.org/project/example/\n")
         self.built: list[dict[str, str]] = []
+        self.version = "1.0.0"
 
     def _repository(self, name: str, files: dict[str, str]) -> Path:
         path = self.root / name
@@ -57,7 +60,8 @@ class TestPublishCheckout(unittest.TestCase):
                         if path.is_file() and ".git" not in path.parts
                     }
                 )
-                Path(argv[argv.index("--outdir") + 1], "example-1.0.0.tar.gz").touch()
+                made = Path(argv[argv.index("--outdir") + 1])
+                (made / f"example-{self.version}.tar.gz").touch()
             return None
 
         with (
@@ -87,6 +91,7 @@ class TestPublishCheckout(unittest.TestCase):
         self._git("submodule", "--quiet", "add", "../lib", "lib")
         self._git("commit", "-q", "-m", "lib")
         self._git("tag", "-a", "v1.1.0", "-m", "v1.1.0")
+        self.version = "1.1.0"
         (self.repo / "lib" / "lib.py").write_text("LIB = 2\n")
 
         self._publish(preview=False)
@@ -98,6 +103,29 @@ class TestPublishCheckout(unittest.TestCase):
         for built in self.built:
             self.assertEqual(built[os.path.join("lib", "lib.py")], "LIB = 1\n")
         self.assertEqual(len(self.built), 2)
+
+    def test_a_link_may_only_lead_to_files_of_the_commit(self) -> None:
+        notes = self.root / "notes.txt"
+        notes.write_text("not part of the project")
+        for version, target, builds in (
+            ("1.1.0", "module.py", 1),
+            ("1.2.0", str(notes), 1),
+        ):
+            with self.subTest(target=target):
+                link = self.repo / "link.py"
+                link.unlink(missing_ok=True)
+                link.symlink_to(target)
+                self._git("add", "link.py")
+                self._git("commit", "-q", "-m", "link")
+                self._git("tag", "-a", f"v{version}", "-m", version)
+                self.version = version
+                if target == str(notes):
+                    with self.assertRaisesRegex(PublishError, "link.py"):
+                        self._publish(preview=False)
+                else:
+                    self._publish(preview=False)
+
+                self.assertEqual(len(self.built), builds)
 
     def test_no_program_of_the_repository_configuration_runs(self) -> None:
         marker = self.root / "ran"

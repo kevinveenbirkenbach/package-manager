@@ -15,7 +15,8 @@ from pkgmgr.actions.config.entries import (
 from pkgmgr.actions.config.folders import folder_parts, short
 from pkgmgr.actions.repository.clone import CloneOptions, clone_repos
 from pkgmgr.actions.repository.create.parser import parse_identifier
-from pkgmgr.core.config.load import _repo_key
+from pkgmgr.actions.repository.guards.signed import UnsignedExit
+from pkgmgr.core.config.load import _repo_key, _spelled_key
 from pkgmgr.core.git.urls import is_address, shown
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import full_identifier
@@ -70,7 +71,7 @@ def _all_addressed(
         except ValueError as error:
             refused.append(f"{shown(address)}: {error}")
         else:
-            chosen.setdefault(_repo_key(repo), repo)
+            chosen.setdefault(_spelled_key(repo), repo)
     stop_if_refused("clone", refused)
     return list(chosen.values())
 
@@ -183,7 +184,12 @@ def clone_and_keep(
         new = _repo_key(repo) not in known
         place = resolve_repo_dir(repositories_base_dir, repo)
         there = not new or _free_or_its_clone(repo, place)
-        there = there and clone_repos([repo], repositories_base_dir, all_repos, options)
+        try:
+            there = there and clone_repos(
+                [repo], repositories_base_dir, all_repos, options
+            )
+        except UnsignedExit:
+            there = False
         done &= there
         if new and there:
             keep([repo], user_config_path, options.preview)

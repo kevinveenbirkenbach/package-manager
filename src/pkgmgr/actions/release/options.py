@@ -24,6 +24,8 @@ class ReleaseOptions:
         branch.
       no_publish: nothing is published afterwards; a command that goes on has to
         say it again.
+      confirmed: the version tag that somebody said yes to after a preview, or
+        None.
     """
 
     expect_tree: str | None
@@ -38,6 +40,7 @@ class ReleaseOptions:
     prepare: bool = False
     finish: bool = False
     no_publish: bool = False
+    confirmed: str | None = None
 
     def command(self, stage: str) -> str:
         """

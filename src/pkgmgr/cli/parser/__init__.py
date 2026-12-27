@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from pkgmgr.cli.output.helptext import ExamplesHelpFormatter, examples
 from pkgmgr.core.lazy import lazy
 
-from .common import SortedSubParsersAction
+from .common import DiscreetParser, SortedSubParsersAction
 from .version_cmd import add_version_flags
 
 
@@ -140,7 +140,7 @@ def create_parser(
     Returns:
         The pkgmgr parser, with every command when argv names none.
     """
-    parser = argparse.ArgumentParser(
+    parser = DiscreetParser(
         prog="pkgmgr",
         description=description_text,
         formatter_class=ExamplesHelpFormatter,

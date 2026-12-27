@@ -5,7 +5,9 @@ import time
 
 from pkgmgr.actions.worktree.hooks import DISPOSABLE
 from pkgmgr.core.git.errors import GitRunError
+from pkgmgr.core.text import visible
 
+from ..changes import digest
 from ..model import (
     DOCKER_UNAVAILABLE,
     FORGE_UNAVAILABLE,
@@ -17,7 +19,7 @@ from ..model import (
     Repo,
     Worktree,
 )
-from ..probes import _busy, _describe, _git
+from ..probes import _busy, _describe, _git, _inside
 from ..worktrees import SUBMODULES, _linked_meta
 from . import losses
 from .stacks import _running_skip, _shared_skip
@@ -62,6 +64,30 @@ def _operation_skip(c: Candidate, tree: Worktree) -> str | None:
     return _said(losses.operation(meta)) if meta else None
 
 
+def _locked_below(c: Candidate, tree: Worktree) -> str | None:
+    """
+    Args:
+        c: the candidate, whose snapshot holds the registered worktrees.
+        tree: its worktree.
+
+    Returns:
+        What locks another worktree of the repository that lies inside this
+        one, else None.
+    """
+    base, claims = c.snapshot[4]
+    for git_file, entries in claims.items():
+        place = os.path.dirname(git_file)
+        mark = os.path.join(base, entries[0], "locked")
+        if place == tree.path or not _inside(place, tree.path):
+            continue
+        if os.path.lexists(mark):
+            with open(mark, encoding="utf-8", errors="replace") as fh:
+                held = _lock_skip(fh.read().strip(), c.repo.host_ns)
+            if held:
+                return visible(f"{held}, of the worktree {place} in it")
+    return None
+
+
 def _tree_skip(c: Candidate, tree: Worktree) -> str | None:
     if tree.main:
         return "checked out in main worktree"
@@ -75,6 +101,7 @@ def _tree_skip(c: Candidate, tree: Worktree) -> str | None:
         _shared_skip(c)
         or _running_skip(c)
         or _lock_skip(tree.locked, c.repo.host_ns)
+        or _locked_below(c, tree)
         or _operation_skip(c, tree)
     )
 
@@ -99,15 +126,25 @@ def _age_skip(repo: Repo, item: Item) -> None:
         item.skip = f"younger than {repo.min_age:g} h"
 
 
-def _ignored_loss(repo: Repo, tree: str) -> str | None:
+def _ignored_loss(repo: Repo, tree: str) -> tuple[list[str], str | None]:
+    """
+    Args:
+        repo: the planned repository; its hook pins name what may go.
+        tree: the root of a worktree about to be removed.
+
+    Returns:
+        The ignored paths nothing brings back and the words for them, or no
+        path and why nobody can tell; None for the words when there is none.
+    """
     try:
         found = losses.ignored(tree, repo.hooks.get(DISPOSABLE, []))
     except (GitRunError, UnicodeDecodeError) as exc:
-        return f"{IGNORED_UNREADABLE}: {_describe(exc)}"
+        return [], f"{IGNORED_UNREADABLE}: {_describe(exc)}"
     if not found:
-        return None
+        return [], None
     more = f", and {len(found) - 1} more" if len(found) > 1 else ""
-    return f"ignored {found[0].text}{more}"
+    names = [loss.name for loss in found if loss.name]
+    return names, f"ignored {found[0].text}{more}"
 
 
 def new_loss(repo: Repo, item: Item) -> str | None:
@@ -121,7 +158,7 @@ def new_loss(repo: Repo, item: Item) -> str | None:
         the plan did not name, else None.
     """
     mounted = _said(losses.mounted(item.worktree))
-    loss = mounted or _ignored_loss(repo, item.worktree)
+    loss = mounted or _ignored_loss(repo, item.worktree)[1]
     return loss if loss and loss not in item.reason else None
 
 
@@ -135,7 +172,7 @@ def _submodule_loss(item: Item) -> str | None:
     return _said(losses.submodule_history(git_dir))
 
 
-def _loss_skip(repo: Repo, item: Item) -> None:
+def _loss_skip(repo: Repo, item: Item, checkouts: list[str]) -> None:
     """
     Args:
         repo: the scanned repository; its hook pins also name the ignored
@@ -145,7 +182,9 @@ def _loss_skip(repo: Repo, item: Item) -> None:
             ignored files nothing brings back or the history of a removed
             submodule, it is skipped, also over the forge skip that risk gc
             accepts, or under scope `purge`, which asks for each item, says so
-            in its reason.
+            in its reason and adds those files to its changes.
+        checkouts: the untracked directories of its worktree that git takes
+            for a repository of their own.
     """
     if "worktree" not in item.actions or item.skip not in (None, FORGE_UNAVAILABLE):
         return
@@ -153,9 +192,12 @@ def _loss_skip(repo: Repo, item: Item) -> None:
     if mounted:
         item.skip = mounted
         return
-    found = _ignored_loss(repo, item.worktree), _submodule_loss(item)
-    loss = "; ".join(filter(None, found))
-    if loss and repo.scope == "purge":
-        item.reason = f"{item.reason}; {loss}"
-    elif loss:
-        item.skip = loss
+    names, ignored = _ignored_loss(repo, item.worktree)
+    loss = "; ".join(filter(None, [ignored, _submodule_loss(item)]))
+    if repo.scope != "purge":
+        item.skip = loss or item.skip
+        return
+    named = [visible(f"{path} {losses.A_CHECKOUT}") for path in checkouts]
+    item.reason = "; ".join(filter(None, [item.reason, *named, loss]))
+    if names:
+        item.changes = f"{item.changes}-{digest(item.worktree, names)}"

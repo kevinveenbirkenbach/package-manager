@@ -99,10 +99,81 @@ jobs:
     uses: ./.github/workflows/lint-docker.yml
 
   quality:
+    name: quality / check  # nocheck: convention.workflow-step-name -- main requires a check of this name
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: infinito-nexus/quality/.github/workflows/quality.yml@51ac36ccacec8a8dc13fcf3c348d53ba7dfabf55 # v1.5.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      QUALITY_TAG: v1.9.0
+      QUALITY_REV: 26cb09ca30099e466359aeee56c67ba55d540611
+    steps:
+      - name: 📥 Checkout repository with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: ❄️ Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - name: 🔧 Build the pinned release of quality
+        run: >-
+          nix build
+          "git+https://github.com/infinito-nexus/quality?ref=refs/tags/${QUALITY_TAG}&rev=${QUALITY_REV}&shallow=1#default"
+          --out-link "${RUNNER_TEMP}/quality"
+
+      - name: 📦 Fetch the source of that release, outside of the checkout
+        run: >-
+          nix flake prefetch --out-link "${RUNNER_TEMP}/quality-source"
+          "git+https://github.com/infinito-nexus/quality?ref=refs/tags/${QUALITY_TAG}&rev=${QUALITY_REV}&shallow=1"
+
+      - name: 🎯 Resolve the base with the script of the release
+        id: base
+        env:
+          PR_BASE: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash "${RUNNER_TEMP}/quality-source/.github/quality/base.sh"
+
+      - name: 📅 Stamp the database cache key
+        id: day
+        run: echo "day=$(date -u +%F)" >> "${GITHUB_OUTPUT}"
+
+      - name: ♻️ Restore the vulnerability database
+        id: db
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/quality-db
+          key: quality-db-${{ env.QUALITY_REV }}-${{ steps.day.outputs.day }}
+          restore-keys: quality-db-${{ env.QUALITY_REV }}-
+
+      - name: 🧹 Free runner disk for a second bundle next to the restored one
+        if: steps.db.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - name: 🗄️ Update the vulnerability database
+        id: update
+        if: steps.db.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: '"${RUNNER_TEMP}/quality/bin/quality" db update --db "${RUNNER_TEMP}/quality-db"'
+
+      - name: 💾 Keep the vulnerability database for the next run
+        if: steps.update.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/quality-db
+          key: quality-db-${{ env.QUALITY_REV }}-${{ steps.day.outputs.day }}
+
+      - name: 🚦 Gate base..HEAD and every commit of the range, without network
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: >-
+          sudo unshare --net --
+          setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups --
+          env PATH="${PATH}" HOME="${HOME}"
+          "${RUNNER_TEMP}/quality/bin/quality" check --base "${BASE}" --db "${RUNNER_TEMP}/quality-db"
 
   remember-tree:
     if: github.event_name == 'pull_request'

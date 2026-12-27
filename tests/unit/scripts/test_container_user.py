@@ -37,6 +37,13 @@ class ContainerUserTests(unittest.TestCase):
         )
         self.assertIn("tests/unit", command)
 
+    def test_a_red_suite_gives_its_exit_code(self) -> None:
+        fake_programs(self, {"nix": "exit 3", "bash": ""})
+        given = patch.dict("os.environ", {"TEST_PATTERN": "test_*.py"})
+        with given, self.assertRaises(subprocess.CalledProcessError) as red:
+            self._bash("unittest.sh", "tests/unit")
+        self.assertEqual(red.exception.returncode, 3)
+
     def test_the_command_runs_as_nix_in_a_home_of_its_own(self) -> None:
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)

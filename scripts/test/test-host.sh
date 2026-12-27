@@ -26,4 +26,12 @@ for_the_tests_that_build_a_wheel="setuptools>=77"
 python3 -m pip install --quiet "${copy_to_build_in}" \
   "${for_the_tests_without_tomllib}" "${for_the_tests_that_build_a_wheel}"
 
-PYTHONPATH="$(pwd)/src" python3 -m tests.run discover -s "${suite}" -t .
+if [[ -z "${DOCKER_CONFIG+set}" ]]; then
+  export DOCKER_CONFIG="${HOME}/.docker"
+fi
+empty_home="${scratch}/home"
+mkdir "${empty_home}"
+export GIT_CONFIG_NOSYSTEM=1
+unset XDG_CONFIG_HOME GIT_CONFIG_GLOBAL GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_TEMPLATE_DIR
+
+HOME="${empty_home}" PYTHONPATH="$(pwd)/src" python3 -m tests.run discover -s "${suite}" -t .

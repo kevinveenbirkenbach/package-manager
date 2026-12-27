@@ -49,11 +49,20 @@ class MirrorBootstrapper:
         all_repos: list[Repository],
         preview: bool,
         remote: bool,
-    ) -> None:
-        # IMPORTANT:
-        # Do NOT set repo["mirrors"] here.
-        # MIRRORS file is the single source of truth.
-        setup_mirrors(
+    ) -> bool:
+        """
+        Args:
+            repo: the new repository's config entry. It gets no mirrors here,
+                because the MIRRORS file is the only source of them.
+            repositories_base_dir: the directory of all checkouts.
+            all_repos: every configured repository.
+            preview: change nothing and connect to nothing.
+            remote: also create the repository at its server.
+
+        Returns:
+            Whether the user agreed and everything was done.
+        """
+        return setup_mirrors(
             selected_repos=[repo],
             repositories_base_dir=repositories_base_dir,
             all_repos=all_repos,

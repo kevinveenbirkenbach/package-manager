@@ -4,6 +4,7 @@ import os
 import shlex
 from fnmatch import fnmatchcase
 
+from pkgmgr.actions.repository._trusted import push_remote, try_git
 from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.commands import (
     fetch,
@@ -12,13 +13,11 @@ from pkgmgr.core.git.commands import (
     tag_force_annotated,
 )
 from pkgmgr.core.git.queries import (
-    get_repo_root,
-    get_tags,
     get_upstream_remote,
     list_remotes,
 )
+from pkgmgr.core.git.urls import redact_urls
 from pkgmgr.core.text import visible
-from pkgmgr.core.version.semver import SemVer, find_latest_version
 
 MAIN_BRANCHES = ("main", "master")
 
@@ -27,11 +26,138 @@ def release_subject(version: str) -> str:
     return f"Release version {version}"
 
 
+def _lines(place: str, *listing: str) -> list[str]:
+    """
+    Args:
+      place: where the names are, for the message.
+      listing: a git command that prints one branch or tag per line.
+
+    Returns:
+      Those lines.
+
+    Raises:
+      GitRunError: git failed, or one of the names is no UTF-8.
+    """
+    try:
+        return [line for line in run([*listing]).split("\n") if line]
+    except UnicodeDecodeError as exc:
+        raise GitRunError(
+            f"A tag of {place} has a name that is no UTF-8, so its versions cannot be "
+            "read. Give that tag another name."
+        ) from exc
+
+
+def local_tags() -> dict[str, tuple[str, str]]:
+    """
+    Returns:
+      Each tag of the checkout with its object and the commit it marks.
+    """
+    form = "--format=%(objectname)%09%(*objectname)%09%(refname)"
+    lines = _lines("this checkout", "for-each-ref", form, "refs/tags")
+    fields = (line.split("\t") for line in lines)
+    return {
+        ref.removeprefix("refs/tags/"): (own, peeled or own)
+        for own, peeled, ref in fields
+    }
+
+
+def own_tags() -> list[str]:
+    """
+    Returns:
+      The tags on the commits of this branch itself, without those on a commit that
+      came with a merge.
+    """
+    commits = {*(try_git(".", "rev-list", "--first-parent", "HEAD") or "").split()}
+    return [name for name, (_, commit) in local_tags().items() if commit in commits]
+
+
+def _is_held(commit: str, losing: set[str]) -> bool:
+    """
+    Returns:
+      Whether a branch has the commit, or a tag that is not one of the losing ones.
+    """
+    listing = ("for-each-ref", "--format=%(refname)", "--contains", commit)
+    try:
+        return bool({*_lines("this checkout", *listing)} - losing)
+    except GitRunError:
+        return False
+
+
+def _keeping(name: str) -> str:
+    if not can_name(name):
+        return visible(name)
+    kept, tag = shlex.quote(f"kept-{name}"), shlex.quote(name)
+    return (
+        f"{git_here()} tag {kept} {shlex.quote(f'refs/tags/{name}')} && "
+        f"{git_here()} tag -d {tag}"
+    )
+
+
+def _refuse_lost(here: dict[str, tuple[str, str]], moved: list[str]) -> None:
+    """
+    Args:
+      here: the tags of this checkout, as local_tags returns them.
+      moved: the names that are another tag on the server.
+
+    Raises:
+      RuntimeError: only one of these tags still has its commits here.
+    """
+    losing = {f"refs/tags/{name}" for name in moved}
+    named = (name for name in moved if name != "latest")
+    lost = [name for name in named if not _is_held(here[name][1], losing)]
+    if lost:
+        raise RuntimeError(
+            "The server has other tags of these names, and no branch has the commits "
+            "of the ones here. This keeps them under another name, then repeat:\n  "
+            + "\n  ".join(map(_keeping, lost))
+        )
+
+
+def _sync_tags() -> None:
+    """
+    Raises:
+      RuntimeError: the server has another tag of the same name than this checkout,
+        and only that one still has its commits here; no tag has changed.
+    """
+    here = local_tags()
+    listed = _lines("origin", "ls-remote", "--refs", "--tags", "--", "origin")
+    pairs = (line.partition("\t") for line in listed)
+    there = {ref.removeprefix("refs/tags/"): own for own, _, ref in pairs}
+    moved = sorted(name for name in here.keys() & there if here[name][0] != there[name])
+    if not moved and there.keys() <= here.keys():
+        return
+    _refuse_lost(here, moved)
+    for name in moved:
+        if name != "latest":
+            print(
+                f"[INFO] The server has another tag {visible(name)}, which replaces "
+                f"the one here. That was {here[name][0]}."
+            )
+    forced = tuple(f"+refs/tags/{name}:refs/tags/{name}" for name in moved)
+    fetch(remote="origin", tags=True, refspecs=forced)
+
+
+def fetch_origin(*, prune: bool, preview: bool) -> None:
+    """
+    Args:
+      prune: forget the branches that origin has no more.
+      preview: only print the commands.
+
+    Raises:
+      RuntimeError: as _sync_tags raises it.
+    """
+    fetch(remote="origin", prune=prune, preview=preview)
+    if preview:
+        fetch(remote="origin", tags=True, preview=True)
+    else:
+        _sync_tags()
+
+
 def ensure_clean_and_synced(*, preview: bool = False) -> None:
     """
     Raises:
       RuntimeError: a tracked file is modified, so what was tested here is not
-        what the release would ship.
+        what the release would ship; or as _sync_tags raises it.
     """
     dirty = run(["status", "--porcelain", "--untracked-files=no"])
     if dirty:
@@ -44,12 +170,12 @@ def ensure_clean_and_synced(*, preview: bool = False) -> None:
     if not remote:
         print("[INFO] No upstream configured for current branch. Skipping pull.")
         if "origin" in list_remotes():
-            fetch(remote="origin", tags=True, force=True, preview=preview)
+            fetch_origin(prune=False, preview=preview)
         return
 
     print("[INFO] Syncing with remote before making any changes...")
 
-    fetch(remote="origin", prune=True, tags=True, force=True, preview=preview)
+    fetch_origin(prune=True, preview=preview)
     if remote != "origin":
         fetch(remote=remote, preview=preview)
     ff_to_upstream(cwd=".", preview=preview)
@@ -64,8 +190,9 @@ def server_refs(address: str, *patterns: str) -> dict[str, str]:
     Returns:
       Each of them that is there with its commit, also behind an annotated tag.
     """
-    listed = run(["ls-remote", "--", address, *patterns])
-    pairs = (line.partition("\t") for line in listed.split("\n") if line)
+    place = redact_urls(visible(address))
+    listed = _lines(place, "ls-remote", "--", address, *patterns)
+    pairs = (line.partition("\t") for line in listed)
     found = {ref.removesuffix("^{}"): commit for commit, _, ref in pairs}
     return {
         ref: commit
@@ -74,15 +201,39 @@ def server_refs(address: str, *patterns: str) -> dict[str, str]:
     }
 
 
-def released_tags() -> list[str]:
+def released_tags(*others: str) -> list[str]:
     """
+    Args:
+      others: further remotes that count.
+
     Returns:
-      The tags of the server; those of the checkout when it has no origin.
+      The tags of origin and of these; those of the checkout when it has no origin.
     """
-    if "origin" not in list_remotes():
-        return get_tags()
-    listed = server_refs("origin", "refs/tags/*")
-    return [ref.removeprefix("refs/tags/") for ref in listed]
+    remotes = list_remotes()
+    if "origin" not in remotes:
+        return [*local_tags()]
+    asked = {"origin", *others} & {*remotes}
+    listed = (server_refs(remote, "refs/tags/*") for remote in sorted(asked))
+    return [ref.removeprefix("refs/tags/") for refs in listed for ref in refs]
+
+
+def counted_tags(branch: str, *, preview: bool) -> list[str]:
+    """
+    Args:
+      branch: the branch that is released.
+      preview: count what is here when a server does not answer.
+
+    Returns:
+      The tags after which the next version comes: those of origin and of the remote
+      the branch goes to, and those on the commits of the branch itself.
+    """
+    try:
+        return [*released_tags(push_remote(".", branch)), *own_tags()]
+    except GitRunError:
+        if not preview:
+            raise
+        print("[INFO] The server names no tags, so this counts the ones here.")
+        return [*local_tags()]
 
 
 def here() -> str:
@@ -149,12 +300,6 @@ def pathspecs(files: list[str]) -> list[str]:
 def files_of(commit: str) -> list[str]:
     listing = ("diff-tree", "-r", "--root", "--no-commit-id", "--name-only")
     return listed_files(*listing, "--relative", commit)
-
-
-def unstage(files: list[str]) -> None:
-    names = pathspecs(files)
-    if names and run(["diff", "--cached", "--name-only", "--", *names]):
-        run(["reset", "--quiet", "--", *names])
 
 
 def listed_files(*listing: str) -> list[str]:
@@ -228,101 +373,6 @@ def ensure_no_edits(files: list[str]) -> None:
         )
 
 
-def ensure_writable(files: list[str]) -> None:
-    """
-    Args:
-      files: files the release reads and writes, also missing ones.
-
-    Raises:
-      RuntimeError: one of them is closed for this user; found out only when its
-        turn comes, it would leave the files before it changed.
-    """
-    closed = [
-        name
-        for name in files
-        if os.path.exists(name) and not os.access(name, os.R_OK | os.W_OK)
-    ]
-    if closed:
-        raise RuntimeError(
-            "The version is written into these files, and this user may not read and "
-            "write them:\n" + "\n".join(closed)
-        )
-
-
-def ensure_no_links(files: list[str]) -> None:
-    """
-    Args:
-      files: files a prepared release writes and stages, also missing ones.
-
-    Raises:
-      RuntimeError: one of them is a symbolic link or lies behind one; git would
-        not stage the version in the file it leads to.
-    """
-    links = [name for name in files if os.path.realpath(name) != os.path.abspath(name)]
-    if links:
-        raise RuntimeError(
-            "A pull request can bring the version only in files, and symbolic links "
-            f"lead to these: {', '.join(links)}. Put the files themselves there, then "
-            "repeat."
-        )
-
-
-def leading_out(files: list[str]) -> list[str]:
-    """
-    Returns:
-      Those of the files that a symbolic link leads out of the repository.
-    """
-    if all(os.path.realpath(name) == os.path.abspath(name) for name in files):
-        return []
-    root = os.path.realpath(get_repo_root() or os.getcwd())
-    return [
-        name
-        for name in files
-        if os.path.commonpath([root, os.path.realpath(name)]) != root
-    ]
-
-
-def ensure_inside(files: list[str]) -> None:
-    """
-    Raises:
-      RuntimeError: a symbolic link leads a file the release writes out of the
-        repository.
-    """
-    outside = leading_out(files)
-    if outside:
-        raise RuntimeError(
-            "A symbolic link leads out of the repository, so the release would "
-            f"change a file there: {', '.join(map(visible, outside))}. Put the file "
-            "itself in its place."
-        )
-
-
-def behind_links(files: list[str]) -> list[str]:
-    """
-    Args:
-      files: files the release has written.
-
-    Returns:
-      Each once, as the file that git tracks: behind a symbolic link the one it
-      leads to.
-    """
-    found = dict.fromkeys(os.path.realpath(name) for name in files)
-    return [os.path.relpath(name) for name in found]
-
-
-def without_ignored(files: list[str]) -> list[str]:
-    """
-    Args:
-      files: files the release has written.
-
-    Returns:
-      Those that git may stage; the Cargo.lock of a library is often ignored.
-    """
-    listing = ["ls-files", "--others", "--ignored", "--exclude-standard", "--", *files]
-    ignored = run(listing).splitlines() if files else []
-    return [name for name in files if os.path.relpath(name) not in ignored]
-
-
 def update_latest_tag(new_tag: str, *, preview: bool = False) -> None:
     target_ref = f"{new_tag}^{{}}"
     print(
@@ -336,32 +386,3 @@ def update_latest_tag(new_tag: str, *, preview: bool = False) -> None:
         preview=preview,
     )
     push("origin", "latest", force=True, preview=preview)
-
-
-def _is_highest(tag: str) -> bool:
-    newest = find_latest_version(
-        ref.removeprefix("refs/tags/") for ref in server_refs("origin", "refs/tags/*")
-    )
-    return newest is None or newest[1] <= SemVer.parse(tag)
-
-
-def move_latest(tag: str, *, preview: bool) -> None:
-    """
-    Args:
-        tag: the version tag that was just released; `latest` stays where it is
-            when the server has a higher one.
-        preview: only print the commands.
-    """
-    try:
-        if _is_highest(tag):
-            update_latest_tag(tag, preview=preview)
-        else:
-            print(f"[INFO] Skipping 'latest' update (tag {tag} is not the highest).")
-    except GitRunError as exc:
-        print(f"[WARN] Failed to update floating 'latest' tag for {tag}: {exc}")
-        print(
-            "The release itself is done. Once that is solved, and while no newer "
-            "version is out, move the tag with:\n"
-            f"  {git_here()} tag -f -a -m latest latest '{tag}^{{}}' &&\n"
-            f"  {git_here()} push --force origin refs/tags/latest"
-        )

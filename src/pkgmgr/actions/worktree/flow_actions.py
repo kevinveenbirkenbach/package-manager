@@ -6,6 +6,7 @@ from typing import Optional
 
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.git.run import run
+from pkgmgr.core.git.urls import without_secrets
 
 from .flow import (
     NONE_LISTED,
@@ -53,8 +54,10 @@ def _located(path: str) -> Located | None:
     try:
         return locate(path)
     except (GitBaseError, OSError, ValueError) as exc:
+        refusal = f"{path} is not a git worktree: {describe(exc)}"
         print(
-            f"Refusing: {path} is not a git worktree: {describe(exc)}",
+            f"Refusing: {without_secrets(refusal)}\n"
+            "Give the path of a worktree, or run this in one.",
             file=sys.stderr,
         )
         return None

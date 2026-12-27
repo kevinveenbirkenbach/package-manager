@@ -63,7 +63,10 @@ the key `directory`, unless the folder lies where `clone` would put it.
 A new entry pins nothing and has no alias. It belongs to `--all` at once, so
 `pkgmgr install --all` runs its code. `pkgmgr config ignore NAME --set true`
 keeps it out. An entry that the config has already, also one of the default
-files, stays as it is. Capital and small letters make no other repository.
+files, stays as it is. Capital and small letters make no other repository. Only
+two entries of one file that differ in them stay two, both with the pins of the
+default entry. `add` refuses an address with a password or a token, also behind
+a flag, so that none gets into a file.
 
 Later commands such as `pkgmgr pull --all` run git in the folder of an entry,
 as you would by hand. The git config and the hooks of that folder take effect
@@ -112,8 +115,9 @@ pkgmgr config add
 
 With flags the entry is written at once. `--provider`, `--account` and
 `--repository` are required: exit code 2 when one is missing, 1 when the
-entry exists already. Without anything, on a terminal, pkgmgr asks for each
-field and for a confirmation. Without a yes nothing is written and the exit
+entry exists already. Each of the three is one name: an address there exits 2,
+because it may hold a password. Without anything, on a terminal, pkgmgr asks for
+each field and for a confirmation. Without a yes nothing is written and the exit
 code is 1.
 
 | Flag | Meaning |
@@ -188,8 +192,10 @@ use. Only a good signature by a pinned key counts. A signature by a subkey
 counts for its pinned primary key. A pinned `commit` is the full hash.
 
 When the check fails, they ask. Without a yes they do not use the repository
-and exit 1. `install` and `update` with `--silent` ask nothing: they skip such
-a repository and name it. `--no-verification` skips the check.
+and exit 1, and `clone`, `install` and `update` keep no new clone of it.
+`install` and `update` with `--silent` ask nothing: they skip such a repository
+and name it. `--no-verification` skips the check, but it does not replace a
+[signed version](#the-newest-signed-state) that is missing.
 
 An entry that pins nothing, for example because `gpg_keys` has no value, fails
 the check. Write key ids in quotes, because YAML reads one that holds only
@@ -220,10 +226,19 @@ A state counts when a pinned key signed
 pkgmgr looks at the commits that were the state of the branch. A signed commit
 in the middle of a merged branch does not count.
 
-Without any signed state, `clone` and `install` keep no clone, ask nothing and
-exit 1. The message says that a signed version is missing. The owner has to
-sign a version, or you take the newest commit with `--no-verification`. In a
-working copy that is there already, `pull` and `install` ask instead.
+The state never lies behind a version that the branch already contains. When a
+merge brings in a higher signed version than the state has, the commands take
+neither and name both. The owner then signs a version of the branch as it is.
+
+Without any signed state nothing is checked out, merged or installed. The four
+commands ask nothing and exit 1, also with `--silent` and `--no-verification`,
+and no new clone stays. Only `clone` leaves a checkout that is there already
+alone and exits 0. The message says that a signed version is missing. The owner
+has to sign one. The same holds when the state would lie behind a version, and
+when pkgmgr cannot tell, for example without `gpg`.
+
+Where a signed state exists, `--no-verification` takes the newest commit in its
+place.
 
 ## A broken config file
 

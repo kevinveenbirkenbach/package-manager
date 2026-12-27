@@ -68,6 +68,20 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
     return base
 
 
+def _spelled_key(repo: Repo) -> tuple[str, str, str]:
+    """
+    Args:
+      repo: A config entry.
+
+    Returns:
+      What names it, with capital and small letters as they are written.
+    """
+    provider, account, repository = (
+        str(repo.get(name, "")) for name in ("provider", "account", "repository")
+    )
+    return provider, account, repository
+
+
 def _repo_key(repo: Repo) -> tuple[str, str, str]:
     """
     Args:
@@ -78,11 +92,47 @@ def _repo_key(repo: Repo) -> tuple[str, str, str]:
       small letters are the same, as they are for the servers, so another
       spelling never becomes an entry without the pins of the first.
     """
-    provider, account, repository = (
-        str(repo.get(name, "")).casefold()
-        for name in ("provider", "account", "repository")
-    )
+    provider, account, repository = map(str.casefold, _spelled_key(repo))
     return provider, account, repository
+
+
+def _found_in(
+    base_list: list[Repo], new_list: list[Repo]
+) -> dict[tuple[str, str, str], Repo]:
+    """
+    Args:
+      base_list: The entries of the config so far.
+      new_list: The entries of the next file.
+
+    Returns:
+      The entry of base_list that one of new_list changes, by _spelled_key of the
+      latter: the one spelled the same, else the first in another spelling. The
+      latter only when new_list spells it in one way.
+    """
+    spellings: dict[tuple[str, str, str], set[tuple[str, str, str]]] = {}
+    for repo in new_list:
+        spellings.setdefault(_repo_key(repo), set()).add(_spelled_key(repo))
+    found = {}
+    for repo in reversed(base_list):
+        ways = spellings.get(_repo_key(repo), set())
+        if len(ways) == 1:
+            found[next(iter(ways))] = repo
+    return found | {_spelled_key(repo): repo for repo in base_list}
+
+
+def _pins_of(base_list: list[Repo]) -> dict[tuple[str, str, str], Repo]:
+    """
+    Args:
+      base_list: The entries of the config so far.
+
+    Returns:
+      What a new entry in another spelling gets from them, by _repo_key.
+    """
+    return {
+        _repo_key(repo): {"verified": repo["verified"]}
+        for repo in reversed(base_list)
+        if "verified" in repo
+    }
 
 
 def _merge_repo_lists(
@@ -94,13 +144,16 @@ def _merge_repo_lists(
     Merge two repository lists, matching by (provider, account, repository).
 
     - If a repo from new_list does not exist, it is added.
-    - If it exists, its fields are deep-merged (override wins).
+    - If it exists, its fields are deep-merged (override wins). Another spelling
+      finds the entry of base_list. Two entries of new_list that differ in it stay
+      two, because some servers tell them apart, and get the pins of that entry.
     - If category_name is set, it is appended to repo["category_files"].
     """
-    index: dict[tuple[str, str, str], Repo] = {_repo_key(r): r for r in base_list}
+    index = _found_in(base_list, new_list)
+    pins = _pins_of(base_list)
 
     for src in new_list:
-        key = _repo_key(src)
+        key = _spelled_key(src)
         if key == ("", "", ""):
             # Incomplete key -> append as-is
             dst = dict(src)
@@ -113,7 +166,7 @@ def _merge_repo_lists(
 
         existing = index.get(key)
         if existing is None:
-            dst = dict(src)
+            dst = {**pins.get(_repo_key(src), {}), **src}
             if category_name:
                 dst.setdefault("category_files", [])
                 if category_name not in dst["category_files"]:

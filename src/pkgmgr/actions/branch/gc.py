@@ -6,10 +6,10 @@ import sys
 from collections.abc import Callable
 
 from pkgmgr.core.git.errors import GitBaseError, GitRunError
-from pkgmgr.core.git.run import END_OF_OPTIONS, strict_env
+from pkgmgr.core.git.run import strict_env
 from pkgmgr.core.prompt import confirmed
 
-from .default_ref import NO_REMOTE_DEFAULT
+from .default_ref import NO_REMOTE_DEFAULT, names_one_branch
 from .gc_forge import ForgeFacts
 from .sweep import probes
 from .sweep.execute import _apply, _delete_order, _rebuild, execute
@@ -293,17 +293,12 @@ def _bad_lines(repo_roots: list[str], merged_into: list[str]) -> str:
     for root in repo_roots:
         for ref in merged_into:
             try:
-                out = _git(
-                    ["rev-parse", "--symbolic-full-name", END_OF_OPTIONS, ref], root
-                )
+                exact = names_one_branch(root, ref)
             except GitRunError:
                 return f"--merged-into {ref} names no ref in {root}"
             except (GitBaseError, OSError, ValueError):
                 break
-            names = [line for line in out.splitlines() if line != END_OF_OPTIONS]
-            if len(names) != 1 or not names[0].startswith(
-                ("refs/heads/", "refs/remotes/")
-            ):
+            if not exact:
                 return (
                     f"--merged-into {ref} is not exactly one branch or "
                     f"remote-tracking ref in {root}"

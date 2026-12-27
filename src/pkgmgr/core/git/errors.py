@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+NO_GIT = (
+    "git is not installed, and pkgmgr needs it. Install it with the package manager "
+    "of your system, on Ubuntu with `sudo apt install git`. Then run the command "
+    "again."
+)
+
 
 class GitBaseError(RuntimeError):
     """Base error raised for Git related failures."""
@@ -35,3 +41,16 @@ class GitCommandError(GitRunError):
         )
         said = next((text.strip() for text in printed if text and text.strip()), "")
         return "\n".join(filter(None, [super().__str__(), said]))
+
+
+def told(error: BaseException) -> str:
+    """
+    Args:
+        error: what a git command raised.
+
+    Returns:
+        Its text, or how to install git when that is missing.
+    """
+    if isinstance(error, FileNotFoundError) and error.filename == "git":
+        return NO_GIT
+    return str(error)

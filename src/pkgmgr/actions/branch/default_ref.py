@@ -37,6 +37,25 @@ def _sha(cwd: str, ref: str) -> str | None:
         return None
 
 
+def names_one_branch(repo_root: str, ref: str) -> bool:
+    """
+    Args:
+        repo_root: main worktree root of the repository.
+        ref: a ref as the user gave it.
+
+    Returns:
+        Whether `rev-parse --symbolic-full-name` resolves it to exactly one ref
+        under `refs/heads/` or `refs/remotes/`, so neither to a tag of the same
+        name nor to a bare commit.
+
+    Raises:
+        GitRunError: when it names nothing.
+    """
+    out = _git(["rev-parse", "--symbolic-full-name", END_OF_OPTIONS, ref], repo_root)
+    names = [line for line in out.splitlines() if line != END_OF_OPTIONS]
+    return len(names) == 1 and names[0].startswith(("refs/heads/", "refs/remotes/"))
+
+
 def _remote_heads(repo_root: str, remotes: list[str]) -> dict[str, str]:
     """
     Args:
@@ -153,6 +172,29 @@ def _remote_tracking(repo_root: str, remote: str, names: tuple[str, ...]) -> str
     return None
 
 
+def _tree_candidates(
+    repo_root: str, remotes: list[str], heads: dict[str, str]
+) -> list[str]:
+    """
+    Args:
+        repo_root: main worktree root of the repository.
+        remotes: as _tree_default takes them.
+        heads: as _tree_default takes them.
+
+    Returns:
+        The refs that may be the default, in the order of _tree_default.
+    """
+    tracking = [
+        _remote_tracking(repo_root, r, (name,))
+        for r in remotes
+        for name in ALWAYS_PROTECTED
+    ]
+    lacks_head = heads and "origin" in remotes and "origin" not in heads
+    first = tracking[: len(ALWAYS_PROTECTED)] if lacks_head else []
+    local = [f"refs/heads/{name}" for name in ALWAYS_PROTECTED]
+    return [*filter(None, [*first, *heads.values(), *local, *tracking])]
+
+
 def _tree_default(
     repo_root: str, remotes: list[str], heads: dict[str, str], warnings: list[str]
 ) -> str:
@@ -165,9 +207,10 @@ def _tree_default(
         warnings: the warnings gathered so far; a refusal carries them.
 
     Returns:
-        The first that resolves to a commit of: each remote's HEAD target,
-        local main, local master, each remote's remote-tracking main or
-        master, by git's shortest unambiguous name for it, else by its full
+        The first that resolves to a commit of: origin's remote-tracking main
+        or master when only other remotes have a HEAD, each remote's HEAD
+        target, local main, local master, each remote's remote-tracking main
+        or master, by git's shortest unambiguous name for it, else by its full
         ref name when every short name is ambiguous. Remote refs count only
         as _remote_tracking resolves them, inside `refs/remotes/<remote>/`.
         A checked-out branch never becomes the default: it may hold commits
@@ -176,17 +219,7 @@ def _tree_default(
     Raises:
         NoTreeDefaultError: when none of them resolves.
     """
-    tracking = [
-        _remote_tracking(repo_root, r, (name,))
-        for r in remotes
-        for name in ALWAYS_PROTECTED
-    ]
-    candidates = [
-        *heads.values(),
-        *(f"refs/heads/{name}" for name in ALWAYS_PROTECTED),
-        *(ref for ref in tracking if ref),
-    ]
-    for ref in candidates:
+    for ref in _tree_candidates(repo_root, remotes, heads):
         if _sha(repo_root, f"{ref}^{{commit}}"):
             return _git(["rev-parse", "--abbrev-ref=strict", ref], repo_root) or ref
     raise NoTreeDefaultError(warnings)

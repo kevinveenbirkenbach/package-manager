@@ -1,7 +1,7 @@
 # Maintainer: Kevin Veen-Birkenbach <info@veen.world>
 
 pkgname=package-manager
-pkgver=2.25.0
+pkgver=2.26.0
 pkgrel=1
 pkgdesc="Local-flake wrapper for Kevin's package-manager (Nix-based)."
 arch=('any')
@@ -20,7 +20,7 @@ if [[ "${CARCH}" == "x86_64" ]]; then
   optdepends=()
 fi
 
-makedepends=('rsync')
+makedepends=('git' 'rsync')
 
 install=${pkgname}.install
 
@@ -38,7 +38,13 @@ prepare() {
   local project_root
   project_root="$(cd "$startdir/../.." && pwd)"
 
-  rsync -a \
+  local listed=()
+  if [[ -e "$project_root/.git" ]]; then
+    git -C "$project_root" ls-files -z >"$srcdir/listed"
+    listed=(--from0 --files-from="$srcdir/listed" --ignore-missing-args)
+  fi
+
+  rsync -a "${listed[@]}" \
     --exclude=".git" \
     --exclude=".github" \
     --exclude="pkg" \
@@ -83,4 +89,6 @@ package() {
     "$pkgdir/usr/lib/package-manager/.gitignore" \
     "$pkgdir/usr/lib/package-manager/__pycache__" \
     "$pkgdir/usr/lib/package-manager/.gitkeep" || true
+
+  chmod -R go-w "$pkgdir"
 }

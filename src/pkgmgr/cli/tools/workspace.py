@@ -8,6 +8,7 @@ import tempfile
 from contextlib import ExitStack
 from pathlib import Path
 
+from pkgmgr.core.git.urls import without_secrets
 from pkgmgr.core.lock import locked
 
 HISTORY = "History"
@@ -35,7 +36,9 @@ def directory(text: str) -> Path:
     """
     path = Path(text).expanduser()
     if not path.is_absolute() or not path.is_dir():
-        raise WorkspaceError(f"{text} is no existing absolute directory")
+        raise WorkspaceError(
+            f"{without_secrets(text)} is no existing absolute directory"
+        )
     return path.resolve()
 
 

@@ -179,8 +179,9 @@ that stopped).
 - [x] An entry marked *ignore* is looked at like each other one, also with
       *--all* and with a filter (*test_ignored_entries_are_looked_at*).
 - [x] *delete --list* refuses each repository that *unsaved* names. It refuses
-      no other one, except for a linked worktree, a submodule, a mounted folder
-      or content of Git LFS or git-annex
+      no other one, except for a linked worktree, a submodule, a mounted folder,
+      a repository that borrows its git objects or content of Git LFS or
+      git-annex
       (*test_unsaved_and_delete_judge_alike*).
 
 ### What it admits

@@ -30,8 +30,9 @@ who may use *sudo*.
 
 ## Decisions
 
-The owner confirmed 1 and 2 on 2026-12-25; do not re-litigate them. The others
-are proposals of an agent, open for the review.
+Status: confirmed. The owner confirmed 1 and 2 on 2026-12-25 and this whole
+document on 2026-12-26, 20:56 UTC, in message 86519a990036d8fa. Do not
+re-litigate the decisions.
 
 1. **The README starts with *pipx***. The first block installs *pipx* with the
    package manager of the system, then *kpmx*, then puts the folder of the
@@ -113,14 +114,14 @@ pkgmgr --version
 
 ### The quick way
 
-- [ ] On a fresh Ubuntu 24.04 as a normal user, the first block of the README
+- [x] On a fresh Ubuntu 24.04 as a normal user, the first block of the README
       ends with the version of pkgmgr and exit code 0. The job takes the file it
       has just built in place of the name *kpmx*, and a new shell in place of
       the new terminal: job *computer-pipx* in
       *.github/workflows/test-virgin.yml*.
-- [ ] The job reads its commands from *README.md* and does not repeat them: its
+- [x] The job reads its commands from *README.md* and does not repeat them: its
       log shows the lines of the first block as they are run.
-- [ ] With pkgmgr from *pipx*, *pkgmgr install* of a small Python project links
+- [x] With pkgmgr from *pipx*, *pkgmgr install* of a small Python project links
       its command, and *pipx runpip kpmx list* does not name the project: the
       same job.
 - [x] When the user has activated another virtual environment, the project goes
@@ -130,18 +131,18 @@ pkgmgr --version
 
 ### The way with Nix
 
-- [ ] When the installer of Nix cannot be loaded, *sudo make install* fails and
+- [x] When the installer of Nix cannot be loaded, *sudo make install* fails and
       names the reason, and *sudo dpkg --audit* prints nothing after that: job
       *computer-no-installer*.
-- [ ] Then a normal user who types */usr/bin/pkgmgr list* gets exit code 1 and
+- [x] Then a normal user who types */usr/bin/pkgmgr list* gets exit code 1 and
       the command to type, nothing is installed, and nobody is asked for a
       password: the same job.
-- [ ] Then *sudo make install* with a working address exits 0, and pkgmgr runs:
+- [x] Then *sudo make install* with a working address exits 0, and pkgmgr runs:
       the same job.
 - [x] An installer of Nix with a wrong checksum is named as that, not as a
       missing Nix, and is not run
       (*test_a_wrong_installer_is_named_and_not_run*).
-- [ ] In a container the installation works as before: *make test-e2e
+- [x] In a container the installation works as before: *make test-e2e
       PKGMGR_DISTRO=ubuntu* and the jobs *test-virgin* pass.
 
 ### The first page

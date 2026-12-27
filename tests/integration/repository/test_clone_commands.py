@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import shutil
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from tests.support.cli import context_of, run_cli
 from tests.support.git_sandbox import AUTHOR, git, isolated_root
@@ -108,20 +108,51 @@ class CloneCommandTests(unittest.TestCase):
                 code, _, err = self._run("clone", "proj", typed=typed)
 
                 self.assertEqual(code, 1)
-                self.assertIn(str(self._checkout()), err)
-                self.assertIn("pkgmgr delete proj", err)
-                shutil.rmtree(self._checkout())
+                self.assertIn("pkgmgr clone --no-verification proj", err)
+                self.assertEqual(list(self._checkout().parent.iterdir()), [])
         self.assertEqual(self._run("clone", "proj", typed="y\n")[0], 0)
+        self.assertEqual(
+            list(self._checkout().parent.iterdir()),
+            [self._checkout()],
+        )
 
     def test_an_installation_asks_once_about_its_fresh_clone(self) -> None:
         self.proj["verified"] = {"commit": "0" * 40}
         self._serve("ssh")
 
-        code, out, _ = self._run("install", "proj", typed="n\n")
+        for typed, code in (("n\n", 1), ("y\n", 0)):
+            with self.subTest(typed=typed):
+                answer = self._run("install", "proj", typed=typed)
 
-        self.assertEqual(code, 1)
-        self.assertEqual(out.count("[y/N]"), 1)
-        self.assertTrue(self._checkout().is_dir())
+                self.assertEqual(answer[0], code, answer)
+                self.assertEqual(answer[1].count("[y/N]"), 1)
+                self.assertEqual(self._checkout().is_dir(), code == 0)
+
+    def test_a_command_of_an_older_checkout_never_starts_a_refused_clone(
+        self,
+    ) -> None:
+        self.proj["verified"] = {"commit": "0" * 40}
+        self._serve("ssh")
+        command = self.root / "bin" / "proj"
+        command.parent.mkdir()
+        command.symlink_to(self._checkout() / ".git" / "HEAD")
+        while_asked = []
+
+        def answer(_question: str) -> str:
+            while_asked.append(command.exists())
+            return "n"
+
+        for argv, code in (
+            (("clone", "proj"), 1),
+            (("install", "proj"), 1),
+            (("update", "proj"), 1),
+            (("install", "proj", "--silent"), 0),
+            (("update", "proj", "--silent"), 0),
+        ):
+            with self.subTest(argv=argv), patch("builtins.input", answer):
+                self.assertEqual(self._run(*argv)[0], code)
+                self.assertFalse(command.exists())
+        self.assertEqual(while_asked, [False] * 3)
 
     def test_a_repository_that_is_there_already_is_fine(self) -> None:
         self._serve("ssh")

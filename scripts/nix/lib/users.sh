@@ -92,7 +92,4 @@ ensure_container_profile_perms() {
   if [[ -d /home/nix ]]; then
     chmod o+rx /home/nix 2>/dev/null || true
   fi
-  if [[ -d /home/nix/.nix-profile ]]; then
-    chmod -R o+rx /home/nix/.nix-profile 2>/dev/null || true
-  fi
 }

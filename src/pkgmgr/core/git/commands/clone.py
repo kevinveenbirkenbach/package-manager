@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ..errors import GitCommandError, GitRunError
 from ..run import run
+from ..urls import redact_urls
 
 
 class GitCloneError(GitCommandError):
@@ -25,6 +26,6 @@ def clone(
         run(["clone", *args], cwd=cwd, preview=preview)
     except GitRunError as exc:
         raise GitCloneError(
-            f"Git clone failed with args={args!r}.",
+            redact_urls(f"Git clone failed with args={args!r}."),
             cwd=cwd,
         ) from exc

@@ -5,7 +5,9 @@ import subprocess
 import sys
 from typing import NoReturn
 
+from pkgmgr.core.git.errors import told
 from pkgmgr.core.repository.selected import has_explicit_selection
+from pkgmgr.core.text import visible
 
 USER_ERRORS = (
     RuntimeError,
@@ -45,7 +47,7 @@ def selection_text(args) -> str:
         return ", ".join(identifiers)
     if has_explicit_selection(args):
         return "the selection"
-    return f"the current directory {os.getcwd()}"
+    return f"the current directory {visible(os.getcwd())}"
 
 
 def _nothing_selected(command: str, args) -> str:
@@ -109,7 +111,7 @@ def _explain(error: BaseException) -> str:
             f"`{command}` ended with exit code {error.returncode}. Its "
             "output above says why."
         )
-    return str(error)
+    return told(error)
 
 
 def fail_for(context: str, error: BaseException) -> NoReturn:

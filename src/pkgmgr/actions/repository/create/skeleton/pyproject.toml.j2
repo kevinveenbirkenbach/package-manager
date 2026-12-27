@@ -8,7 +8,7 @@ version = "0.1.0"
 description = ""
 readme = "README.md"
 requires-python = ">=3.10"
-authors = [{ name = "{{ author_name }}", email = "{{ author_email }}" }]
+authors = [{ name = {{ author_name | toml }}, email = {{ author_email | toml }} }]
 license-files = ["LICENSE"]
 urls = { Homepage = "{{ homepage }}" }
 

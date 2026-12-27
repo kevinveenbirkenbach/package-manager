@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ..errors import GitCommandError, GitRunError
 from ..run import run
+from ..urls import redact_urls
 
 
 class GitPullArgsError(GitCommandError):
@@ -30,7 +31,7 @@ def pull_args(
         details = getattr(exc, "output", None) or getattr(exc, "stderr", None) or ""
         raise GitPullArgsError(
             (
-                f"Failed to run `git pull` with args={extra!r} "
+                f"Failed to run `git pull` with args={redact_urls(repr(extra))} "
                 f"in cwd={cwd!r}.\n{details}"
             ).rstrip(),
             cwd=cwd,

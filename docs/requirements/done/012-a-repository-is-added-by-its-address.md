@@ -30,8 +30,9 @@ key *directory* (*src/pkgmgr/core/repository/dir.py*).
 
 ## Decisions
 
-The owner confirmed 1 to 3 on 2026-12-25; do not re-litigate them. The others
-are proposals of an agent, open for the review.
+Status: confirmed. The owner confirmed 1 to 3 on 2026-12-25 and this whole
+document on 2026-12-26, 20:56 UTC, in message 86519a990036d8fa. Do not
+re-litigate the decisions.
 
 1. **A new entry belongs to *--all* at once, and the output says so.** *install
    --all* and *update --all* will run its code from then on. The last lines name

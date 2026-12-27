@@ -17,10 +17,16 @@ A repository is published when both hold:
 Otherwise the repository is skipped with a note. A `MIRRORS` file that names
 several PyPI projects is an error.
 
+With `--all` or a filter you have not named the repository yourself. pkgmgr then
+asks before it builds one whose PyPI project your own config does not name, and
+leaves it out without a yes. `pkgmgr mirror merge file config <repository>` takes
+the project into the config.
+
 pkgmgr builds the tagged commit in a fresh copy with `python -m build`. So a
 changed, untracked or ignored file of your working copy never gets into the
-package. It uploads with `twine`, and only packages of the project that
-`MIRRORS` names. Both tools must be installed.
+package, unless the build itself fetches it. A symbolic link that leads out of the
+repository stops it. It uploads with `twine`, and only packages of the project that
+`MIRRORS` names and of the version of the tag. Both tools must be installed.
 
 PyPI never lets a version be uploaded twice, so an upload cannot be undone.
 `--preview` prints what would be built and uploaded. When an upload breaks off

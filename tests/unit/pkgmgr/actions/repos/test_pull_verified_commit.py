@@ -387,13 +387,13 @@ class PullSignedCommitTests(PullFixture):
         self.assertEqual((code, asked, self.remote.head()), (0, 0, signed))
         self.assertIn("1 newer commit ", out)
 
-    def test_without_a_signed_commit_it_asks_and_names_the_reason(self) -> None:
+    def test_without_a_signed_commit_it_stops_and_names_the_reason(self) -> None:
         before = self.remote.head()
         self.remote.push("unsigned")
 
-        code, out, asked = self.pull(answer=["n"])
+        code, out, asked = self.pull(answer=["y"])
 
-        self.assertEqual((code, asked, self.remote.head()), (1, 1, before))
+        self.assertEqual((code, asked, self.remote.head()), (1, 0, before))
         self.assertIn("no signing key was found", out)
 
     def test_a_signed_commit_above_an_unsigned_one_comes_in_without_a_question(

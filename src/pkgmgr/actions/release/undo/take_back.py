@@ -13,12 +13,10 @@ from pkgmgr.core.git import GitRunError, run
 
 from ..files.textfile import noted_in
 from ..git_ops import (
-    files_of,
     git_here,
     here,
     refuse_odd_name,
     release_subject,
-    unstage,
 )
 from ..options import ReleaseOptions
 from .snapshot import Snapshot, names
@@ -128,9 +126,22 @@ class Undo:
         self._tag = tag
 
     def committed(self) -> None:
-        self._made = self._state(self._ref)
+        """
+        Raises:
+            RuntimeError: somebody committed since the start, so the release commit
+                holds that too.
+        """
+        commit = _tip(self._ref)
+        self._made = self._state(commit)
+        parent = _tip(f"{commit}^")
+        if parent != self._start:
+            self._start = parent
+            raise RuntimeError(
+                f"Somebody made commit {parent[:10]} while the release was running, so "
+                f"{self._tag} was not set."
+            )
         if not self._is_away():
-            unstage(files_of(self._ref))
+            self._before.settle(commit)
 
     def signed(self) -> str:
         """

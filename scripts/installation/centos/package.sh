@@ -6,6 +6,9 @@ mkdir -p /root/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+
+# shellcheck source=./scripts/installation/sources.sh
+source "${SCRIPT_DIR}/../sources.sh"
 SPEC_PATH="${PROJECT_ROOT}/packaging/fedora/package-manager.spec"
 
 if [[ ! -f "${SPEC_PATH}" ]]; then
@@ -25,7 +28,7 @@ echo "[centos/package] Preparing source tree: ${srcdir}"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "${work_dir}"' EXIT
 mkdir "${work_dir}/${srcdir}"
-cp -a "${PROJECT_ROOT}/." "${work_dir}/${srcdir}/"
+copy_sources "${PROJECT_ROOT}" "${work_dir}/${srcdir}"
 
 echo "[centos/package] Creating source tarball..."
 tar czf "/root/rpmbuild/SOURCES/${srcdir}.tar.gz" -C "${work_dir}" "${srcdir}"
@@ -35,10 +38,10 @@ cp "${SPEC_PATH}" /root/rpmbuild/SPECS/
 
 echo "[centos/package] Running rpmbuild..."
 cd /root/rpmbuild/SPECS
-rpmbuild -bb package-manager.spec
+rpmbuild -bb --define "_rpmdir ${work_dir}/rpms" package-manager.spec
 
 echo "[centos/package] Installing generated RPM (local, offline, forced reinstall)..."
-rpm_path="$(find /root/rpmbuild/RPMS -name 'package-manager-*.rpm' | head -n1)"
+rpm_path="$(find "${work_dir}/rpms" -name 'package-manager-*.rpm' | head -n1)"
 if [[ -z "${rpm_path}" ]]; then
   echo "ERROR: RPM not found!"
   exit 1

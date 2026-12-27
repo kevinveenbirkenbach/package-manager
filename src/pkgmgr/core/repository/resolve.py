@@ -1,17 +1,46 @@
 import sys
+from collections.abc import Callable
 
 from pkgmgr.core.git.urls import is_address, shown
 
 from .identifier import full_identifier
 
 
-def _find(ident: str, all_repos: list[dict]) -> list[dict]:
-    exact = [repo for repo in all_repos if ident == full_identifier(repo)]
-    return exact or [
+def _found(
+    ident: str, all_repos: list[dict], alike: Callable[[str], str]
+) -> list[dict]:
+    """
+    Args:
+        ident: The identifier as the user gave it.
+        all_repos: Every configured repository.
+        alike: What two spellings have in common when they are the same.
+
+    Returns:
+        The entries with that full identifier, else those with that alias or name.
+    """
+    wanted = alike(ident)
+    exact = [repo for repo in all_repos if wanted == alike(full_identifier(repo))]
+    if exact or not ident:
+        return exact
+    names = ((repo, repo.get("alias"), repo.get("repository")) for repo in all_repos)
+    return [
         repo
-        for repo in all_repos
-        if ident and ident in (repo.get("alias"), repo.get("repository"))
+        for repo, *called in names
+        if wanted in [alike(str(name)) for name in called if name]
     ]
+
+
+def _find(ident: str, all_repos: list[dict]) -> list[dict]:
+    """
+    Args:
+        ident: The identifier as the user gave it.
+        all_repos: Every configured repository.
+
+    Returns:
+        The entries it names, spelled the same, else in capital and small letters
+        alike: another config file may spell an entry in its own way.
+    """
+    return _found(ident, all_repos, str) or _found(ident, all_repos, str.casefold)
 
 
 def _problem(ident: str, matches: list[dict]) -> str:

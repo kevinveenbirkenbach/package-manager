@@ -91,6 +91,30 @@ class CurrentCheckoutTests(unittest.TestCase):
             f"Repository: {self.worktree}\n", self._run(self.worktree, "version")[1]
         )
 
+    def test_the_name_of_a_folder_never_controls_the_terminal(self) -> None:
+        folder = Path(self.root, "evil\x1b[2J")
+        folder.mkdir()
+        for argv in (("push",), ("code",), ("archive", "note.md")):
+            with self.subTest(argv=" ".join(argv)):
+                code, _out, err = self._run(folder, *argv)
+
+                self.assertEqual(code, 1)
+                self.assertIn("evil", err)
+                self.assertNotIn("\x1b", err)
+
+    def test_the_name_of_a_checkout_never_controls_the_terminal(self) -> None:
+        clone = self.clone.rename(self.clone.with_name("evil\x1b[2J"))
+
+        listed = self._run(clone, "status", "--list")
+        ran = self._run(clone, "status")
+        (clone / ".git" / "config").write_text("[broken", encoding="utf-8")
+        refused = self._run(clone, "status")
+
+        self.assertEqual([listed[0], ran[0], refused[0]], [0, 0, 1])
+        for told in (listed[1], ran[1], refused[2]):
+            self.assertIn("evil\\x1b[2J", told)
+            self.assertNotIn("\x1b", told)
+
     def test_a_checkout_git_cannot_open_never_acts_on_the_one_around_it(self):
         shutil.rmtree(self.main / ".git" / "worktrees" / "feature")
         (self.clone / ".git" / "config").write_text("[broken", encoding="utf-8")

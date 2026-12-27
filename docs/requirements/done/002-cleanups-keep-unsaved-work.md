@@ -41,14 +41,19 @@ looking into each folder first.
 5. **Merged** means: contained in the default branch or a *--merged-into*
    line, or a pull request merged into one of them. The default branch of every
    configured remote counts, because a fork and its upstream need that and the
-   commits are there. A pull request merged into another feature branch proves
+   commits are there. A pull request counts only in the repository of origin or
+   in one that it is a fork of: elsewhere its merge says nothing about where the
+   commits of origin are, so the branch stays and the plan names the pull
+   request. A pull request merged into another feature branch proves
    nothing. Branches below *archive/* and the *--merged-into* branches
    themselves stay.
 6. **Look again right before the delete**: files, HEAD, containers and remotes
    of an item are read anew; an item that changed since the plan stays.
 7. **close and drop count commits, not names**: *branch close* merges the
    branch, never a tag of the same name, and deletes it on origin only at the
-   commit that was merged. *branch drop* refuses commits that exist only on
+   commit that was merged. It stops when the local base has other commits that
+   origin lacks, and deletes nothing when the merge did not bring the branch
+   into the base. *branch drop* refuses commits that exist only on
    this computer, also with *-f*; its question counts those that no other
    branch or tag has. Both stop when origin has commits the local branch lacks.
    A no or a closed input changes nothing and exits 1.
@@ -62,8 +67,10 @@ looking into each folder first.
    without one, because a cleanup has to work offline.
 10. **delete follows the same rule**: it refuses a working copy with changed or
     untracked files, a stash, git notes, commits that are on no remote, other
-    checkouts that need it, submodules, ignored secrets, a mount or a stopped
-    operation. It asks once and looks again after the answer.
+    checkouts that need it, submodules, ignored secrets, a mount, a stopped
+    operation or another repository of the config that borrows its objects. A
+    remote that lies in the working copy itself does not count. It asks once,
+    looks again after the answer and removes exactly the folder it looked at.
 11. **deinstall asks one question** that names every link and *make deinstall*.
     No leaves everything as it is and exits 1. Links that pkgmgr cannot have
     made for this repository stay, and the output names them.
@@ -74,7 +81,7 @@ looking into each folder first.
 13. **Accepted limits**: the last fetch decides whether a commit is on a remote
     (asking the server would need the network for every item). *delete* does
     not notice commits that only a tag of this machine holds, nor a clone
-    elsewhere that borrows its objects. Files that Git LFS or a line-ending
+    in no config that borrows its objects. Files that Git LFS or a line-ending
     rule changes on checkout, worktrees whose directory is gone, and git notes
     the server has too (a normal fetch does not bring them) make it refuse
     although nothing would be lost. Two stacks can still share volumes unseen:
@@ -147,10 +154,14 @@ flowchart TD
       *test_commits_only_the_server_has_are_counted*,
       *test_commits_and_changes_of_a_submodule_are_named*,
       *test_what_stays_is_named_with_its_reason_and_not_asked*,
-      *test_what_nobody_can_check_stays_and_is_named*).
+      *test_what_nobody_can_check_stays_and_is_named*,
+      *test_own_changes_beside_a_submodule_are_counted*,
+      *test_a_checkout_in_the_worktree_is_named_and_watched*,
+      *test_a_locked_worktree_in_the_worktree_keeps_it*).
 - [x] What appears between the plan and the delete is kept
       (*test_a_secret_written_after_the_plan_keeps_the_worktree*,
       *test_work_added_while_the_purge_prompt_waits_is_kept*,
+      *test_work_added_while_the_question_waits_is_kept*,
       *test_a_stack_started_after_the_plan_keeps_the_worktree*).
 - [x] *branch tree* and *worktree orphans* give the same answer as the cleanup
       (*test_a_disposable_pin_reaches_the_tree*,
@@ -165,13 +176,22 @@ flowchart TD
       *test_a_plan_deletes_no_tag_that_is_only_here*).
 - [x] A pull request into another feature branch is no proof of a merge
       (*test_a_pull_request_into_another_feature_branch_is_no_evidence*).
+- [x] A pull request counts in the repository of origin and in one it is a fork
+      of, and in no other (*test_a_merge_in_the_parent_of_origin_is_proof*,
+      *test_a_merge_in_a_repository_that_is_no_parent_is_no_proof*).
+- [x] A *--merged-into* REF that is not exactly one branch refuses the
+      repository
+      (*test_a_ref_that_is_not_exactly_one_branch_refuses_the_repository*).
 - [x] A *--merged-into* branch is protected in every plan
       (*test_a_merged_into_branch_is_protected_in_a_non_local_plan_too*).
 - [x] *branch close* loses no commit, neither one made or pushed meanwhile nor
       one behind a tag of the same name
       (*test_a_commit_made_while_closing_survives*,
       *test_a_commit_pushed_while_closing_survives*,
-      *test_a_tag_of_the_same_name_is_not_what_gets_merged*).
+      *test_a_tag_of_the_same_name_is_not_what_gets_merged*,
+      *test_a_merge_that_did_not_land_keeps_the_branch*).
+- [x] *branch close* pushes nothing else that only the local base has
+      (*test_commits_only_the_local_base_has_are_not_pushed_with_it*).
 - [x] *branch drop* refuses what was never pushed, also with *-f*, and its
       question counts the commits that no other branch or tag has
       (*test_work_that_was_never_pushed_stays*,
@@ -200,7 +220,11 @@ flowchart TD
       *test_a_clone_inside_it*, *test_an_ignored_secret*,
       *test_a_mounted_directory*, *test_a_submodule*,
       *test_the_history_of_a_removed_submodule*,
-      *test_a_stopped_operation*).
+      *test_a_stopped_operation*,
+      *test_a_repository_that_lends_its_objects_stays*,
+      *test_a_remote_that_goes_with_the_repository_saves_nothing*).
+- [x] It removes only the folder it looked at
+      (*test_a_folder_that_changed_places_after_the_check_stays*).
 - [x] It refuses what nobody can check
       (*test_a_directory_that_is_no_git_repository*,
       *test_a_repository_git_cannot_read*,

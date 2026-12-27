@@ -34,12 +34,14 @@ def update_module_version(
         lambda mm: f"{mm.group(1)}{new_version}{mm.group(3)}", content, count=1
     )
     if count == 0:
-        raise RuntimeError(f"Missing {name} literal in {path}")
+        raise RuntimeError(f"Missing {visible(name)} literal in {visible(path)}")
     if preview:
-        print(f"[PREVIEW] Would update {name} in {visible(path)} to {new_version}")
+        print(
+            f"[PREVIEW] Would update {visible(name)} in {visible(path)} to {new_version}"
+        )
         return
     write_text(path, new_content)
-    print(f"Updated {name} in {visible(path)} to {new_version}")
+    print(f"Updated {visible(name)} in {visible(path)} to {new_version}")
 
 
 def version_module(pyproject_path: str, deleted: Sequence[str] = ()) -> str | None:

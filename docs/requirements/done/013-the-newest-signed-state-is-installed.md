@@ -13,8 +13,9 @@ before that.
 
 ## Decisions
 
-The owner confirmed 1 on 2026-12-24 and 2 on 2026-12-25; do not re-litigate
-them. The others are proposals of an agent, open for the review.
+Status: confirmed. The owner confirmed 1 on 2026-12-24, 2 on 2026-12-25 and this
+whole document on 2026-12-26, 20:56 UTC, in message 86519a990036d8fa. Do not
+re-litigate the decisions.
 
 1. **The signature of the owner decides** for each repository of the shipped
    list. *install* and *update* take the newest commit with that signature, for
