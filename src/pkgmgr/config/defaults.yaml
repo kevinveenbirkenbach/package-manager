@@ -22,7 +22,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   description: Money Monitor is a comprehensive financial document organizer that scans bank statements and invoices to extract, filter, and export transaction data in multiple formats. Installable via Kevin's Package Manager as "momo", it simplifies financial logging and tax preparation.
   homepage: https://github.com/kevinveenbirkenbach/money-monitor
@@ -32,7 +31,6 @@ repositories:
   verified: 
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: os
   provider: github.com
@@ -42,7 +40,6 @@ repositories:
   verified: 
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: bsr
   provider: github.com
@@ -52,7 +49,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: imgrszr
   provider: github.com
@@ -62,7 +58,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   provider: github.com
   alias: chroso
@@ -72,7 +67,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   provider: github.com
   repository: media-sorter
@@ -82,7 +76,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: ansenc
   provider: github.com
@@ -92,7 +85,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: lim
   provider: github.com
@@ -102,7 +94,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: dufiha
   provider: github.com
@@ -112,7 +103,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   provider: github.com
   alias: swafo
@@ -122,7 +112,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: sisec
   provider: github.com
@@ -132,7 +121,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: dirval
   provider: github.com
@@ -142,7 +130,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: lukyma
   provider: github.com
@@ -152,7 +139,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: 4dvt
   provider: github.com
@@ -162,7 +148,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: btrfsauba
   description: The btrfs-balance-automator automates Btrfs filesystem balancing with dynamic decrementing usage thresholds. It provides real-time status updates, enhancing system performance and storage optimization. This Python script is essential for system admins aiming to streamline Btrfs maintenance.
@@ -171,7 +156,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: baudolo
   homepage: https://github.com/kevinveenbirkenbach/backup-docker-to-local
@@ -181,7 +165,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: cleanback
   homepage: https://github.com/kevinveenbirkenbach/cleanup-failed-backups
@@ -191,7 +174,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - alias: cedama
   account: kevinveenbirkenbach
   homepage: https://github.com/kevinveenbirkenbach/central-database-manager
@@ -201,7 +183,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - alias: dovore
   account: kevinveenbirkenbach
   homepage: https://github.com/kevinveenbirkenbach/docker-volume-renamer
@@ -211,7 +192,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - alias: gigimi
   account: kevinveenbirkenbach
   homepage: https://github.com/kevinveenbirkenbach/github-to-gitea-mirror/
@@ -221,7 +201,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - alias: seedssh
   account: kevinveenbirkenbach
   homepage: https://github.com/kevinveenbirkenbach/seed-ssh-key
@@ -231,7 +210,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - alias: anscrico
   account: kevinveenbirkenbach
   homepage: https://github.com/kevinveenbirkenbach/analyze-script-collection
@@ -241,7 +219,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - alias: heicma
   account: kevinveenbirkenbach
   homepage: https://github.com/kevinveenbirkenbach/heic-management
@@ -251,7 +228,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: portfolio
   provider: github.com
@@ -261,7 +237,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: goexma
   provider: github.com
@@ -271,7 +246,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: infinito-nexus
   alias: infinito
   provider: github.com
@@ -281,7 +255,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   provider: github.com
   repository: dynamic-miner
@@ -290,7 +263,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   provider: github.com
   description: This repository provides automated bridges for transferring content from federated platforms (like Pixelfed, Mastodon, and PeerTube) to centralized social networks (such as Instagram, X (Twitter), Facebook, and YouTube). It enables seamless cross-posting to maximize content reach across decentralized and mainstream platforms.
@@ -299,7 +271,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: bure
   provider: github.com
@@ -311,7 +282,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: gitconfig
   provider: github.com
@@ -324,7 +294,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: gihufu
   provider: github.com
@@ -334,7 +303,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: favgen
   provider: github.com
@@ -344,7 +312,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: setup-hibernate
   provider: github.com
@@ -354,7 +321,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: dockreap
@@ -365,7 +331,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   description: A lightweight Python utility to generate dynamic color schemes from a single base color. Provides HSL-based color transformations for theming, UI design, and CSS variable generation. Optimized for integration in Python projects, Flask applications, and Ansible roles.
@@ -376,7 +341,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: j2r
@@ -387,7 +351,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: voltrace
@@ -398,7 +361,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   description: A concise Bash utility to auto‑detect and merge all connected Bluetooth audio sinks into one PulseAudio sink for simultaneous playback on Manjaro GNOME.
@@ -409,7 +371,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   description: A Python-based CLI tool for managing OpenLDAP schema snippets under cn=config, allowing you to create or update schema entries—including custom olcAttributeTypes and olcObjectClasses—via LDAPI.
@@ -420,7 +381,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   description: Certbot Domain Bundler automates Let's Encrypt certificate requests for multiple domains using SANs. It groups domains intelligently and supports DNS or webroot challenges, DNS propagation control, wildcard domains, and test mode through simple CLI parameters.
@@ -431,7 +391,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: certreap
@@ -442,7 +401,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 - account: kevinveenbirkenbach
   alias: checkcsp
   description: A lightweight, Dockerized CSP validation tool that uses Puppeteer to crawl your domains and report any blocked resources.
@@ -452,7 +410,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: healpdf
@@ -463,7 +420,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: sitdepex
@@ -474,7 +430,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: visere
@@ -485,7 +440,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: mig
@@ -496,7 +450,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: docodol
@@ -507,7 +460,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: unsure
@@ -518,7 +470,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: unilog
@@ -529,7 +480,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: dbsr
@@ -540,7 +490,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   desciption: A lightweight fix tool for Docker containers stuck with stale systemd transient scopes or cgroups. It ships a single script – main.sh – that cleans up orphaned docker-<ID>.scope units, removes lingering cgroups, kills leftover shim/runc processes, and reloads systemd/Docker when necessary.
@@ -551,7 +500,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   desciption: poc-mcp-llm-stack is a proof-of-concept showcasing an AI architecture with LLM, Vector DB, and MCP-style proxy. The Docker Compose stack includes Ollama, Open WebUI, LiteLLM, Qdrant, MinIO, Flowise, and mock APIs for ERP, CRM, and ticketsystem. It lets developers explore modular LLM-business app integrations.
@@ -562,7 +510,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   desciption: A lightweight Python CLI tool to scan your local network and list active hosts with IP, hostname, MAC, and vendor information.
@@ -573,7 +520,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   desciption: A simple Python CLI tool to safely rename Linux user accounts using usermod — including home directory migration and validation checks.
@@ -584,7 +530,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: automtu
@@ -595,7 +540,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: fidedu
@@ -606,7 +550,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: doli
@@ -617,7 +560,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 - account: kevinveenbirkenbach
   alias: infinito-presentation
@@ -630,7 +572,6 @@ repositories:
   verified:
     gpg_keys:
       - 44D8F11FD62F878E
-      - B5690EEEBB952194
 
 # This a draft not implemented yet
 #- account: kevinveenbirkenbach
@@ -642,4 +583,3 @@ repositories:
 #  verified:
 #    gpg_keys:
 #      - 44D8F11FD62F878E
-#      - B5690EEEBB952194

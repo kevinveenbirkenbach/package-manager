@@ -103,7 +103,7 @@ def isolated_root(case: unittest.TestCase, env: dict[str, str]) -> str:
         case: the test whose cleanups remove the directory and restore the
             working directory and environment.
         env: variables set over the environment, from which every GIT_*
-            variable is dropped.
+            variable and XDG_CONFIG_HOME are dropped.
 
     Returns:
         The realpath of a fresh temporary directory, now the working
@@ -117,7 +117,8 @@ def isolated_root(case: unittest.TestCase, env: dict[str, str]) -> str:
     os.chdir(root)
     home = os.path.join(root, "home")
     os.makedirs(home)
-    kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    outside = ("GIT_", "XDG_CONFIG_HOME")
+    kept = {k: v for k, v in os.environ.items() if not k.startswith(outside)}
     cache = os.path.join(root, "cbm-cache")
     environ = patch.dict(
         os.environ, {**kept, "CBM_CACHE_DIR": cache, **env, "HOME": home}, clear=True

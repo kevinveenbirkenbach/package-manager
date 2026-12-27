@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import os
+
+from pkgmgr.core.git.commands import (
+    GitDeleteRemoteBranchError,
+    delete_remote_branch,
+)
 from pkgmgr.core.git.errors import GitRunError
 from pkgmgr.core.git.queries import (
     get_current_branch,
@@ -8,6 +14,9 @@ from pkgmgr.core.git.queries import (
 )
 from pkgmgr.core.git.run import run
 from pkgmgr.core.text import visible
+
+from .held import _common_dir, _held_branches
+from .sweep.probes import _git
 
 DETACHED = "HEAD"
 
@@ -73,6 +82,75 @@ def require_tip(branch: str, tip: str, cwd: str) -> None:
             f"Branch {branch!r} got new commits meanwhile, so it was not deleted. "
             "Run the command again."
         )
+
+
+def _drop_config(branch: str, cwd: str) -> str | None:
+    """
+    Args:
+        branch: the deleted branch; a missing section is no error.
+        cwd: any directory inside the repository.
+
+    Returns:
+        None, or a note why the section was kept, e.g. a locked config.
+    """
+    config = os.path.join(_common_dir(cwd), "config")
+    try:
+        _git(["config", "--file", config, "--remove-section", f"branch.{branch}"], cwd)
+    except GitRunError as exc:
+        stderr = (exc.stderr or "").strip()
+        if "no such section" in stderr.lower():
+            return None
+        return f"config branch.{branch} kept: {(stderr or str(exc)).splitlines()[0]}"
+    return None
+
+
+def delete_at(branch: str, tip: str, cwd: str) -> str | None:
+    """
+    Args:
+        branch: the local branch to delete.
+        tip: the only commit at which git may delete it.
+        cwd: any directory inside the repository.
+
+    Returns:
+        None, or a note why the section of the branch in the config was kept.
+
+    Raises:
+        RuntimeError: a worktree has the branch checked out, rebases or bisects
+            it, a symbolic ref points at it, or it has another commit now.
+        GitRunError: git could not delete it.
+    """
+    held = _held_branches(cwd).get(branch)
+    if held:
+        raise RuntimeError(f"branch {branch} is held: {held}")
+    try:
+        _git(["update-ref", "--no-deref", "-d", f"refs/heads/{branch}", tip], cwd)
+    except GitRunError:
+        require_tip(branch, tip, cwd)
+        raise
+    return _drop_config(branch, cwd)
+
+
+def delete_both(branch: str, tip: str, remote: str | None, done: str, cwd: str) -> None:
+    """
+    Args:
+        branch: the branch to delete, first here and then on origin.
+        tip: its commit here.
+        remote: its commit on origin, None when it is not there.
+        done: what happened to it here, for the error.
+        cwd: any directory inside the repository.
+
+    Raises:
+        RuntimeError: as delete_at raises it, or origin kept its branch.
+    """
+    note = delete_at(branch, tip, cwd)
+    if note:
+        print(f"[WARN] {visible(note)}")
+    if remote is None:
+        return
+    try:
+        delete_remote_branch("origin", branch, remote, cwd=cwd)
+    except GitDeleteRemoteBranchError as exc:
+        raise RuntimeError(f"Branch {branch!r} is {done} here. {exc}") from exc
 
 
 def _on_origin(branch: str, cwd: str) -> str | None:

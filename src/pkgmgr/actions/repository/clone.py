@@ -7,16 +7,19 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from pkgmgr.actions.mirror.git_remote import build_default_ssh_url
+from pkgmgr.actions.repository.guards.signed import check_out_signed
 from pkgmgr.core.git.commands import GitCloneError
 from pkgmgr.core.git.commands import clone as git_clone
 from pkgmgr.core.prompt import confirmed
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.repository.signed_state import followed_keys
 from pkgmgr.core.repository.verify import verify_repository
 
 Repository = dict[str, Any]
 
 MODES = {"ssh": "SSH", "https": "HTTPS", "shallow": "HTTPS (shallow)"}
+USUAL_MODE = "ssh"
 
 
 @dataclass(frozen=True)
@@ -24,7 +27,7 @@ class CloneOptions:
     """
     Attributes:
         mode: "ssh", with a question before HTTPS replaces it, "https" or
-            "shallow".
+            "shallow"; None for the `clone_mode` of each entry, else "ssh".
         preview: print the clones instead of running them.
         no_verification: take each clone without a look at its `verified` pins.
         extra_args: more arguments for `git clone`.
@@ -32,14 +35,14 @@ class CloneOptions:
             not.
     """
 
-    mode: str
+    mode: str | None
     preview: bool
     no_verification: bool
     extra_args: Sequence[str] = ()
     silent: bool = False
 
 
-def _build_clone_url(repo: Repository, clone_mode: str) -> str | None:
+def _build_clone_url(repo: Repository, clone_mode: str | None) -> str | None:
     if clone_mode == "ssh":
         return build_default_ssh_url(repo)
     if repo.get("replacement"):
@@ -61,6 +64,14 @@ def _clone(
     Returns:
         Whether git cloned it; a failure is printed.
     """
+    label = MODES.get(options.mode or "")
+    if not label:
+        print(
+            f"[ERROR] The clone_mode of '{identifier}' in the config must be one of "
+            f"{', '.join(MODES)}.",
+            file=sys.stderr,
+        )
+        return False
     url = _build_clone_url(repo, options.mode)
     if not url:
         print(
@@ -69,13 +80,14 @@ def _clone(
             file=sys.stderr,
         )
         return False
-    label = MODES[options.mode]
     print(
         f"[INFO] Attempting to clone '{identifier}' using {label} "
         f"from {url} into '{repo_dir}'."
     )
     depth = ["--depth", "1", "--single-branch"] if options.mode == "shallow" else []
-    arguments = [*depth, *options.extra_args, url, repo_dir]
+    judged = not options.no_verification and followed_keys(repo)
+    later = ["--no-checkout"] if judged else []
+    arguments = [*depth, *options.extra_args, *later, url, repo_dir]
     parent_dir = os.path.dirname(repo_dir)
     if not options.preview:
         os.makedirs(parent_dir, exist_ok=True)
@@ -91,8 +103,10 @@ def _accepted(repo: Repository, identifier: str, repo_dir: str) -> bool:
     """
     Returns:
         Whether the fresh clone is what the config pins, or the user takes it
-        anyway.
+        anyway. One that pins keys gets its newest signed state here.
     """
+    if followed_keys(repo):
+        return check_out_signed(repo, identifier, repo_dir)
     verified_ok, errors, _commit_hash, _signing_key = verify_repository(repo, repo_dir)
     if verified_ok:
         return True
@@ -150,7 +164,9 @@ def clone_repos(
         identifier = get_repo_identifier(repo, all_repos)
         repo_dir = resolve_repo_dir(repositories_base_dir, repo)
         fresh = not os.path.exists(repo_dir)
-        if not _provide(repo, identifier, repo_dir, options):
+        remembered = str(repo["clone_mode"]) if "clone_mode" in repo else USUAL_MODE
+        how = replace(options, mode=options.mode or remembered)
+        if not _provide(repo, identifier, repo_dir, how):
             done = False
             continue
         checks = fresh and not options.preview and not options.no_verification

@@ -11,7 +11,7 @@ describes one, with examples.
 | Page | Content |
 | --- | --- |
 | [What pkgmgr is](overview.md) | purpose, features, the workflow it covers, the architecture map |
-| [Installation](installation.md) | install with make, setup modes, run through Nix or in a venv |
+| [Installation](installation.md) | install with pipx or make, update, remove, what is tested where, run without an installation |
 | [Docker images](docker-images.md) | the published images, their tags and when the tags move |
 | [Selecting repositories, dry runs and errors](concepts.md) | identifiers, `--all` and the filters, the dry run options, exit codes |
 

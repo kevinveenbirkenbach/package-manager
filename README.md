@@ -24,37 +24,56 @@ and runs the tools you already use: Git, Docker and Make.
 
 ## Installation
 
+On Ubuntu, in less than a minute:
+
+```bash
+sudo apt update
+sudo apt install -y pipx
+pipx install kpmx
+pipx ensurepath
+# open a new terminal
+pkgmgr --version
+```
+
+Only pipx itself needs root. The package is called `kpmx`: `pkgmgr` on PyPI
+is another project of somebody else.
+
+The second way builds a package for your distribution and sets up Nix, which
+that package runs through. It needs root and takes several minutes:
+
 ```bash
 git clone https://github.com/kevinveenbirkenbach/package-manager.git
 cd package-manager
 sudo make install
 ```
 
-`make install` builds the package for your distribution and installs it.
-Check the result:
-
-```bash
-pkgmgr --version
-pkgmgr --help
-```
-
-You can also run pkgmgr without an installation, through Nix or in a
-Docker container:
+One of the two ways is enough. You can also run pkgmgr without an
+installation, through Nix or in a Docker container:
 
 ```bash
 nix run github:kevinveenbirkenbach/package-manager#pkgmgr -- --help
 ```
 
-[Installation](docs/installation.md) describes the system dependencies,
-the setup modes and the virtual environment.
+[Installation](docs/installation.md) has pipx for other distributions, and
+says how to update and how to remove pkgmgr.
 [Docker images](docs/docker-images.md) lists the published images.
 
 ## The five everyday commands
 
-`mytool` stands for the identifier of one of your repositories. They are
-in `~/.config/pkgmgr/config.yaml`, and `pkgmgr config add` adds one. The
-config also holds a default list with the repositories of the author from
-the start. [More on the config](docs/commands/repositories/config.md).
+Give pkgmgr your first repository by its address. This clones it and adds it
+to your config `~/.config/pkgmgr/config.yaml`. The second line adds clones
+that you have already, and they stay where they are:
+
+```bash
+pkgmgr clone https://github.com/octocat/Spoon-Knife
+pkgmgr config add ~/old/*
+```
+
+Look at a new repository before you install it, because `install` and
+`--all` run its code. `mytool` stands for the name of one of your
+repositories. The config also holds a default list with the repositories of
+the author from the start.
+[More on the config](docs/commands/repositories/config.md).
 
 ### 1. list: see your repositories
 

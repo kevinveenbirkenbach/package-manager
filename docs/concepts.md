@@ -83,9 +83,9 @@ names exist, and the help of each command names its own:
 | `--dry-run` | `workspace add`, `repo configure`, `archive` | the same |
 | `--apply` | `gc`, `worktree cleanup`, `branch cleanup` | without it only a plan is printed |
 
-These commands have no dry run: `config add`, `config edit`, `config init`,
-`config update`, `worktree up`, `worktree flow`, `branch open`,
-`credentials rotate` and `credentials github-readonly setup`.
+These commands have no dry run: `config add` with flags or questions,
+`config edit`, `config init`, `config update`, `worktree up`, `worktree flow`,
+`branch open`, `credentials rotate` and `credentials github-readonly setup`.
 `branch close`, `branch drop`, `branch purge` and `actions approve` ask
 first instead.
 

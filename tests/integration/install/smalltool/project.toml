@@ -1,0 +1,9 @@
+[build-system]
+requires = []
+build-backend = "_backend"
+backend-path = ["."]
+
+[project]
+name = "smalltool"
+version = "1.0"
+scripts = { smalltool = "smalltool:main" }

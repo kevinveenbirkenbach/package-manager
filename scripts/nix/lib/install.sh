@@ -38,7 +38,7 @@ install_nix_with_retry() {
     echo "[init-nix] WARNING: Download failed. Retrying in ${NIX_DOWNLOAD_SLEEP_INTERVAL}s (elapsed ${elapsed}s)..."
 
     if (( elapsed >= NIX_DOWNLOAD_MAX_TIME )); then
-      echo "[init-nix] ERROR: Giving up after ${elapsed}s trying to download Nix installer."
+      echo "[init-nix] ERROR: The installer of Nix could not be loaded from $NIX_INSTALL_URL." >&2
       rm -f "$installer"
       exit 1
     fi
@@ -47,7 +47,7 @@ install_nix_with_retry() {
   done
 
   if ! sha256sum --check --status <<<"$NIX_INSTALL_SHA256  $installer"; then
-    echo "[init-nix] ERROR: The file from $NIX_INSTALL_URL is not the installer that package-manager knows (SHA-256 $NIX_INSTALL_SHA256) and is not run."
+    echo "[init-nix] ERROR: The file from $NIX_INSTALL_URL is not the installer that package-manager knows (SHA-256 $NIX_INSTALL_SHA256) and is not run." >&2
     rm -f "$installer"
     exit 1
   fi

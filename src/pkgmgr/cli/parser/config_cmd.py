@@ -39,23 +39,54 @@ def _add_config_add(config_subparsers: argparse._SubParsersAction) -> None:
     config_add = config_subparsers.add_parser(
         "add",
         help=(
-            "Add a repository entry to the user config, from flags or, on a "
-            "terminal without flags, from questions."
+            "Add repositories to the user config by address or folder; "
+            "--preview shows them first. Flags or questions add one."
         ),
         description=(
-            f"Append one repository entry to {USER_CONFIG}. With flags the "
-            "entry is written at once: exit 2 when a required flag is "
-            "missing, exit 1 when the entry exists already. Without flags "
-            "on a terminal pkgmgr asks for each field and for a "
+            f"Append repository entries to {USER_CONFIG}.\n\n"
+            "Give addresses, folders or both. A folder stays where it is, and "
+            "its entry comes from the address of its remote origin. An entry "
+            "that the config has already is not changed. Exit 0 when all are in "
+            "the config at the end, 1 when a folder was left out, 2 when an "
+            "address is refused, and then nothing is added.\n\n"
+            "With flags one entry is written at once: exit 2 when a required "
+            "flag is missing, exit 1 when the entry exists already. Without "
+            "anything on a terminal pkgmgr asks for each field and for a "
             "confirmation."
         ),
         epilog=examples(
+            "pkgmgr config add https://github.com/alice/mytool",
+            "pkgmgr config add ~/old/* --preview",
             "pkgmgr config add --provider github.com --account alice "
             "--repository mytool --alias mt",
             "pkgmgr config add",
         ),
         formatter_class=ExamplesHelpFormatter,
     )
+    config_add.add_argument(
+        "items",
+        nargs="*",
+        metavar="address_or_folder",
+        help=(
+            "An https or SSH address, a folder that holds a clone, or "
+            "provider/account/repository. What exists here is a folder. An "
+            "address must hold no password and no token."
+        ),
+    )
+    config_add.add_argument(
+        "--preview",
+        action="store_true",
+        help="Dry run: print the entries for addresses and folders, write nothing.",
+    )
+    _add_entry_flags(config_add)
+
+
+def _add_entry_flags(config_add: argparse.ArgumentParser) -> None:
+    """
+    Args:
+        config_add: the parser of `config add`, which gets one flag per field of
+            an entry.
+    """
     for field in REQUIRED_FIELDS + OPTIONAL_FIELDS:
         config_add.add_argument(
             f"--{field}",
@@ -194,10 +225,9 @@ def _add_config_edit_init(config_subparsers: argparse._SubParsersAction) -> None
         description=(
             "Scan <directories.repositories>/<provider>/<account>/"
             "<repository> and append an entry for every directory the "
-            "config does not know yet. A new entry gets ignore: true, a "
-            "generated alias and the current commit as verified commit. "
-            "Clear the flag with `pkgmgr config ignore <identifier> --set "
-            "false`. There is no dry run."
+            "config does not know yet. A new entry gets ignore: true, and "
+            "neither a pinned commit nor an alias. Clear the flag with `pkgmgr "
+            "config ignore <identifier> --set false`. There is no dry run."
         ),
     )
 

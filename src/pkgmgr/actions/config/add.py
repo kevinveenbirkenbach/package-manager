@@ -7,6 +7,7 @@ from typing import Any, NoReturn
 from pkgmgr.core.config.load import _repo_key, load_user_config
 from pkgmgr.core.config.save import save_user_config, user_config_lock
 from pkgmgr.core.prompt import ask, confirmed
+from pkgmgr.core.repository.identifier import full_identifier
 
 REQUIRED_FIELDS = ("provider", "account", "repository")
 OPTIONAL_FIELDS = ("command", "description", "replacement", "alias")
@@ -113,7 +114,7 @@ def _add_flag_entry(entry: dict[str, Any], user_config_path: str) -> None:
     with user_config_lock(user_config_path):
         user_config = _load_user_config(user_config_path)
         if any(_repo_key(e) == _repo_key(entry) for e in user_config["repositories"]):
-            _fail(1, f"config add: {'/'.join(_repo_key(entry))} already exists")
+            _fail(1, f"config add: {full_identifier(entry)} already exists")
         _append_entry(user_config, entry, user_config_path)
 
 
@@ -136,8 +137,8 @@ def config_add(args: Namespace, config, user_config_path: str) -> None:
     if not sys.stdin.isatty():
         _fail(
             2,
-            "config add needs --provider, --account and --repository "
-            "when not run in a terminal",
+            "config add needs an address, a folder, or --provider, --account and "
+            "--repository when not run in a terminal",
         )
     interactive_add(config, user_config_path)
 

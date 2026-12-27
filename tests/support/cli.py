@@ -4,11 +4,13 @@ import io
 import os
 import unittest
 import warnings
+from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from pkgmgr import cli
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.dispatch import dispatch_command
 from pkgmgr.cli.parser import create_parser
@@ -56,15 +58,13 @@ def context_of(
     )
 
 
-def run_cli(
-    argv: list[str], ctx: CLIContext, typed: str | Terminal = ""
+def _captured(
+    command: Callable[[], None], typed: str | Terminal
 ) -> tuple[int, str, str]:
     """
     Args:
-        argv: the command line after `pkgmgr`.
-        ctx: the configuration the command sees.
-        typed: what the user types at the prompts, in a Terminal when the
-            command shall see one; a prompt beyond it raises EOFError.
+        command: runs pkgmgr in this process.
+        typed: as run_cli takes it.
 
     Returns:
         The exit code, standard output with the prompts, and standard error.
@@ -79,10 +79,45 @@ def run_cli(
     ):
         warnings.simplefilter("ignore", ResourceWarning)
         try:
-            dispatch_command(create_parser("pkgmgr").parse_args(argv), ctx)
+            command()
         except SystemExit as exc:
             code = exc.code
     return code, out.getvalue(), err.getvalue()
+
+
+def run_cli(
+    argv: list[str], ctx: CLIContext, typed: str | Terminal = ""
+) -> tuple[int, str, str]:
+    """
+    Args:
+        argv: the command line after `pkgmgr`.
+        ctx: the configuration the command sees.
+        typed: what the user types at the prompts, in a Terminal when the
+            command shall see one; a prompt beyond it raises EOFError.
+
+    Returns:
+        The exit code, standard output with the prompts, and standard error.
+    """
+    return _captured(
+        lambda: dispatch_command(create_parser("pkgmgr").parse_args(argv), ctx), typed
+    )
+
+
+def run_main(argv: list[str], user_config: Path) -> tuple[int, str, str]:
+    """
+    Args:
+        argv: the command line after `pkgmgr`.
+        user_config: the user config, read and written as by the program itself,
+            with the files next to it as the default files.
+
+    Returns:
+        The exit code, standard output and standard error.
+    """
+    with (
+        patch.object(cli, "USER_CONFIG_PATH", str(user_config)),
+        patch("sys.argv", ["pkgmgr", *argv]),
+    ):
+        return _captured(cli.main, "")
 
 
 class CheckoutCase(unittest.TestCase):

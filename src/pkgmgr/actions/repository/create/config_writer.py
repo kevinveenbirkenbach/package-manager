@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from pkgmgr.core.command.alias import generate_alias
-from pkgmgr.core.config.load import load_user_config
+from pkgmgr.core.config.load import _repo_key, load_user_config
 from pkgmgr.core.config.save import save_user_config, user_config_lock
 
 Repository = dict[str, Any]
@@ -40,12 +40,9 @@ def _configured(
         SystemExit: when that entry has another port; both would share one
             target directory.
     """
+    wanted = _repo_key({"provider": host, "account": owner, "repository": name})
     for repo in repositories:
-        if (repo.get("provider"), repo.get("account"), repo.get("repository")) != (
-            host,
-            owner,
-            name,
-        ):
+        if _repo_key(repo) != wanted:
             continue
         if _port_key(repo.get("port")) != _port_key(port):
             raise SystemExit(

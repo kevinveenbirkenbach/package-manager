@@ -8,8 +8,6 @@ One feature per document, numbered in order of creation.
 - [005 - A release goes through a pull request](005-release-through-a-pull-request.md)
 - [006 - End-to-end tests in six minutes](006-end-to-end-tests-in-six-minutes.md)
 - [011 - pkgmgr runs after the first lines of the README](011-pkgmgr-runs-after-the-first-lines.md)
-- [012 - A repository is added by its address or its folder](012-a-repository-is-added-by-its-address.md)
-- [013 - The newest state signed by the owner is installed](013-the-newest-signed-state-is-installed.md)
 
 ## Done
 
@@ -22,3 +20,5 @@ Every box of these documents is ticked.
 - [008 - pkgmgr does what it says at seven known places](done/008-known-limits.md)
 - [009 - A newcomer gets through the first steps](done/009-a-newcomer-gets-through.md)
 - [010 - One command shows what is not saved yet](done/010-one-command-shows-what-is-not-saved.md)
+- [012 - A repository is added by its address or its folder](done/012-a-repository-is-added-by-its-address.md)
+- [013 - The newest state signed by the owner is installed](done/013-the-newest-signed-state-is-installed.md)

@@ -10,7 +10,7 @@ from .git_bootstrap import GitBootstrapper, refuse_wrong_checked_out_branch
 from .marker import begin, finish, unfinished
 from .mirrors import MirrorBootstrapper
 from .model import RepoParts
-from .parser import parse_identifier
+from .parser import ensure_valid_repo_name, parse_identifier
 from .planner import CreateRepoPlanner
 from .templates import TemplateRenderer
 
@@ -177,10 +177,10 @@ class CreateRepoService:
         preview: bool,
         remote: bool,
     ) -> None:
+        named = parse_identifier(identifier)
+        ensure_valid_repo_name(named.name)
         parts = _port_configured(
-            parse_identifier(identifier),
-            self.config_merged.get("repositories", []),
-            identifier,
+            named, self.config_merged.get("repositories", []), identifier
         )
 
         base_dir = self.config_merged.get("directories", {}).get(

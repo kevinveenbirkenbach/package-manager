@@ -7,6 +7,8 @@ This data class bundles all information needed by installer components so
 they do not depend on global state or long parameter lists.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,7 +27,7 @@ class RepoContext:
     no_verification: bool
     preview: bool
     quiet: bool
-    clone_mode: str
+    clone_mode: str | None
     update_dependencies: bool
 
     # If True, allow re-running installers of the currently active layer.

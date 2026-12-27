@@ -116,7 +116,7 @@ class MirrorCase(unittest.TestCase):
 
     def serve(self, name: str) -> None:
         remote = self.root / "remotes" / "me" / f"{name}.git"
-        git(str(self.root), "init", "--bare", str(remote))
+        git(str(self.root), "init", "--bare", "-b", "main", str(remote))
 
     def pkgmgr(self, *argv: str, typed: str = "") -> tuple[int, str, str]:
         ctx = context_of(self.repos, self.base, self.config.parent)

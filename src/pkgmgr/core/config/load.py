@@ -70,13 +70,19 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
 
 def _repo_key(repo: Repo) -> tuple[str, str, str]:
     """
-    Normalised key for identifying a repository across config files.
+    Args:
+      repo: A config entry.
+
+    Returns:
+      What tells it from other repositories in every config file. Capital and
+      small letters are the same, as they are for the servers, so another
+      spelling never becomes an entry without the pins of the first.
     """
-    return (
-        str(repo.get("provider", "")),
-        str(repo.get("account", "")),
-        str(repo.get("repository", "")),
+    provider, account, repository = (
+        str(repo.get(name, "")).casefold()
+        for name in ("provider", "account", "repository")
     )
+    return provider, account, repository
 
 
 def _merge_repo_lists(

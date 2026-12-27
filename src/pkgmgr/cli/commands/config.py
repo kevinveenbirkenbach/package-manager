@@ -7,15 +7,18 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
-from pkgmgr.actions.config.add import _load_user_config, config_add
+from pkgmgr.actions.config.add import _flags_given, _load_user_config, config_add
 from pkgmgr.actions.config.init import config_init
 from pkgmgr.actions.config.show import show_config
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.output.errors import fail
 from pkgmgr.core.config.load import reject_unusable_config_dir
 from pkgmgr.core.config.save import save_user_config, user_config_lock
+from pkgmgr.core.lazy import lazy
 from pkgmgr.core.lock import write_atomic
 from pkgmgr.core.repository.resolve import resolve_repos
+
+add_items = lazy("pkgmgr.actions.config.items", "add_items")
 
 
 def _key(entry: dict[str, Any]) -> tuple[Any, Any, Any]:
@@ -201,6 +204,33 @@ def _edit_user_config(user_config_path: str) -> None:
         sys.exit(returncode)
 
 
+def _add(args, ctx: CLIContext) -> None:
+    """
+    Args:
+        args: the parsed arguments of ``config add``.
+        ctx: the CLI context.
+
+    Raises:
+        SystemExit: with code 2 when addresses or folders come with a flag of
+            one entry, or --preview without them; else as add_items or
+            config_add raises it.
+    """
+    if args.items and _flags_given(args):
+        fail(
+            "config add: name addresses and folders, or describe one repository "
+            "with flags, not both. Nothing was added.",
+            2,
+        )
+    if args.preview and not args.items:
+        fail(
+            "config add: --preview needs an address or a folder. Nothing was added.", 2
+        )
+    if args.items:
+        add_items(args.items, ctx.config_merged, ctx.user_config_path, args.preview)
+        return
+    config_add(args, ctx.config_merged, ctx.user_config_path)
+
+
 def handle_config(args, ctx: CLIContext) -> None:
     """
     Args:
@@ -220,7 +250,7 @@ def handle_config(args, ctx: CLIContext) -> None:
         return
 
     if args.subcommand == "add":
-        config_add(args, ctx.config_merged, user_config_path)
+        _add(args, ctx)
         return
 
     if args.subcommand == "edit":
@@ -232,7 +262,6 @@ def handle_config(args, ctx: CLIContext) -> None:
             config_init(
                 _load_user_config(user_config_path),
                 ctx.config_merged,
-                ctx.binaries_dir,
                 user_config_path,
             )
         return

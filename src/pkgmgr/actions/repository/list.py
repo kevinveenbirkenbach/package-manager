@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import os
 import re
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from textwrap import wrap
 from typing import Any
 
@@ -27,6 +30,17 @@ YELLOW = "\033[33m"
 RED = "\033[31m"
 MAGENTA = "\033[35m"
 GREY = "\033[90m"
+
+
+def _painted(text: str, *codes: str) -> str:
+    """
+    Returns:
+        The text in these colours, or as it is when the output is no terminal or
+        NO_COLOR is set.
+    """
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return text
+    return f"{''.join(codes)}{text}{RESET}"
 
 
 def _compile_maybe_regex(pattern: str) -> re.Pattern[str] | None:
@@ -124,7 +138,7 @@ def _color_status(status_padded: str) -> str:
             color = ""
 
         if color:
-            colored_parts.append(f"{color}{name}{RESET}")
+            colored_parts.append(_painted(name, color))
         else:
             colored_parts.append(name)
 
@@ -132,6 +146,23 @@ def _color_status(status_padded: str) -> str:
     return colored_core + (" " * pad_spaces)
 
 
+@contextmanager
+def _until_the_reader_leaves() -> Iterator[None]:
+    """
+    Returns:
+        A context for printing. When the reader of a pipe has closed it, the rest
+        is thrown away and nothing is reported.
+    """
+    try:
+        yield
+        sys.stdout.flush()
+    except BrokenPipeError:
+        nowhere = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nowhere, sys.stdout.fileno())
+        os.close(nowhere)
+
+
+@_until_the_reader_leaves()
 def list_repositories(
     repositories: list[Repository],
     repositories_base_dir: str,
@@ -231,15 +262,13 @@ def list_repositories(
     )
 
     header = (
-        f"{GREY}{BOLD}"
         f"{'IDENTIFIER'.ljust(ident_width)}  "
         f"{'STATUS'.ljust(status_width)}  "
         f"{'CATEGORIES'.ljust(cat_width)}  "
         f"{'TAGS'.ljust(tag_width)}  "
         "DIR"
-        f"{RESET}"
     )
-    print(header)
+    print(_painted(header, GREY, BOLD))
     print("-" * (ident_width + status_width + cat_width + tag_width + 10 + 40))
 
     for r in rows:
@@ -261,7 +290,7 @@ def list_repositories(
         return
 
     print()
-    print(f"{BOLD}Detailed repository information:{RESET}")
+    print(_painted("Detailed repository information:", BOLD))
     print()
 
     for r in rows:
@@ -278,7 +307,7 @@ def list_repositories(
         repo_dir = r["dir"]
         status = r["status"]
 
-        print(f"{BOLD}{identifier}{RESET}")
+        print(_painted(identifier, BOLD))
 
         print(f"  Provider:   {provider}")
         print(f"  Account:    {account}")
@@ -286,7 +315,7 @@ def list_repositories(
 
         # Alias value highlighted in red
         if alias:
-            print(f"  Alias:      {RED}{alias}{RESET}")
+            print(f"  Alias:      {_painted(alias, RED)}")
 
         status_colored = _color_status(status)
         print(f"  Status:     {status_colored}")

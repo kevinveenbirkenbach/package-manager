@@ -10,7 +10,14 @@ from pkgmgr.core.version.source import (
 )
 
 DISTRIBUTION = "kpmx"
-FEATURES = ("release-cwd", "expect-tree", "version-flag", "release-finish", "unsaved")
+FEATURES = (
+    "release-cwd",
+    "expect-tree",
+    "version-flag",
+    "release-finish",
+    "unsaved",
+    "add-by-address",
+)
 
 
 def own_version(package_file: str) -> str:

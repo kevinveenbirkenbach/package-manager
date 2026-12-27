@@ -10,7 +10,6 @@ from .checkout import GitCheckoutError, checkout
 from .clone import GitCloneError, clone
 from .commit import GitCommitError, commit
 from .create_branch import GitCreateBranchError, create_branch
-from .delete_local_branch import GitDeleteLocalBranchError, delete_local_branch
 from .delete_remote_branch import GitDeleteRemoteBranchError, delete_remote_branch
 from .fetch import GitFetchError, fetch
 from .ff_to_upstream import GitFfToUpstreamError, ff_to_upstream
@@ -34,7 +33,6 @@ __all__ = [
     "GitCloneError",
     "GitCommitError",
     "GitCreateBranchError",
-    "GitDeleteLocalBranchError",
     "GitDeleteRemoteBranchError",
     "GitFetchError",
     "GitFfToUpstreamError",
@@ -56,7 +54,6 @@ __all__ = [
     "clone",
     "commit",
     "create_branch",
-    "delete_local_branch",
     "delete_remote_branch",
     "fetch",
     "ff_to_upstream",

@@ -23,9 +23,9 @@ workspaces live) and `repositories` (one entry per repository).
 | Subcommand | Does | Dry run |
 | --- | --- | --- |
 | `show` | prints the merged config, or entries of it | reads only |
-| `add` | adds one repository entry to the user config | none |
+| `add` | adds repositories to the user config | `--preview`, not with flags |
 | `edit` | opens the user config in `nano` | none |
-| `init` | adds every directory at the place of a repository, marked as ignored | none |
+| `init` | adds every directory at the usual place, as ignored | none |
 | `delete` | deletes entries from the user config | `--preview` |
 | `ignore` | sets or clears the ignore flag of entries | `--preview` |
 | `update` | overwrites the default files in `~/.config/pkgmgr/` | none |
@@ -47,6 +47,64 @@ effect here.
 ### add
 
 ```bash
+pkgmgr config add https://github.com/alice/mytool
+pkgmgr config add ~/old/* --preview
+pkgmgr config add ~/old/*
+```
+
+`add` takes one or more addresses and folders. What contains `://` or starts
+with `git@` is an address. Anything else is a folder when it exists here, else
+`provider/account/name`. `--preview` prints the entries and writes nothing.
+
+A folder stays where it is. pkgmgr reads the address of its remote `origin`
+and starts no program that the git config of the folder names. The entry gets
+the key `directory`, unless the folder lies where `clone` would put it.
+
+A new entry pins nothing and has no alias. It belongs to `--all` at once, so
+`pkgmgr install --all` runs its code. `pkgmgr config ignore NAME --set true`
+keeps it out. An entry that the config has already, also one of the default
+files, stays as it is. Capital and small letters make no other repository.
+
+Later commands such as `pkgmgr pull --all` run git in the folder of an entry,
+as you would by hand. The git config and the hooks of that folder take effect
+then. Add only folders whose git config you trust.
+
+| Key | When `add` and `clone` write it |
+| --- | --- |
+| `port` | the SSH address names a port |
+| `clone_mode` | the address is an https one; the value is `https` |
+| `directory` | the folder lies at another place than the usual one |
+
+With `clone_mode: https`, `install` and `update` clone over https too. Without
+the key they use SSH. You can also write `ssh` or `shallow` there. The option
+`--clone-mode` wins over the key.
+
+These addresses are refused:
+
+- one with a password or a token, or with a user name other than `git`
+- one that is neither https nor SSH, such as `http://` or `file://`
+- an https address with a port of its own
+- one with spaces, control characters, a `?` or a `#`
+- one that names more or less than one account and one repository
+- one whose server ends with a dot
+- one with a part that is only dots, is `.git` or starts with `-`
+- one that the config knows with another port
+
+These folders are left out: a plain file, a folder that is no git repository,
+one without a remote `origin` or with an address that is refused, a folder
+inside a repository, a bare repository, a linked worktree, and a clone of a
+repository that the config knows at another place. The message names the
+reason.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | everything you named is in the config now |
+| 1 | a folder was left out, the others were added |
+| 2 | an address or a name was refused, nothing was added |
+
+#### One entry with flags or questions
+
+```bash
 pkgmgr config add --provider github.com --account alice \
   --repository mytool --alias mt
 pkgmgr config add
@@ -54,16 +112,16 @@ pkgmgr config add
 
 With flags the entry is written at once. `--provider`, `--account` and
 `--repository` are required: exit code 2 when one is missing, 1 when the
-entry exists already. Without flags, on a terminal, pkgmgr asks for each
+entry exists already. Without anything, on a terminal, pkgmgr asks for each
 field and for a confirmation. Without a yes nothing is written and the exit
 code is 1.
 
 | Flag | Meaning |
 | --- | --- |
-| `--command` | command the alias runs; left out, pkgmgr looks for it in the repository |
+| `--command` | command the alias runs; left out, pkgmgr looks for it |
 | `--no-command` | the repository has no command (writes `command: null`) |
 | `--description` | text shown by `pkgmgr list --description` |
-| `--replacement` | host and path that an https clone uses instead of `provider/account/repository` |
+| `--replacement` | host and path that an https clone uses instead |
 | `--alias` | short name: an identifier and the name of the installed command |
 | `--ignore` | mark the entry as ignored |
 
@@ -78,8 +136,9 @@ creates the directory when it is missing. It exits with the exit code of
 `pkgmgr config init` scans
 `<directories.repositories>/<provider>/<account>/<repository>` and adds an
 entry for every directory the config does not know yet. A new entry gets
-`ignore: true`, a generated alias and the current commit as verified
-commit. Clear the flag with `pkgmgr config ignore <identifier> --set false`.
+`ignore: true`. `init` writes no pin and no alias, because the commit of today
+is no reason to trust a repository. Clear the flag with
+`pkgmgr config ignore <identifier> --set false`.
 
 When the base directory `directories.repositories` does not exist, `init`
 changes nothing, prints an error and exits 1.
@@ -136,12 +195,35 @@ An entry that pins nothing, for example because `gpg_keys` has no value, fails
 the check. Write key ids in quotes, because YAML reads one that holds only
 digits as a number.
 
-pkgmgr brings the public keys of its default repositories along. The public
-key of every other pin has to be in your own keyring:
+The default repositories pin the key of their owner. pkgmgr brings its public
+key along, and GitHub's, which the default files pinned before. A copy of them
+that `pkgmgr config update` wrote keeps the old pins until you run it again.
+The public key of every other pin has to be in your own keyring:
 
 ```bash
 gpg --import KEY.asc
 ```
+
+### The newest signed state
+
+When an entry pins keys and no commit, the four commands take the newest
+signed state of the branch. That is often not its newest commit: a fresh merge
+is made by the server, and the owner has not signed it yet. It arrives with the
+next release. The output names how many newer commits were left out.
+
+A state counts when a pinned key signed
+
+- the commit itself, or
+- an annotated tag that points at it. The name inside the tag has to be the
+  name of the tag, and exactly a version, such as `v1.2.0`.
+
+pkgmgr looks at the commits that were the state of the branch. A signed commit
+in the middle of a merged branch does not count.
+
+Without any signed state, `clone` and `install` keep no clone, ask nothing and
+exit 1. The message says that a signed version is missing. The owner has to
+sign a version, or you take the newest commit with `--no-verification`. In a
+working copy that is there already, `pull` and `install` ask instead.
 
 ## A broken config file
 

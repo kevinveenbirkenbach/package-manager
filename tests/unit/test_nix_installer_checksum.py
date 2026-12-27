@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import subprocess
 import tempfile
 import unittest
@@ -41,13 +42,29 @@ class NixInstallerChecksumTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("the installer ran with --no-daemon", result.stdout)
 
-    def test_another_installer_is_not_run(self) -> None:
+    def test_a_wrong_installer_is_named_and_not_run(self) -> None:
         for checksum in ("0" * 64, "no checksum", ""):
             with self.subTest(checksum=checksum):
                 result = self._install(checksum)
 
                 self.assertEqual(result.returncode, 1)
                 self.assertNotIn("the installer ran", result.stdout)
+                *_, last = result.stderr.splitlines()
+                self.assertRegex(last, r"/install is not the installer .* is not run")
+
+    def test_an_installer_that_cannot_be_loaded_is_named(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp, "missing").as_uri()
+            result = subprocess.run(
+                ["bash", "-c", BOOTSTRAP, "bash", LIB, missing, ""],
+                env={**os.environ, "NIX_DOWNLOAD_MAX_TIME": "1"},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"could not be loaded from {missing}", result.stderr)
 
 
 if __name__ == "__main__":

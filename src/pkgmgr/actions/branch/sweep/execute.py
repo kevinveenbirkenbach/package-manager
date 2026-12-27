@@ -7,19 +7,20 @@ from graphlib import CycleError, TopologicalSorter
 from pkgmgr.actions.gc.graphs import drop_graphs
 from pkgmgr.actions.worktree.hooks import FINI_HOOK, hook_command, run_hook
 from pkgmgr.core.git.commands import delete_remote_branch
-from pkgmgr.core.git.errors import GitBaseError, GitRunError
+from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.git.queries import push_hazards
 from pkgmgr.core.git.run import SCAN_FLAGS
 
 from ..default_ref import _sha
-from ..held import _common_dir, _held_branches, foreign_hold, holds_or_error
+from ..held import _common_dir, foreign_hold, holds_or_error
 from ..nofollow import remove_tree
+from ..tips import delete_at
 from . import probes
 from .classify import _snapshot
 from .holds.skips import new_loss
 from .keeps import _config_keeps, _local_upstreams, _opted_out
 from .model import CLEANUP_IMAGE, NOT_LINKED, REMOTE_BRANCH, VOLUMES, Item, Repo
-from .probes import _busy, _describe, _git
+from .probes import _busy, _describe
 from .scan import _build
 from .worktrees import _linked_meta, _read_worktree, _registrations
 
@@ -145,53 +146,6 @@ def _changed_by_hook(repo: Repo, item: Item) -> str | None:
     return _busy(probes._process_cwds(), path) if repo.host_ns else None
 
 
-def _drop_branch_config(repo_root: str, branch: str) -> str | None:
-    """
-    Args:
-        repo_root: main worktree root of the repository.
-        branch: the deleted branch; a missing section is no error.
-
-    Returns:
-        None, or a note why the section was kept, e.g. a locked config.
-    """
-    config = os.path.join(_common_dir(repo_root), "config")
-    try:
-        _git(
-            ["config", "--file", config, "--remove-section", f"branch.{branch}"],
-            repo_root,
-        )
-    except GitRunError as exc:
-        stderr = (exc.stderr or "").strip()
-        if "no such section" in stderr.lower():
-            return None
-        return f"config branch.{branch} kept: {(stderr or str(exc)).splitlines()[0]}"
-    return None
-
-
-def _delete_branch(repo_root: str, item: Item) -> str | None:
-    """
-    Args:
-        repo_root: main worktree root of the repository.
-        item: the planned item; its branch is deleted at its local_sha only.
-
-    Returns:
-        None, or a note why the branch's config section was kept.
-
-    Raises:
-        RuntimeError: when a worktree checks the branch out, rebases or
-            bisects it, or a symbolic ref points at it.
-        GitBaseError: when the branch moved since the plan.
-    """
-    held = _held_branches(repo_root).get(item.branch)
-    if held:
-        raise RuntimeError(f"branch {item.branch} is held: {held}")
-    _git(
-        ["update-ref", "--no-deref", "-d", f"refs/heads/{item.branch}", item.local_sha],
-        repo_root,
-    )
-    return _drop_branch_config(repo_root, item.branch)
-
-
 def _preflight(repo: Repo, item: Item) -> str | None:
     """
     Args:
@@ -278,7 +232,7 @@ def _execute(repo: Repo, item: Item) -> str:
     if skipped:
         return skipped
     if "local-branch" in item.actions:
-        notes.extend(filter(None, [_delete_branch(repo.repo, item)]))
+        notes.extend(filter(None, [delete_at(item.branch, item.local_sha, repo.repo)]))
     _delete_remotes(repo, item)
     return "; ".join(["done", *notes])
 
@@ -357,7 +311,7 @@ def _delete_local(repo: Repo, item: Item) -> None:
     if kept:
         item.result = f"skipped: changed since plan ({kept})"
         return
-    note = _delete_branch(repo.repo, item)
+    note = delete_at(item.branch, item.local_sha, repo.repo)
     item.result = "; ".join(["done", *([note] if note else [])])
 
 

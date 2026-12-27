@@ -1,5 +1,7 @@
 import sys
 
+from pkgmgr.core.git.urls import is_address, shown
+
 from .identifier import full_identifier
 
 
@@ -22,11 +24,17 @@ def _problem(ident: str, matches: list[dict]) -> str:
         Why they are not one repository, "" if they are.
     """
     full_ids = list(dict.fromkeys(full_identifier(repo) for repo in matches))
+    if not full_ids and is_address(ident):
+        return (
+            f"'{shown(ident)}' is an address, and only `clone` and `config add` take "
+            "one. Fetch the repository with `pkgmgr clone ADDRESS`, look at it, and "
+            "then run `pkgmgr install NAME`."
+        )
     if not full_ids:
-        return f"Identifier '{ident}' did not match any repository in config."
+        return f"Identifier '{shown(ident)}' did not match any repository in config."
     if len(full_ids) > 1:
         return (
-            f"Identifier '{ident}' matches several repositories: "
+            f"Identifier '{shown(ident)}' matches several repositories: "
             f"{', '.join(full_ids)}. Use one of these full identifiers."
         )
     return ""

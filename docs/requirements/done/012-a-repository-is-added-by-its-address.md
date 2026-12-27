@@ -136,75 +136,75 @@ Keep one out with
 
 ### Addresses
 
-- [ ] *config add* writes the same provider, account and name for the https
+- [x] *config add* writes the same provider, account and name for the https
       form, the *git@* form, the form that starts with *ssh:* and
       *provider/account/name*, each with and without *.git*
       (*test_every_form_of_an_address_gives_one_entry*).
-- [ ] The port of an SSH address is in the key *port*, and *clone* uses it
+- [x] The port of an SSH address is in the key *port*, and *clone* uses it
       (*test_the_port_is_kept*).
-- [ ] A name with a capital letter and a dot is kept as it is
+- [x] A name with a capital letter and a dot is kept as it is
       (*test_capital_letters_and_dots_are_kept*).
-- [ ] *create* still reads the forms of its tests: *test_create_parsing.py* in
+- [x] *create* still reads the forms of its tests: *test_create_parsing.py* in
       *tests/unit/pkgmgr/actions/repository/create* passes unchanged.
-- [ ] Each address that decision 10 refuses exits 2, also beside a good one, and
+- [x] Each address that decision 10 refuses exits 2, also beside a good one, and
       leaves the config byte for byte as it was
       (*test_a_refused_address_changes_nothing*).
-- [ ] A token or a control character from an address, a folder name or *origin*
+- [x] A token or a control character from an address, a folder name or *origin*
       is not in the output (*test_the_output_repeats_no_foreign_text*).
-- [ ] The output names *install --all* and the command *config ignore*
+- [x] The output names *install --all* and the command *config ignore*
       (*test_the_output_says_what_all_does_now*).
-- [ ] *--preview* prints the entries and writes nothing
+- [x] *--preview* prints the entries and writes nothing
       (*test_a_preview_adds_nothing*).
 
 ### Clone
 
-- [ ] *clone ADDRESS* leaves an entry and a clone. The same command again exits
+- [x] *clone ADDRESS* leaves an entry and a clone. The same command again exits
       0 and changes nothing (*test_clone_by_address_twice*).
-- [ ] The entry is written after the clone. When the clone fails, there is no
+- [x] The entry is written after the clone. When the clone fails, there is no
       new entry and the exit code is 1 (*test_a_failed_clone_leaves_no_entry*).
-- [ ] *clone ADDRESS mistyped* and *clone github.com/alice/mytool* without such
+- [x] *clone ADDRESS mistyped* and *clone github.com/alice/mytool* without such
       an entry exit 2 and change nothing (*test_a_wrong_name_stops_everything*).
-- [ ] *install ADDRESS* exits 2, runs nothing of the project and names the two
+- [x] *install ADDRESS* exits 2, runs nothing of the project and names the two
       commands to use (*test_install_takes_no_address*).
-- [ ] An https address is cloned over https without an option and without a
+- [x] An https address is cloned over https without an option and without a
       question, also for a repository of the default list. *--clone-mode ssh*
       wins over it (*test_the_address_decides_how_to_clone*).
-- [ ] *install NAME* and *update NAME* of an entry with *clone_mode: https*
+- [x] *install NAME* and *update NAME* of an entry with *clone_mode: https*
       clone over https. An entry without the key is cloned over SSH as today
       (*test_the_entry_remembers_https*).
 
 ### Folders
 
-- [ ] A clone outside of the usual place gets *directory*, and *pkgmgr path
+- [x] A clone outside of the usual place gets *directory*, and *pkgmgr path
       NAME* prints that folder. A clone at the usual place gets no *directory*
       (*test_a_folder_stays_where_it_is*).
-- [ ] In *~/Repositories*, *config add github.com/alice/\** reads the folders
+- [x] In *~/Repositories*, *config add github.com/alice/\** reads the folders
       and not only their names (*test_an_existing_folder_is_read*).
-- [ ] A plain file, a folder without *origin*, one whose *origin* is refused, a
+- [x] A plain file, a folder without *origin*, one whose *origin* is refused, a
       folder inside a repository, a linked worktree and a folder that is no
       repository are named and left out. The others are added, and the exit code
       is 1 (*test_one_bad_folder_does_not_stop_the_others*).
-- [ ] A folder whose *origin* names a repository that is known at another place
+- [x] A folder whose *origin* names a repository that is known at another place
       is left out, the message names that place, and *config show NAME* prints
       the same as before (*test_a_folder_takes_no_known_place*).
-- [ ] The same command a second time exits 0 when no folder was left out
+- [x] The same command a second time exits 0 when no folder was left out
       (*test_adding_twice_is_no_fault*).
-- [ ] Reading a folder starts no program that its git config names
+- [x] Reading a folder starts no program that its git config names
       (*test_reading_a_folder_starts_no_program*).
 
 ### No pin
 
-- [ ] Neither *config add ADDRESS* nor *config init* writes *verified* or
+- [x] Neither *config add ADDRESS* nor *config init* writes *verified* or
       *alias*. After *config init* and a new commit on the server, *pull* exits
       0 (*test_new_entries_hold_no_pin_and_no_alias*).
 
 ### Texts
 
-- [ ] The README adds the first repository with an address and keeps at most 200
+- [x] The README adds the first repository with an address and keeps at most 200
       lines.
-- [ ] *docs/commands/repositories/config.md* names *clone_mode*, *directory* and
+- [x] *docs/commands/repositories/config.md* names *clone_mode*, *directory* and
       the refused forms, and says that *config init* writes no pin.
-- [ ] The output of *pkgmgr --version --json* lists the feature
+- [x] The output of *pkgmgr --version --json* lists the feature
       *add-by-address*.
 
 ### Tests

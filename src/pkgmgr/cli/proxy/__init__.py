@@ -6,7 +6,7 @@ import sys
 from typing import Any
 
 from pkgmgr.actions.proxy import exec_proxy_command
-from pkgmgr.actions.repository.clone import CloneOptions, clone_repos
+from pkgmgr.actions.repository.clone import CloneOptions
 from pkgmgr.actions.repository.pull import PullOptions, pull_with_verification
 from pkgmgr.actions.repository.push import push_in_parallel, push_repo_dirs
 from pkgmgr.cli.context import CLIContext
@@ -29,8 +29,11 @@ from pkgmgr.cli.selection import (
     print_selection,
     print_targets,
 )
+from pkgmgr.core.lazy import lazy
 from pkgmgr.core.repository.selected import get_selected_repos, has_explicit_selection
 
+select_for_clone = lazy("pkgmgr.actions.config.clone_address", "select_for_clone")
+clone_and_keep = lazy("pkgmgr.actions.config.clone_address", "clone_and_keep")
 PROXY_COMMANDS: dict[str, list[str]] = {
     "git": [
         "pull",
@@ -176,10 +179,10 @@ def _add_command_options(parser: argparse.ArgumentParser, subcommand: str) -> No
         parser.add_argument(
             "--clone-mode",
             choices=["ssh", "https", "shallow"],
-            default="ssh",
             help=(
                 "How to clone: ssh, https, or shallow, which is https "
-                "with only the newest commit. Default: ssh."
+                "without older commits. Default: what the address says, "
+                "else clone_mode in the config entry, else ssh."
             ),
         )
 
@@ -230,7 +233,8 @@ def _push_here(args: argparse.Namespace) -> None:
 
 def _selected(args: argparse.Namespace, ctx: CLIContext) -> list[dict[str, Any]]:
     if has_explicit_selection(args):
-        return get_selected_repos(args, ctx.all_repositories)
+        select = select_for_clone if args.command == "clone" else get_selected_repos
+        return select(args, ctx.all_repositories)
     selected = at_current_checkout(ctx, _select_repo_for_current_directory(ctx))
     if not selected:
         fail_without_selection(args.command, args)
@@ -261,7 +265,7 @@ def _run(
         clone = CloneOptions(
             args.clone_mode, args.preview, args.no_verification, args.extra_args
         )
-        return clone_repos(*repos, clone)
+        return clone_and_keep(*repos, clone, ctx.user_config_path)
     if args.command == "pull":
         pull = PullOptions(
             args.extra_args, args.no_verification, args.preview, args.jobs

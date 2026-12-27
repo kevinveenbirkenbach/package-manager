@@ -32,13 +32,10 @@ class TestInstallReposOrchestration(unittest.TestCase):
     @patch("pkgmgr.actions.install.clone_repos")
     @patch("pkgmgr.actions.install.resolve_repo_dir")
     @patch("pkgmgr.actions.install.os.path.exists", return_value=True)
-    @patch(
-        "pkgmgr.actions.install.verify_repository",
-        return_value=(True, [], "hash", "key"),
-    )
+    @patch("pkgmgr.actions.install.checkout_errors", return_value=[])
     def test_install_repos_runs_pipeline_for_each_repo(
         self,
-        _mock_verify_repository: MagicMock,
+        _mock_checkout_errors: MagicMock,
         _mock_exists: MagicMock,
         mock_get_repo_dir: MagicMock,
         mock_clone_repos: MagicMock,
@@ -86,10 +83,10 @@ class TestInstallReposOrchestration(unittest.TestCase):
             The pipeline's run() after the installation of a repository whose
             verification fails.
         """
-        failed = (False, ["invalid signature"], None, None)
+        failed = ["invalid signature"]
         with (
             tempfile.TemporaryDirectory() as checkout,
-            patch("pkgmgr.actions.install.verify_repository", return_value=failed),
+            patch("pkgmgr.actions.install.checkout_errors", return_value=failed),
             patch("pkgmgr.actions.install.InstallationPipeline.run") as run,
             patch("builtins.input", answer),
         ):

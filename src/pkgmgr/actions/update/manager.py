@@ -27,7 +27,7 @@ class UpdateManager:
         preview: bool,
         quiet: bool,
         update_dependencies: bool,
-        clone_mode: str,
+        clone_mode: str | None,
         silent: bool = False,
         force_update: bool = True,
     ) -> None:
