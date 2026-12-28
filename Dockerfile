@@ -1,6 +1,6 @@
 ARG PKGMGR_DISTRO=none
 
-FROM ghcr.io/kevinveenbirkenbach/base-arch:latest@sha256:1ac313791ec42ce9fd1a712f80bec8aa9982bace48fa57943f1ad16e65c45876 AS arch
+FROM ghcr.io/kevinveenbirkenbach/base-arch:latest@sha256:8b8412c6f9191d8b01eb16ebdc063020e9c9cdc53c54f7388fd85af13eb739d3 AS arch
 FROM ghcr.io/kevinveenbirkenbach/base-debian:latest@sha256:f93485896a012732af6302aa3526ef76e55700bb02fa2e4336c8f11bbe03cbb3 AS debian
 FROM ghcr.io/kevinveenbirkenbach/base-ubuntu:latest@sha256:9ea29cf7aabcb14ea60db4b282f1c718c4415653b6dd6cff7f355affaadf89fc AS ubuntu
 FROM ghcr.io/kevinveenbirkenbach/base-fedora:latest@sha256:6eec37fa87b40ef12d5d831c7c19c9f967740de4f3379318d094989b5340ca8a AS fedora
