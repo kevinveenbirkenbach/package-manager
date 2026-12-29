@@ -68,22 +68,41 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
-* Sun Dec 27 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.27.0-1
-- Added:
+* Tue Dec 29 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.27.0-1
+- A release is tested on a branch of its own, and main stays open meanwhile.
+
+- ⚠️ Breaking:
+
+- - Python: 3.11 is the oldest one now; 3.9 and 3.10 keep version 2.26.0
+
+- ✨ Added:
 
 - - Release: *--finish --expect-tree* tags the tested tip of a merged branch
 
-- Changed:
+- 🔧 Changed:
 
 - - Release: stops before its first change when GitHub wants a pull request
-- - Python: 3.11 is the oldest one now; 3.9 and 3.10 keep version 2.26.0
 - - Install: a higher signed version from a merged branch is taken now
 - - Mirrors: an address that does not show where it leads is refused
 - - Images: all but Arch lose their nixpkgs channel and about 600 MB
+- - Code scanning: each download goes into a new folder of its own
 
-- Fixed:
+- 🐛 Fixed:
 
 - - Help: *clone* says that it removes a clone you do not accept
+
+- 🔒 Security:
+
+- - Code scanning: only you can read the alerts you download
+
+- ⬆️ Upgrade notes:
+
+- - Python: take 3.11 or newer, an older one gets no updates any more
+- - Code scanning: delete the old folders */tmp/REPOSITORY/code-scanner*
+
+- 👥 Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): all changes
 
 * Sun Dec 27 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.26.0-1
 - Changed:

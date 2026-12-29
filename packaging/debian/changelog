@@ -1,22 +1,41 @@
 package-manager (2.27.0-1) unstable; urgency=medium
 
-  Added:
+  A release is tested on a branch of its own, and main stays open meanwhile.
+
+  ⚠️ Breaking:
+
+  - Python: 3.11 is the oldest one now; 3.9 and 3.10 keep version 2.26.0
+
+  ✨ Added:
 
   - Release: *--finish --expect-tree* tags the tested tip of a merged branch
 
-  Changed:
+  🔧 Changed:
 
   - Release: stops before its first change when GitHub wants a pull request
-  - Python: 3.11 is the oldest one now; 3.9 and 3.10 keep version 2.26.0
   - Install: a higher signed version from a merged branch is taken now
   - Mirrors: an address that does not show where it leads is refused
   - Images: all but Arch lose their nixpkgs channel and about 600 MB
+  - Code scanning: each download goes into a new folder of its own
 
-  Fixed:
+  🐛 Fixed:
 
   - Help: *clone* says that it removes a clone you do not accept
 
- -- Kevin Veen-Birkenbach <kevin@veen.world>  Sun, 27 Dec 2026 17:04:57 +0000
+  🔒 Security:
+
+  - Code scanning: only you can read the alerts you download
+
+  ⬆️ Upgrade notes:
+
+  - Python: take 3.11 or newer, an older one gets no updates any more
+  - Code scanning: delete the old folders */tmp/REPOSITORY/code-scanner*
+
+  👥 Contributors:
+
+  - [Kevin Veen-Birkenbach](https://veen.world): all changes
+
+ -- Kevin Veen-Birkenbach <kevin@veen.world>  Tue, 29 Dec 2026 07:56:19 +0000
 
 package-manager (2.26.0-1) unstable; urgency=medium
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
-import shutil
+import stat
 import tempfile
 import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
@@ -139,7 +139,37 @@ class TestDownloadCodeScanning(unittest.TestCase):
             self.assertIn("high", summary)
             self.assertTrue(os.path.exists(os.path.join(tmp, "analyses.json")))
 
+    def _download_to_default(self, temp: str) -> Path:
+        with (
+            unittest.mock.patch.object(tempfile, "tempdir", temp),
+            unittest.mock.patch(
+                "pkgmgr.actions.code_scanning.shutil.which", return_value="/usr/bin/gh"
+            ),
+            unittest.mock.patch(
+                "pkgmgr.actions.code_scanning._gh", side_effect=_fake_gh
+            ),
+        ):
+            return Path(download_code_scanning().output_dir)
+
     def test_default_output_dir_uses_repo_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            found = self._download_to_default(tmp)
+
+        self.assertEqual(found.parent, Path(tmp))
+        self.assertTrue(
+            found.name.startswith("pkgmgr-cs-test-code-scanner-"), msg=str(found)
+        )
+
+    def test_every_run_gets_a_directory_that_only_its_owner_can_open(self) -> None:
+        self.addCleanup(os.umask, os.umask(0))
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = [self._download_to_default(tmp) for _ in range(2)]
+            modes = [stat.S_IMODE(run.stat().st_mode) for run in runs]
+
+        self.assertNotEqual(*runs)
+        self.assertEqual(modes, [0o700, 0o700])
+
+    def _download_to(self, output: Path) -> list[Path]:
         with (
             unittest.mock.patch(
                 "pkgmgr.actions.code_scanning.shutil.which", return_value="/usr/bin/gh"
@@ -148,12 +178,66 @@ class TestDownloadCodeScanning(unittest.TestCase):
                 "pkgmgr.actions.code_scanning._gh", side_effect=_fake_gh
             ),
         ):
-            result = download_code_scanning()
-        self.addCleanup(shutil.rmtree, "/tmp/pkgmgr-cs-test", ignore_errors=True)
-        self.assertTrue(
-            result.output_dir.startswith("/tmp/pkgmgr-cs-test/code-scanner/"),
-            msg=result.output_dir,
+            result = download_code_scanning(output_dir=str(output))
+        return [Path(file) for file in result.files]
+
+    def test_new_files_in_a_named_directory_are_for_their_owner_alone(self) -> None:
+        self.addCleanup(os.umask, os.umask(0))
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._download_to(Path(tmp, "output"))
+            modes = {file.name: stat.filemode(file.stat().st_mode) for file in files}
+
+        self.assertEqual(
+            modes,
+            dict.fromkeys(["alerts.json", "summary.md", "analyses.json"], "-rw-------"),
         )
+
+    def test_a_link_in_a_named_directory_is_replaced_and_its_target_stays(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp, "notes.txt")
+            other.write_text("mine", encoding="utf-8")
+            output = Path(tmp, "output")
+            output.mkdir()
+            output.joinpath("summary.md").symlink_to(other)
+            links = [
+                file.name for file in self._download_to(output) if file.is_symlink()
+            ]
+            kept = other.read_text(encoding="utf-8")
+
+        self.assertEqual(kept, "mine")
+        self.assertEqual(links, [])
+
+    def test_a_file_already_there_does_not_make_the_new_one_readable_to_others(
+        self,
+    ) -> None:
+        self.addCleanup(os.umask, os.umask(0))
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp, "output")
+            output.mkdir()
+            planted = output / "alerts.json"
+            planted.write_text("[]\n", encoding="utf-8")
+            planted.chmod(0o644)
+            files = self._download_to(output)
+            modes = {file.name: stat.filemode(file.stat().st_mode) for file in files}
+
+        self.assertEqual(modes["alerts.json"], "-rw-------")
+
+    def test_a_missing_tmpdir_is_reported_not_crashed(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(
+                tempfile, "tempdir", os.path.join(tmp, "absent")
+            ),
+            unittest.mock.patch(
+                "pkgmgr.actions.code_scanning.shutil.which",
+                return_value="/usr/bin/gh",
+            ),
+            unittest.mock.patch(
+                "pkgmgr.actions.code_scanning._gh", side_effect=_fake_gh
+            ),
+            self.assertRaises(CodeScanningError),
+        ):
+            download_code_scanning()
 
     def test_errors_when_gh_missing(self) -> None:
         with (
