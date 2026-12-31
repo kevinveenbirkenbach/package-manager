@@ -6,7 +6,7 @@ from unittest.mock import patch
 from pkgmgr.actions.publish import PublishError
 from pkgmgr.cli.commands.publish import handle_publish
 from tests.support.cli import context_of, repositories_of, run_cli
-from tests.support.git_sandbox import AUTHOR, isolated_root
+from tests.support.git_sandbox import AUTHOR, git, isolated_root
 from tests.support.mirrors import pypi_checkout
 
 
@@ -71,6 +71,22 @@ class PublishOutcomeTests(unittest.TestCase):
 
         self.assertEqual((code, uploaded), (1, ["two"]))
         self.assertIn("one: no network", err)
+
+    def test_a_version_that_is_not_there_fails_and_the_way_on_names_it(self):
+        git(str(self._path("two")), "tag", "v0.9.0")
+
+        code, out, err = self._publish("one", "two", "--release", "v0.9.0", "--preview")
+
+        self.assertEqual(code, 1)
+        self.assertIn("one: v0.9.0 is no version tag of the commit", err)
+        self.assertIn("Publishing two for tag v0.9.0", out)
+
+        with patch("pkgmgr.actions.publish.workflow._upload"):
+            code, _, err = self._publish("one", "two", "--release", "v0.9.0")
+
+        self.assertEqual(code, 1)
+        only = "pkgmgr publish github.com/acme/one --release v0.9.0"
+        self.assertIn(f"  {only}\n", err)
 
     def test_a_directory_without_a_commit_is_named(self):
         shutil.rmtree(self._path("one") / ".git")

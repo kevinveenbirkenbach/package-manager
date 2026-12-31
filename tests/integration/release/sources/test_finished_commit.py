@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
+from pkgmgr.actions.release.git_ops import ensure_clean_and_synced
 from pkgmgr.core.git.commands import tag_annotated
 from tests.integration.release._case import TAG, TAGGED, PullRequestCase, git
 from tests.support.gpg_sandbox import gpg_home, make_key, needs_gpg
@@ -88,12 +89,9 @@ class FinishedCommitTests(PullRequestCase):
                 self.assertEqual(self._tip(server, TAGGED), tested, out)
             self.assertEqual(self._tip(self.canonical, LATEST), tested, out)
             self.assertEqual(self._tip(self.canonical), main)
-            self.assertEqual(self.uploads, [])
+            self.assertEqual(self.uploads, ["main"])
 
-        git(self.repo, "switch", "-q", "--detach", "v0.0.1")
-        code, out = self.pkgmgr("publish")
-
-        self.assertEqual((code, self.uploads), (0, ["HEAD"]), out)
+        self.assert_uploaded_again_from_the_tag()
 
     def _refused_without(self, lost: str, tested: str) -> str:
         """
@@ -115,6 +113,32 @@ class FinishedCommitTests(PullRequestCase):
 
     def test_a_tested_tip_that_lacks_a_version_of_main_gets_no_tag(self) -> None:
         self._refused_without("v0.0.0", self._merge_beside_other_work("v0.0.0"))
+
+    def test_a_version_that_arrives_after_the_sync_counts(self) -> None:
+        tested = self._merge_beside_other_work()
+
+        def sync(preview: bool) -> None:
+            ensure_clean_and_synced(preview=preview)
+            late = ("tag", "-f", "-a", "-m", "fix", "v0.0.0", "main^1")
+            git(self.canonical, *late)
+
+        synced = patch("pkgmgr.actions.release.finish.ensure_clean_and_synced", sync)
+        with synced:
+            self._refused_without("v0.0.0", tested)
+
+        self.assertEqual(self._tip(self.repo, "refs/tags/v0.0.0"), "")
+
+    def test_a_version_that_only_the_checkout_has_does_not_count(self) -> None:
+        tested = self._merge_beside_other_work()
+        git(self.repo, "tag", "-a", "-m", "mine", "v0.0.0", "main^1")
+
+        code, out = self.finish(
+            "--expect-tree", git(self.repo, "rev-parse", f"{tested}^{{tree}}")
+        )
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self._tip(self.canonical, TAGGED), tested)
+        self.assertEqual(self._tip(self.canonical, "refs/tags/v0.0.0"), "")
 
     def _gpg_key(self) -> str:
         keyring = gpg_home(self.addCleanup)

@@ -52,10 +52,12 @@ def _report_missing(
         file=sys.stderr,
     )
     if missing:
-        asking = ["--non-interactive"] if args.non_interactive else []
+        options = ["--non-interactive"] if args.non_interactive else []
+        if args.version_tag:
+            options += ["--release", args.version_tag]
         print(
             f"Only these are left. Once that is solved, go on in {here()} with:\n"
-            f"  pkgmgr publish {shlex.join([*missing, *asking])}",
+            f"  pkgmgr publish {shlex.join([*missing, *options])}",
             file=sys.stderr,
         )
 
@@ -70,6 +72,7 @@ def _publish(args, repo: Repository, repo_dir: str, identifier: str) -> None:
     publish(
         repo=repo,
         repo_dir=repo_dir,
+        version_tag=getattr(args, "version_tag", ""),
         preview=preview,
         interactive=can_ask,
         allow_prompt=can_ask,

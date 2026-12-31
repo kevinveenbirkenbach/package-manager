@@ -7,6 +7,27 @@ from pkgmgr.cli.output.helptext import ExamplesHelpFormatter, examples
 from .common import add_identifier_arguments
 
 
+def _add_publish_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--release",
+        dest="version_tag",
+        metavar="TAG",
+        default="",
+        help=(
+            "Publish this version tag of HEAD, such as v1.2.3, instead of the "
+            "highest one. A repository whose HEAD does not have it fails."
+        ),
+    )
+    parser.add_argument(
+        "--non-interactive",
+        action="store_true",
+        help=(
+            "Never ask for the token; fail when the environment and the "
+            "keyring hold none. For CI."
+        ),
+    )
+
+
 def add_publish_subparser(subparsers: argparse._SubParsersAction) -> None:
     """
     Args:
@@ -36,17 +57,10 @@ def add_publish_subparser(subparsers: argparse._SubParsersAction) -> None:
         epilog=examples(
             "pkgmgr publish --preview",
             "pkgmgr publish mytool",
+            "pkgmgr publish mytool --release v1.2.3",
             "PKGMGR_PYPI_TOKEN=... pkgmgr publish mytool --non-interactive",
         ),
         formatter_class=ExamplesHelpFormatter,
     )
     add_identifier_arguments(parser)
-
-    parser.add_argument(
-        "--non-interactive",
-        action="store_true",
-        help=(
-            "Never ask for the token; fail when the environment and the "
-            "keyring hold none. For CI."
-        ),
-    )
+    _add_publish_options(parser)

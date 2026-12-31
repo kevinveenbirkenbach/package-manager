@@ -5,6 +5,7 @@
 ```bash
 pkgmgr publish --preview
 pkgmgr publish mytool
+pkgmgr publish mytool --release v1.2.3
 PKGMGR_PYPI_TOKEN=... pkgmgr publish mytool --non-interactive
 ```
 
@@ -13,6 +14,9 @@ A repository is published when both hold:
 - its `MIRRORS` file names a project page on `pypi.org` or
   `test.pypi.org`. A mirror in the config alone does not count.
 - HEAD carries a version tag such as `v1.2.3`
+
+With several version tags on HEAD the highest one counts. `--release` names
+another one of them, and a repository whose HEAD does not have it fails.
 
 Otherwise the repository is skipped with a note. A `MIRRORS` file that names
 several PyPI projects is an error.

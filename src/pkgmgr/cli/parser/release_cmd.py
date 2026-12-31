@@ -24,6 +24,12 @@ RELEASE_DESCRIPTION = (
     "Where the main branch changes only through pull requests, release in "
     "two steps: --prepare on the branch of the pull request, --finish on "
     "the main branch after the merge.\n\n"
+    "Where the folder docs/changelog/ exists, CHANGELOG.md keeps the newest "
+    "seven releases, and each older one moves into a file of its own there, in "
+    "the same commit. The text of a release then needs one sentence, groups "
+    "with an emoji such as Added and Fixed, and the people who made it. pkgmgr "
+    "names each line that differs, says what to write there and changes "
+    "nothing.\n\n"
     "The release type comes before the identifiers, also with --retry and "
     "--finish."
 )
@@ -53,7 +59,8 @@ def _add_version_arguments(release_parser: argparse.ArgumentParser) -> None:
         help=(
             "Text of the changelog entry and of the tag. Without it pkgmgr "
             "opens $EDITOR, or nano, for the entry in a terminal, and "
-            "writes `Release X.Y.Z` without one."
+            "writes `Release X.Y.Z` without one. Where docs/changelog/ exists, "
+            "a text is needed and has the form described above."
         ),
     )
 
@@ -97,7 +104,7 @@ def _add_stage_arguments(release_parser: argparse.ArgumentParser) -> None:
     """
     Args:
         release_parser: the ``release`` parser that gets --prepare, --finish
-            and --retry, of which one can be given, and --expect-tree.
+            and --retry, of which one can be given.
     """
     stage = release_parser.add_mutually_exclusive_group()
     stage.add_argument(
@@ -130,6 +137,25 @@ def _add_stage_arguments(release_parser: argparse.ArgumentParser) -> None:
             "branch and the version tag on HEAD again, move `latest`, "
             "run publish unless --no-publish, and close the branch with "
             "--close. Changes no file and creates no version tag."
+        ),
+    )
+
+
+def _add_expected_arguments(release_parser: argparse.ArgumentParser) -> None:
+    """
+    Args:
+        release_parser: the ``release`` parser that gets --release and
+            --expect-tree, which say what is to be released.
+    """
+    release_parser.add_argument(
+        "--release",
+        dest="version_tag",
+        metavar="TAG",
+        default="",
+        help=(
+            "With --retry: release this version tag of HEAD, such as v1.2.3. "
+            "Without it the version that CHANGELOG.md names first counts, or the "
+            "highest tag when HEAD does not have that one."
         ),
     )
 
@@ -168,6 +194,7 @@ def add_release_subparser(
             "pkgmgr release --finish",
             "pkgmgr release --retry",
             "pkgmgr release patch mytool --retry",
+            "pkgmgr release --retry --release v1.2.3",
         ),
         formatter_class=ExamplesHelpFormatter,
     )
@@ -180,3 +207,4 @@ def add_release_subparser(
     add_identifier_arguments(release_parser)
     _add_flow_arguments(release_parser)
     _add_stage_arguments(release_parser)
+    _add_expected_arguments(release_parser)

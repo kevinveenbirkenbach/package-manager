@@ -6,6 +6,7 @@ import shlex
 import shutil
 import sys
 import tomllib
+from configparser import Error, RawConfigParser
 from pathlib import Path
 
 from pkgmgr.actions.install.context import RepoContext
@@ -27,6 +28,8 @@ REMEDIES = {
         '[tool.setuptools] with the line py-modules = ["NAME"]',
     ),
 }
+
+INTO_ONE_FOLDER = ("target", "prefix", "python")
 
 
 def _unclear_layout(identifier: str, output: str) -> str | None:
@@ -54,6 +57,37 @@ def _unclear_layout(identifier: str, output: str) -> str | None:
 def _table(data: dict, name: str) -> dict:
     value = data.get(name)
     return value if isinstance(value, dict) else {}
+
+
+def _fills_one_folder() -> bool:
+    """
+    Returns:
+        Whether a variable or a settings file of pip leads every installation into
+        one folder, whatever environment its pip belongs to. A file with errors
+        counts, because it does not show where they go.
+    """
+    if any(os.environ.get(f"PIP_{name.upper()}") for name in INTO_ONE_FOLDER):
+        return True
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    settings = RawConfigParser()
+    try:
+        settings.read(
+            [
+                "/etc/xdg/pip/pip.conf",
+                "/etc/pip.conf",
+                os.path.expanduser("~/.pip/pip.conf"),
+                os.path.join(config, "pip", "pip.conf"),
+                os.environ.get("PIP_CONFIG_FILE", ""),
+            ],
+            encoding="utf-8",
+        )
+    except (Error, UnicodeDecodeError):
+        return True
+    return any(
+        value and name.removeprefix("--") in INTO_ONE_FOLDER
+        for section in settings.sections()
+        for name, value in settings.items(section)
+    )
 
 
 class PythonInstaller(BaseInstaller):
@@ -117,6 +151,18 @@ class PythonInstaller(BaseInstaller):
             has activated, unless pkgmgr runs from it, else that of the
             repository's own one.
         """
+        chosen = self._users_pip()
+        if chosen:
+            return chosen
+        return [os.path.join(own_venv(ctx.identifier), "bin", "pip")]
+
+    @staticmethod
+    def _users_pip() -> list[str]:
+        """
+        Returns:
+            The pip that the user has chosen for every repository, as _pip_cmd
+            names them, [] without one.
+        """
         explicit = shlex.split(os.environ.get("PKGMGR_PIP", ""))
         if explicit:
             return explicit
@@ -124,8 +170,10 @@ class PythonInstaller(BaseInstaller):
         activated = os.environ.get("VIRTUAL_ENV")
         if activated and os.path.realpath(activated) != os.path.realpath(sys.prefix):
             return [os.path.join(activated, "bin", "python"), "-m", "pip"]
+        return []
 
-        return [os.path.join(own_venv(ctx.identifier), "bin", "pip")]
+    def is_shared(self, _ctx: RepoContext) -> bool:
+        return bool(self._users_pip()) or _fills_one_folder()
 
     def run(self, ctx: RepoContext) -> None:
         if not self.supports(ctx):

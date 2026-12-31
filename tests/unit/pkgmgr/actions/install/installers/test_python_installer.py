@@ -116,6 +116,59 @@ class TestPythonInstaller(unittest.TestCase):
                 self.assertEqual(create[-1], str(own))
                 self.assertEqual(install, [str(own / "bin/pip"), "install", "."])
 
+    def test_a_pip_that_the_user_has_chosen_is_shared(self) -> None:
+        own = os.path.expanduser("~/.venvs/tool")
+        for pip, activated, shared in (
+            ("", own, True),
+            (f"{own}/bin/pip", "", True),
+            ("", "", False),
+            ("", sys.prefix, False),
+            ("", str(self.repo_dir), True),
+            ("/usr/bin/pip", "", True),
+            ("pip3", "", True),
+        ):
+            environment = {"PKGMGR_PIP": pip, "VIRTUAL_ENV": activated}
+            with (
+                self.subTest(**environment),
+                patch.dict(os.environ, environment),
+            ):
+                self.assertEqual(self.installer.is_shared(self.ctx), shared)
+
+    def test_a_folder_that_pip_fills_for_every_repository_is_shared(self) -> None:
+        own = {"PKGMGR_PIP": "", "VIRTUAL_ENV": ""}
+        for name in ("PIP_TARGET", "PIP_PREFIX", "PIP_PYTHON"):
+            for folder, shared in (("", False), (str(self.repo_dir), True)):
+                with (
+                    self.subTest(name, folder=folder),
+                    patch.dict(os.environ, {**own, name: folder}),
+                ):
+                    self.assertEqual(self.installer.is_shared(self.ctx), shared)
+
+    def test_a_file_that_leads_every_pip_into_one_folder_makes_it_shared(self) -> None:
+        user = self.repo_dir / "user"
+        chosen = self.repo_dir / "chosen.conf"
+        own = {
+            "PKGMGR_PIP": "",
+            "VIRTUAL_ENV": "",
+            "PIP_CONFIG_FILE": str(chosen),
+            "XDG_CONFIG_HOME": "",
+            "HOME": str(user),
+        }
+        for place, text, shared in (
+            (chosen, "[global]\ntarget = /opt/tools\n", True),
+            (user / ".config/pip/pip.conf", "[install]\nprefix = /opt\n", True),
+            (user / ".pip/pip.conf", "[global]\npython = /usr/bin/python3\n", True),
+            (chosen, "[install]\n--target: /opt/tools\n", True),
+            (chosen, "[global]\ntarget =\ntimeout = 60\n", False),
+            (chosen, "no settings\n", True),
+            (chosen, "", False),
+        ):
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.write_text(text, encoding="utf-8")
+            with self.subTest(text), patch.dict(os.environ, own):
+                self.assertEqual(self.installer.is_shared(self.ctx), shared)
+            place.unlink()
+
     def test_no_file_of_the_current_folder_runs_for_a_new_environment(self) -> None:
         ran = self.repo_dir / "ran"
         (self.repo_dir / "venv.py").write_text(f"open({str(ran)!r}, 'w')\n")

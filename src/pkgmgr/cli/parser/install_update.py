@@ -6,6 +6,7 @@ from pkgmgr.cli.output.helptext import add_command, examples
 from pkgmgr.cli.parser.common import (
     add_identifier_arguments,
     add_install_update_arguments,
+    add_jobs_argument,
 )
 
 
@@ -50,7 +51,10 @@ def _add_update_parser(subparsers: argparse._SubParsersAction) -> None:
             "Pull each selected repository and install it again. One that is not on "
             "disk yet is cloned, so --all also clones what is missing of the "
             "default list. A repository that fails does not stop the others; "
-            "pkgmgr then exits with 1."
+            "pkgmgr then exits with 1. Several are updated at the same time; "
+            "their output is not mixed, and it has the same order in every run. "
+            "Use --jobs 1 when the `make install` of a repository starts pkgmgr "
+            "itself."
         ),
         epilog=examples(
             "pkgmgr update mytool --preview",
@@ -59,6 +63,7 @@ def _add_update_parser(subparsers: argparse._SubParsersAction) -> None:
         ),
     )
     add_install_update_arguments(update_parser)
+    add_jobs_argument(update_parser, "update")
     update_parser.add_argument(
         "--system",
         dest="system",

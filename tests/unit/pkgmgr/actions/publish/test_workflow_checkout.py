@@ -88,7 +88,8 @@ class TestPublishCheckout(unittest.TestCase):
         (self.root / "home" / ".gitconfig").write_text(config)
         self._repository("server/lib", {"lib.py": "LIB = 1\n"})
         self._git("remote", "add", "server", str(self.root / "server" / "app"))
-        self._git("submodule", "--quiet", "add", "../lib", "lib")
+        beside_the_server = ("-c", "branch.main.remote=server")
+        self._git(*beside_the_server, "submodule", "--quiet", "add", "../lib", "lib")
         self._git("commit", "-q", "-m", "lib")
         self._git("tag", "-a", "v1.1.0", "-m", "v1.1.0")
         self.version = "1.1.0"

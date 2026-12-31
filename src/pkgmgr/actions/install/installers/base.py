@@ -68,6 +68,17 @@ class BaseInstaller(ABC):
         """
         raise NotImplementedError
 
+    def is_shared(self, _ctx: RepoContext) -> bool:
+        """
+        Args:
+            _ctx: the repository to install.
+
+        Returns:
+            Whether run() may write into a folder that other repositories are
+            installed into too, so that it has to wait for its turn.
+        """
+        return True
+
     def program(self, _ctx: RepoContext) -> str | None:
         """
         Args:

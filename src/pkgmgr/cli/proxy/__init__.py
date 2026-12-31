@@ -20,6 +20,7 @@ from pkgmgr.cli.output.helptext import (
     ExamplesHelpFormatter,
     examples,
 )
+from pkgmgr.cli.parser.common import add_jobs_argument
 from pkgmgr.cli.proxy.texts import PROXY_HELP, description
 from pkgmgr.cli.selection import (
     _select_repo_for_current_directory,
@@ -163,17 +164,7 @@ def _add_command_options(parser: argparse.ArgumentParser, subcommand: str) -> No
             ),
         )
     if subcommand in ("pull", "push"):
-        parser.add_argument(
-            "-j",
-            "--jobs",
-            type=int,
-            default=min(os.cpu_count() or 4, 8),
-            help=(
-                f"How many repositories to {subcommand} at the same time. "
-                "Default: the number of CPUs, at most 8. Use 1 to go one "
-                "by one."
-            ),
-        )
+        add_jobs_argument(parser, subcommand)
     if subcommand == "push":
         _add_push_options(parser)
     if subcommand == "clone":

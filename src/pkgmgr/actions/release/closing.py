@@ -4,6 +4,7 @@ import shlex
 from dataclasses import dataclass, replace
 
 from pkgmgr.actions.branch import close_branch_at
+from pkgmgr.actions.publish.git_tags import tags_beside
 from pkgmgr.actions.repository._trusted import push_remote, try_git
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
 from pkgmgr.actions.repository.guards.github_rules import refuse_closed_on_github
@@ -46,10 +47,13 @@ class Released:
     Attributes:
         tag: the version tag of a release.
         branch: the branch it was made on.
+        previewed: the commit that a preview would give the tag, empty when the tag
+            is there.
     """
 
     tag: str
     branch: str
+    previewed: str = ""
 
     @property
     def commit(self) -> str:
@@ -71,9 +75,12 @@ def retry_command(tag: str, options: ReleaseOptions) -> str:
         options: how it is released.
 
     Returns:
-        The command that sends it again. One that closes the branch too names the
-        tree of the version, so that it never closes the branch of another one.
+        The command that sends it again. It names the version when its commit has
+        another one too. One that closes the branch too names the tree of the
+        version, so that it never closes the branch of another one.
     """
+    if len(tags_beside(tag, ".")) > 1:
+        options = replace(options, version_tag=tag)
     if options.close and not options.preview:
         tree = run(["rev-parse", f"refs/tags/{tag}^{{tree}}"])
         options = replace(options, retry=True, expect_tree=tree)

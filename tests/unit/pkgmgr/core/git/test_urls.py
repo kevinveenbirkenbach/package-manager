@@ -145,6 +145,17 @@ class TestUrls(unittest.TestCase):
         self.assertEqual(owner, "alice")
         self.assertEqual(name, "repo")
 
+    def test_an_ssh_address_needs_no_user(self) -> None:
+        for url, host in (
+            ("github-work:alice/repo.git", "github-work"),
+            ("github.com:alice/repo", "github.com"),
+            ("[::1]:alice/repo.git", "::1"),
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(parse_repo_from_git_url(url), (host, "alice", "repo"))
+        folder = "./alice:repo/tool.git"
+        self.assertEqual(parse_repo_from_git_url(folder)[0], ".")
+
     def test_parse_repo_from_git_url_best_effort_host_owner_repo(self) -> None:
         host, owner, name = parse_repo_from_git_url("git.veen.world/alice/repo.git")
         self.assertEqual(host, "git.veen.world")

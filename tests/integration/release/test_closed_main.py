@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import os
 import re
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
+from tests.integration.branch.on_github._case import GithubCase
 from tests.integration.release._case import (
     TAG,
     TAGGED,
@@ -22,7 +21,6 @@ from tests.unit.pkgmgr.actions.repository.test_closed_on_github import (
 )
 
 OTHER_URL = "ssh://t@localhost"
-SSH_TO_GITHUB = Path(__file__).with_name("sources") / "ssh_to_github.sh"
 CLOSED = """branches:
   - default: true
     protection:
@@ -215,19 +213,7 @@ class RefusedMainTests(PullRequestCase):
         self.assertNotEqual(self._tip(self.canonical, TAG), "")
 
 
-class ClosedOnGithubTests(ReleaseCase):
-    def setUp(self) -> None:
-        super().setUp()
-        Path(self.root, "me").symlink_to(self.root)
-        servers = patch.dict(os.environ, {"SERVERS": self.root})
-        servers.start()
-        self.addCleanup(servers.stop)
-        git(self.repo, "config", "--global", "core.sshCommand", str(SSH_TO_GITHUB))
-        git(self.repo, "config", "--unset-all", "remote.origin.pushurl")
-        url = "git@github.com:me/canonical.git"
-        git(self.repo, "config", "remote.origin.url", url)
-        self.release = ("release", "patch", "-m", "Fix", "--force")
-
+class ClosedOnGithubTests(GithubCase):
     def test_a_refused_release_changes_nothing(self) -> None:
         git(self.canonical, "update-ref", "refs/heads/main", "refs/heads/feat")
         ahead = self._tip(self.canonical)
@@ -258,7 +244,8 @@ class ClosedOnGithubTests(ReleaseCase):
 
     def test_closing_asks_about_main_too(self) -> None:
         github = RulesOfGithub([], {})
-        for options, asked in ((("--close",), ["feat", "main"]), ((), ["feat"])):
+        closing_too = ["feat", "main", "main"]
+        for options, asked in ((("--close",), closing_too), ((), ["feat"])):
             with self.subTest(options=options), on_github(github, "token"):
                 github.asked.clear()
                 self.pkgmgr(*self.release, *options)

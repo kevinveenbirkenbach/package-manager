@@ -3,6 +3,7 @@ from __future__ import annotations
 import shlex
 from dataclasses import replace
 
+from pkgmgr.actions.publish.git_tags import publish_command
 from pkgmgr.actions.repository._trusted import push_remote
 from pkgmgr.core.git import run
 from pkgmgr.core.text import visible
@@ -28,7 +29,7 @@ def by_hand(tag: str, options: ReleaseOptions) -> str:
         return ""
     return (
         f"\nIts package is still missing then: '{git_here()} switch --detach {tag}' "
-        f"and 'pkgmgr publish' in {here()} upload it."
+        f"and '{publish_command(tag, '.')}' in {here()} upload it."
     )
 
 

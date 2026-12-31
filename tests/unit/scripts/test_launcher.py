@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -8,10 +9,15 @@ import unittest
 from pathlib import Path
 
 from tests.support.programs import fake_programs
+from tests.unit.pkgmgr.actions.install.installers.nix_downloads._errors import (
+    BROKEN_DOWNLOADS,
+    LASTING_ERRORS,
+)
 
 SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
 INSTALLED = "/usr/lib/package-manager"
 LEAVES_A_MARK = Path(__file__).with_name("fake_programs") / "leaves_a_mark"
+BREAKS_AGAIN = Path(__file__).with_name("fake_programs") / "breaks_the_next_download"
 
 RATE_LIMIT = (
     "error: unable to download 'https://api.github.com/repos/NixOS/nixpkgs/commits/x': "
@@ -98,6 +104,43 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(calls, [self.build])
         self.assertEqual(result.returncode, 7)
         self.assertEqual(result.stderr, f"{NO_SPACE}\n")
+
+    def _list_after(self, failure: str) -> tuple[int, list[list[str]]]:
+        """
+        Args:
+            failure: what nix prints when its first build fails.
+
+        Returns:
+            The exit code of `pkgmgr list`, and the programs that ran for it.
+        """
+        self.fetched.unlink(missing_ok=True)
+        before = len(self.calls())
+        result, calls = self.launch("list", fetch_failure=failure)
+        return result.returncode, calls[before:]
+
+    def test_a_download_that_broke_off_is_tried_again_after_a_short_pause(self) -> None:
+        for reason, text in BROKEN_DOWNLOADS.items():
+            with self.subTest(reason=reason):
+                code, calls = self._list_after(text)
+
+                again = [["sleep", "5"], self.build, ["pkgmgr", "list"]]
+                self.assertEqual((code, calls), (22, [self.build, *again]))
+
+    def test_an_error_that_stays_ends_at_once(self) -> None:
+        for reason, text in LASTING_ERRORS.items():
+            with self.subTest(reason=reason):
+                self.assertEqual(self._list_after(text), (7, [self.build]))
+
+    def test_a_cache_that_stays_away_is_asked_only_a_few_times(self) -> None:
+        shutil.copy(BREAKS_AGAIN, Path(self.built, "bin", "sleep"))
+        text = BROKEN_DOWNLOADS["no answer in time"]
+
+        result, calls = self.launch("list", fetch_failure=text)
+
+        self.assertEqual(calls, [self.build] * 4)
+        self.assertEqual(result.returncode, 7)
+        pauses = re.findall(r"Next try in (\d+)s", result.stderr)
+        self.assertEqual(pauses, ["5", "15", "30"])
 
     def test_pkgmgr_starts_once_when_it_reports_a_rate_limit_itself(self) -> None:
         result, calls = self.launch("release", "patch", pkgmgr_error=RATE_LIMIT)

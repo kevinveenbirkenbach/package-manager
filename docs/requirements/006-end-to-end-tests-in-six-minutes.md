@@ -205,6 +205,24 @@ of all.
    *update --all* over fewer repositories, or its two halves on two machines (the
    installed command would no longer update what *nix run* installed).
 
+## Proposal of 2026-12-27 (taken by an agent, open for the owner)
+
+1. **The tests need git 2.43 or newer, and all of them run from git 2.45 on.**
+   With an older one the two tests about *reftable* are skipped and name that
+   version, so a run under *TESTS_MUST_RUN=1* is red there. Git 2.43 is the one
+   of Ubuntu 24.04. Rejected: a skip for the test about submodules, as only its
+   preparation needed a newer git, and not what it proves.
+2. **The integration tests run on the newest Python too**, in a job of its own
+   like the others: *test-unit / test-python (3.x, tests/integration)*. The issue
+   left it to the owner whether this job exists. Until the owner adds it to the
+   required checks, a red one does not stop a merge.
+3. ***pkgmgr update* works on several repositories at once**, by default on as many
+   as there are CPUs and at most 8; *--jobs* sets the limit. What writes into a
+   shared folder goes one by one: *make install*, packages of the distribution and
+   of Nix, a *pip* that the user has chosen for all of them. Rejected:
+   threads, as the output of the programs could not be kept apart. No run on
+   GitHub has measured it yet, so the first criterion stays open.
+
 ## Acceptance Criteria
 
 - [ ] The slowest end-to-end job takes at most six minutes:
@@ -244,9 +262,10 @@ With the decisions above there are seven end-to-end jobs, not five:
       which was 3.15.3 when this was written: the jobs *test-python*, or
       *bash scripts/test/test-host.sh tests/unit* with each of them.
 - [ ] The integration tests pass there too:
-      *bash scripts/test/test-host.sh tests/integration* with each of them. A
-      job runs this on the oldest one only. Both suites need *curl*, *git*,
-      *gpg*, *jq*, *make*, *ssh-keygen* and *markdownlint-cli2*.
+      *bash scripts/test/test-host.sh tests/integration* with each of them, or
+      the jobs *test-python*, of which *(3.x, tests/integration)* has not run on
+      GitHub yet. Both suites need *curl*, *git* 2.45 or newer, *gpg*, *jq*,
+      *make*, *ssh-keygen* and *markdownlint-cli2*.
       On 2026-12-27 they passed by this command on 3.15.3 and on 3.9.25, with git
       2.51.2 and outside GitHub, and none was skipped.
 

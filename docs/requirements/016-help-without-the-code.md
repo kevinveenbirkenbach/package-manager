@@ -17,8 +17,8 @@ these cases.
 
 ## Decisions
 
-Status: the owner chose the field "package management" on 2026-12-27. The points
-below are a proposal and wait for the owner's confirmation.
+Status: confirmed. The owner chose the field "package management" on 2026-12-27
+and confirmed both skills, as the points below describe them, on 2026-12-28.
 
 1. **Two skills**, one for each story: *kvb-pkgmgr-install-refused* and
    *kvb-pkgmgr-pin-key*. Rejected: one skill for both, because the first is needed
@@ -75,12 +75,12 @@ flowchart TD
       repository leads to one of the cases, and each case ends in one next step.
 - [ ] A reader who only has the message and the skill finds the right case in at
       least nine of ten messages.
-- [ ] No text of the skill proposes *--no-verification* as the way out.
+- [x] No text of the skill proposes *--no-verification* as the way out.
 
 ### Pin a key
 
 - [ ] An entry is written only after a person confirmed the fingerprint.
-- [ ] The finished entry passes *pkgmgr clone --preview*, and a repository signed
+- [x] The finished entry passes *pkgmgr clone --preview*, and a repository signed
       by another key is refused.
 - [ ] The entry goes into the user's own config, and nothing else in it changes.
 

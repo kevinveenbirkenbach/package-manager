@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import email.message
 import io
+import os
 import sys
+import tempfile
 import urllib.request
 import urllib.response
+from pathlib import Path
 from unittest import TestCase, main, mock
 
 from pkgmgr.core.credentials.providers.keyring import KeyringTokenProvider
@@ -54,6 +58,22 @@ class TestSystemIO(TestCase):
 
     def test_missing_binary_exits_127(self) -> None:
         self.assertEqual(SystemIO().run(["pkgmgr-no-such-binary-xyz"]).returncode, 127)
+
+    def test_a_program_that_may_not_be_started_counts_as_missing(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.dict(os.environ, PATH=folder),
+            mock.patch.object(sys.stdin, "isatty", return_value=True),
+            contextlib.redirect_stdout(io.StringIO()) as said,
+        ):
+            for name in ("tool", "xdg-open"):
+                Path(folder, name).mkdir()
+
+            self.assertEqual(SystemIO().run(["tool"]).returncode, 127)
+            self.assertEqual(SystemIO().run_interactive(["tool"]), 127)
+            SystemIO().open_url(ELSEWHERE)
+
+        self.assertIn("open the URL yourself", said.getvalue())
 
     def test_interactive_command_needs_a_terminal(self) -> None:
         with (

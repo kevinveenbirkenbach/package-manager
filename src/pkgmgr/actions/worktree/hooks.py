@@ -147,7 +147,8 @@ def run_hook(
     Returns:
         The completed process; stdin was closed, PATH held only its
         root-controlled entries and HOOK_TIMEOUT applied to its whole process
-        group.
+        group. No Ctrl-C reaches that group, so it is stopped when one comes
+        meanwhile.
 
     Raises:
         RuntimeError: the hook ran longer than HOOK_TIMEOUT, or no PATH entry
@@ -166,6 +167,9 @@ def run_hook(
         except subprocess.TimeoutExpired as exc:
             _stop_group(process)
             raise RuntimeError(f"{name} timed out after {HOOK_TIMEOUT} s") from exc
+        except BaseException:
+            _stop_group(process)
+            raise
     if check and process.returncode:
         raise subprocess.CalledProcessError(
             process.returncode, command, output=stdout, stderr=stderr
@@ -173,17 +177,39 @@ def run_hook(
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
-def _stop_group(process: subprocess.Popen) -> None:
-    for sig in (signal.SIGTERM, signal.SIGKILL):
+def _ends_with(process: subprocess.Popen, sig: signal.Signals) -> bool:
+    """
+    Args:
+        process: the first one of a process group.
+        sig: the signal that the group gets.
+
+    Returns:
+        Whether the group is gone after HOOK_GRACE at the latest.
+    """
+    try:
+        os.killpg(process.pid, sig)
+    except OSError:
+        return True
+    deadline = time.monotonic() + HOOK_GRACE
+    while time.monotonic() < deadline:
+        process.poll()
         try:
-            os.killpg(process.pid, sig)
+            os.killpg(process.pid, 0)
         except OSError:
-            return
-        deadline = time.monotonic() + HOOK_GRACE
-        while time.monotonic() < deadline:
-            process.poll()
-            try:
-                os.killpg(process.pid, 0)
-            except OSError:
-                return
-            time.sleep(0.05)
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _stop_group(process: subprocess.Popen) -> None:
+    """
+    Args:
+        process: the first one of a process group. It gets time to end by itself,
+            unless a second Ctrl-C takes that away.
+    """
+    is_gone = False
+    try:
+        is_gone = _ends_with(process, signal.SIGTERM)
+    finally:
+        if not is_gone:
+            _ends_with(process, signal.SIGKILL)

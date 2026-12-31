@@ -10,6 +10,8 @@ One feature per document, numbered in order of creation.
 - [014 - A release is finished on a branch of its own](014-a-release-is-finished-on-its-own-branch.md)
 - [015 - Green updates merge themselves](015-updates-merge-themselves.md)
 - [016 - Two skills help people who do not read the code](016-help-without-the-code.md)
+- [017 - Older releases in files of their own](017-older-releases-in-files-of-their-own.md)
+- [018 - One update workflow for every repository](018-one-update-workflow-for-every-repository.md)
 
 ## Done
 

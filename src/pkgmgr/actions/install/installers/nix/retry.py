@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+import re
 import shlex
 import time
 from collections.abc import Iterable
@@ -15,6 +16,35 @@ if TYPE_CHECKING:
     from .runner import CommandRunner
 
 
+DOWNLOAD_PAUSES_S = (5, 15, 30)
+_ERROR = re.compile(r"^\s*error: .*", re.MULTILINE)
+_FOLLOWS = re.compile(
+    r"is required, but there is no substituter"
+    r"|^\s*error: some substitutes for the outputs"
+)
+_BROKEN = re.compile(
+    r"unable to download '[^']*': "
+    r"(?:(?:Couldn't )?[^']*\((?:7|16|18|28|35|52|55|56|92)\)"
+    r"|HTTP error 2\d\d \(curl error: "
+    r"(?:Timeout was reached|Transferred a partial file|Failure when receiving"
+    r"|[^()]*HTTP/?2 framing layer))"
+)
+
+
+def is_broken_download(errors: str) -> bool:
+    """
+    Args:
+        errors: what a nix that failed printed.
+
+    Returns:
+        Whether it ended because the connection of a download timed out or broke
+        off. Nix also prints that when it goes on without the cache, so only its
+        last error counts.
+    """
+    causes = [line for line in _ERROR.findall(errors) if not _FOLLOWS.search(line)]
+    return bool(causes) and _BROKEN.search(causes[-1]) is not None
+
+
 @dataclass(frozen=True)
 class RetryPolicy:
     max_attempts: int = 7
@@ -25,14 +55,34 @@ class RetryPolicy:
 
 class GitHubRateLimitRetry:
     """
-    Retries nix install commands only when the error looks like a GitHub API rate limit (HTTP 403).
-    Backoff: Fibonacci(base, base, ...) + random jitter.
+    Retries nix install commands when the error looks like a GitHub API rate limit
+    (HTTP 403), with Fibonacci(base, base, ...) + random jitter as the pauses, and a
+    few times when the connection of a download broke off.
     """
 
     def __init__(self, policy: RetryPolicy | None = None) -> None:
         self._policy = policy or RetryPolicy()
 
     def run_with_retry(
+        self,
+        ctx: RepoContext,
+        runner: CommandRunner,
+        install_cmd: list[str],
+    ) -> RunResult:
+        res = self._past_rate_limit(ctx, runner, install_cmd)
+        for pause in DOWNLOAD_PAUSES_S:
+            if res.returncode == 0 or not is_broken_download(res.stderr):
+                break
+            if not getattr(ctx, "quiet", False):
+                print(
+                    "[nix] The connection of a download broke off. "
+                    f"Next try in {pause}s..."
+                )
+            time.sleep(pause)
+            res = self._past_rate_limit(ctx, runner, install_cmd)
+        return res
+
+    def _past_rate_limit(
         self,
         ctx: RepoContext,
         runner: CommandRunner,
@@ -46,7 +96,6 @@ class GitHubRateLimitRetry:
         )
 
         last: RunResult | None = None
-
         for attempt, base_delay in enumerate(delays, start=1):
             if not quiet:
                 print(
@@ -54,9 +103,7 @@ class GitHubRateLimitRetry:
                     f"{shlex.join(install_cmd)}"
                 )
 
-            res = runner.run(ctx, install_cmd, allow_failure=True)
-            last = res
-
+            res = last = runner.run(ctx, install_cmd, allow_failure=True)
             if res.returncode == 0:
                 return res
 

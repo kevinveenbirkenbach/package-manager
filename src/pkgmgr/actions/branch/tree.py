@@ -5,35 +5,39 @@ import os
 import re
 import sys
 import time
-from dataclasses import asdict
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 
 import yaml
 
 from pkgmgr.actions.worktree import flow
-from pkgmgr.core.credentials.store_keys import build_keyring_key
+from pkgmgr.actions.worktree.shared import shared_owners
+from pkgmgr.core.credentials.secret_service import (
+    SecretServiceUnavailable,
+    github_token,
+)
 from pkgmgr.core.git.errors import GitBaseError
 from pkgmgr.core.git.urls import redact_urls
 from pkgmgr.core.lock import locked, write_atomic
 
 from . import default_ref, gc
 from .gc_forge import (
-    GITHUB_HOST,
     ForgeFacts,
-    ForgeSource,
     facts_with_token,
     first_facts,
     github_slugs,
 )
 from .sweep import classify, probes, scan
+from .sweep.model import tree_options
 
 WORKTREES_ROOT = os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
     "worktrees",
 )
-WORKTREE_DEPTH = 6
 HookPins = dict[str, dict[str, list[str]]]
 CACHE_TTL = 600
+NOT_WRITTEN = "live: cache not written"
 SLUG = re.compile(r"^(?!\.\.?$)[\w.-]+$")
 
 
@@ -57,41 +61,33 @@ def _cache_path(owner: str, name: str) -> str:
     return os.path.join(base, "pkgmgr", "forge", owner, f"{name}.json")
 
 
-class SecretServiceUnavailable(Exception):
-    pass
-
-
-def _secret_service_token() -> str:
+def _forge_access(owner: str | None = None) -> tuple[str | None, str | None]:
     try:
-        import secretstorage
-    except ImportError as exc:
-        raise SecretServiceUnavailable("secretstorage not installed") from exc
-    key = build_keyring_key("github", GITHUB_HOST, None)
-    try:
-        connection = secretstorage.dbus_init()
-        try:
-            items = list(
-                secretstorage.search_items(
-                    connection, {"service": key.service, "username": key.username}
-                )
-            )
-            unlocked = [item for item in items if not item.is_locked()]
-            if not items:
-                raise SecretServiceUnavailable("no GitHub token in the Secret Service")
-            if not unlocked:
-                raise SecretServiceUnavailable("Secret Service locked")
-            return unlocked[0].get_secret().decode()
-        finally:
-            connection.close()
-    except (secretstorage.exceptions.SecretStorageException, OSError) as exc:
-        raise SecretServiceUnavailable(f"Secret Service unavailable: {exc}") from exc
-
-
-def _forge_access() -> tuple[str | None, str | None]:
-    try:
-        return _secret_service_token(), None
+        return github_token(owner), None
     except SecretServiceUnavailable as exc:
         return None, str(exc)
+
+
+@dataclass
+class _Access:
+    """
+    Attributes:
+        token: the GitHub token of the keyring entry that names no owner, or None.
+        reason: why there is none.
+        own: each owner that was asked for with the token of its own entry, or None.
+    """
+
+    token: str | None
+    reason: str | None
+    own: dict[str, str | None] = field(default_factory=dict)
+
+    def token_of(self, owner: str) -> str | None:
+        if owner not in self.own:
+            self.own[owner] = _forge_access(owner)[0]
+        return self.own[owner]
+
+    def has_token(self) -> bool:
+        return any([self.token, *self.own.values()])
 
 
 def _write(path: str, text: str) -> None:
@@ -108,6 +104,7 @@ def _cached(path: str) -> ForgeFacts | None:
         return ForgeFacts(
             merged_heads={k: dict(v) for k, v in data["merged_heads"].items()},
             open_heads=data["open_heads"],
+            open_bases=data["open_bases"],
             protected=set(data["protected"]),
             names=data["names"],
         )
@@ -120,6 +117,7 @@ def _store(path: str, facts: ForgeFacts) -> None:
         "fetched_at": now(),
         "merged_heads": facts.merged_heads,
         "open_heads": facts.open_heads,
+        "open_bases": facts.open_bases,
         "protected": sorted(facts.protected),
         "names": facts.names,
     }
@@ -130,8 +128,39 @@ def _unavailable(reason: str | None) -> tuple[ForgeFacts, str]:
     return ForgeFacts(unavailable=reason), f"unavailable: {reason}"
 
 
+def _facts_of(
+    slug: tuple[str, str], token: str | None, reason: str | None
+) -> tuple[ForgeFacts, str]:
+    """
+    Args:
+        slug: the owner and the name of a repository on GitHub.
+        token: what it is asked with, or None.
+        reason: why the token is None.
+
+    Returns:
+        As forge_facts returns them.
+    """
+    path = _cache_path(*slug)
+    known = _cached(path)
+    if known is not None:
+        return known, "cached"
+    if token is None:
+        return _unavailable(reason)
+    facts = facts_with_token([slug], token)
+    if facts.unavailable:
+        return facts, f"unavailable: {facts.unavailable}"
+    try:
+        _store(path, facts)
+    except OSError as exc:
+        return facts, f"{NOT_WRITTEN} ({exc})"
+    return facts, "live"
+
+
 def forge_facts(
-    urls: dict[str, str], token: str | None, reason: str | None
+    urls: dict[str, str],
+    token: str | None,
+    reason: str | None,
+    token_of: Callable[[str], str | None] | None = None,
 ) -> tuple[ForgeFacts, str]:
     """
     Forge facts of one repository from the cache, or live once the cache is stale.
@@ -140,6 +169,8 @@ def forge_facts(
         urls: remote name -> URL.
         token: GitHub token from the Secret Service, or None.
         reason: why the token is None.
+        token_of: gives the token of an owner, which goes before the other one, or
+            None.
 
     Returns:
         The facts and their source: none, cached, live or unavailable: <why>.
@@ -151,21 +182,14 @@ def forge_facts(
     if invalid:
         return _unavailable(f"invalid GitHub slug {invalid[0]}")
     merged, label = first_facts(urls), "cached"
-    for owner, name in slugs:
-        path = _cache_path(owner, name)
-        facts = _cached(path)
-        if facts is None:
-            if token is None:
-                return _unavailable(reason)
-            facts = facts_with_token([(owner, name)], token)
-            if facts.unavailable:
-                return _unavailable(facts.unavailable)
-            try:
-                _store(path, facts)
-                label = "live" if label == "cached" else label
-            except OSError as exc:
-                label = f"live: cache not written ({exc})"
+    for slug in slugs:
+        own = (token_of(slug[0]) if token_of else None) or token
+        facts, source = _facts_of(slug, own, reason)
+        if source.startswith("unavailable"):
+            return facts, source
         merged.add(facts)
+        if label == "cached" or source.startswith(NOT_WRITTEN):
+            label = source
     return merged, label
 
 
@@ -213,15 +237,6 @@ def _ancestry(history: probes.History, sha: str, ref: str, root: str) -> bool | 
         return None
 
 
-def _upstream_default(root: str, remotes: list[str]) -> str | None:
-    if "upstream" not in remotes:
-        return None
-    try:
-        return default_ref.remote_default_ref(root, "upstream")
-    except (GitBaseError, OSError):
-        return None
-
-
 def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
     """
     Args:
@@ -231,7 +246,7 @@ def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
             its tip (local branch, else detached head) is an ancestor of the
             upstream default, null when the check cannot run or fails.
     """
-    ref = _upstream_default(root, remotes)
+    ref = default_ref.upstream_default(root, remotes)
     tips = [item["local_sha"] or item.get("head") for item in items]
     shas = [sha for sha in tips if sha]
     history = scan.ref_history(root, ref, shas) if ref else probes.NO_HISTORY
@@ -240,32 +255,10 @@ def _upstream_merged(root: str, remotes: list[str], items: list[dict]) -> None:
         item["upstream_merged"] = merged
 
 
-def _scan_options(source: ForgeSource, hooks: HookPins) -> gc.PlanOptions:
-    """
-    Args:
-        source: remote name -> URL to forge facts.
-        hooks: as PlanOptions takes them; a scan runs none.
-
-    Returns:
-        The plan options of a tree scan: scope `all` with activity, no fetch,
-        no merged-into lines, sizes or age limit.
-    """
-    return gc.PlanOptions(
-        merged_into=[],
-        sizes=False,
-        min_age=None,
-        scope="all",
-        activity=True,
-        hooks=hooks,
-        fetch=False,
-        forge_source=source,
-    )
-
-
 def _scan(
     root: str,
     known: bool,
-    access: tuple[str | None, str | None],
+    access: _Access,
     containers: list[gc.Container] | None,
     host_ns: bool,
     hooks: HookPins,
@@ -277,13 +270,13 @@ def _scan(
     sources: list[str] = []
 
     def source(urls: dict[str, str]) -> ForgeFacts:
-        facts, label = forge_facts(urls, *access)
+        facts, label = forge_facts(urls, access.token, access.reason, access.token_of)
         sources.append(label)
         return facts
 
     entry["missing"] = False
     try:
-        repo = gc.plan_repo(root, containers, host_ns, _scan_options(source, hooks))
+        repo = gc.plan_repo(root, containers, host_ns, tree_options(source, hooks))
         registrations = gc._registrations(root)
         default_names = (
             gc._branch_names(root, repo.default, repo.remotes)
@@ -309,36 +302,6 @@ def _scan(
     return entry
 
 
-def _owner_root(checkout: str) -> str | None:
-    try:
-        with open(os.path.join(checkout, ".git"), encoding="utf-8") as fh:
-            gitdir = fh.read().strip().removeprefix("gitdir: ")
-    except OSError:
-        return None
-    parent = os.path.dirname(os.path.realpath(os.path.join(checkout, gitdir)))
-    if os.path.basename(parent) != "worktrees":
-        return None
-    common = os.path.dirname(parent)
-    return os.path.dirname(common) if os.path.basename(common) == ".git" else common
-
-
-def _shared_owners(worktrees_root: str) -> list[str]:
-    owners: set[str] = set()
-    base = worktrees_root.rstrip("/").count("/")
-    for path, dirs, files in os.walk(worktrees_root):
-        dirs.sort()
-        owner = _owner_root(path) if ".git" in files else None
-        if owner:
-            owners.add(owner)
-        if (
-            ".git" in files
-            or ".git" in dirs
-            or path.count("/") - base >= WORKTREE_DEPTH
-        ):
-            dirs.clear()
-    return sorted(owners)
-
-
 def branch_tree(
     repo_dirs: list[str],
     *,
@@ -361,19 +324,21 @@ def branch_tree(
         0 on success, 1 when the output could not be written.
     """
     known = list(dict.fromkeys(os.path.realpath(d) for d in repo_dirs))
-    orphans = [d for d in _shared_owners(worktrees_root) if d not in known]
-    token, reason = _forge_access()
+    orphans = [d for d in shared_owners(worktrees_root) if d not in known]
+    access = _Access(*_forge_access())
     host_ns = gc.host_pid_namespace()
     containers = probes.list_compose_containers()
+    generated_at = _iso(now())
+    repos = [
+        _scan(root, root in known, access, containers, host_ns, hooks)
+        for root in known + orphans
+    ]
     data = {
-        "generated_at": _iso(now()),
+        "generated_at": generated_at,
         "host_pid_namespace": host_ns,
-        "delete_ready": token is not None,
-        "delete_reason": reason,
-        "repos": [
-            _scan(root, root in known, (token, reason), containers, host_ns, hooks)
-            for root in known + orphans
-        ],
+        "delete_ready": access.has_token(),
+        "delete_reason": None if access.has_token() else access.reason,
+        "repos": repos,
     }
     text = (
         yaml.safe_dump(data, sort_keys=False)
@@ -418,7 +383,8 @@ def refresh_tree_entry(repo_root: str, hooks: HookPins) -> None:
         return
     root = os.path.realpath(repo_root)
     containers = probes.list_compose_containers()
-    fresh = _scan(root, True, _forge_access(), containers, True, hooks)
+    access = _Access(*_forge_access())
+    fresh = _scan(root, True, access, containers, True, hooks)
     with locked(path):
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import unittest
+from functools import partial
 from unittest.mock import patch
 
 from pkgmgr.actions.update.manager import UpdateManager
@@ -64,7 +65,8 @@ class TestUpdateSilentContinues(unittest.TestCase):
             ),
         ):
             # 1) silent=True: should NOT raise (even though failures happened)
-            UpdateManager().run(
+            update = partial(
+                UpdateManager(jobs=1).run,
                 selected_repos=repos,
                 repositories_base_dir="/tmp/repos",
                 bin_dir="/tmp/bin",
@@ -75,9 +77,9 @@ class TestUpdateSilentContinues(unittest.TestCase):
                 quiet=True,
                 update_dependencies=False,
                 clone_mode="shallow",
-                silent=True,
                 force_update=True,
             )
+            update(silent=True)
 
             # Ensure it tried all pulls, and installs happened for B and C only.
             self.assertEqual(pull_calls, ["repo-a", "repo-b", "repo-c"])
@@ -95,20 +97,7 @@ class TestUpdateSilentContinues(unittest.TestCase):
 
             # 2) silent=False: should raise SystemExit(1) at end due to failures
             with self.assertRaises(SystemExit) as cm:
-                UpdateManager().run(
-                    selected_repos=repos,
-                    repositories_base_dir="/tmp/repos",
-                    bin_dir="/tmp/bin",
-                    all_repos=repos,
-                    no_verification=True,
-                    system_update=False,
-                    preview=True,
-                    quiet=True,
-                    update_dependencies=False,
-                    clone_mode="shallow",
-                    silent=False,
-                    force_update=True,
-                )
+                update(silent=False)
             self.assertEqual(cm.exception.code, 1)
 
             # Still must have processed all repos (continue-on-failure behavior).

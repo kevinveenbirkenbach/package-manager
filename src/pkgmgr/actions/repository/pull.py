@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import os
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from itertools import repeat
 from typing import Any, NamedTuple
 
-from pkgmgr.actions.repository._parallel import run_on_repos
+from pkgmgr.actions.repository._parallel import BROKE_OFF, on_each, run_on_repos
 from pkgmgr.actions.repository.guards.incoming import (
     fetch_incoming,
     forget_fetched,
@@ -119,15 +117,17 @@ def _fetch_and_verify_all(
         for repo, _ident, rd in candidates
         if (followed_keys(repo) if newest else repo.get("verified"))
     }
-    with ThreadPoolExecutor(max_workers=max(1, jobs)) as executor:
-        results = executor.map(
-            _fetch_and_verify,
-            pinned.values(),
-            pinned,
-            repeat(fetch_args),
-            repeat(newest),
-        )
-        return dict(zip(pinned, results))
+    idents = {rd: ident for _repo, ident, rd in candidates}
+    results = on_each(
+        [(idents[rd], rd) for rd in pinned],
+        lambda ref: _fetch_and_verify(pinned[ref[1]], ref[1], fetch_args, newest),
+        jobs,
+        "pull",
+    )
+    return {
+        rd: result or _Incoming([], [], f"{rd}: the fetch {BROKE_OFF}")
+        for rd, result in zip(pinned, results, strict=True)
+    }
 
 
 def _pull_verified(

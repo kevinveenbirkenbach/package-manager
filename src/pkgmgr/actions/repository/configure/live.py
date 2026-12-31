@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from pkgmgr.core.git.urls import parse_repo_from_git_url
+from pkgmgr.core.remote_provisioning.github_rules import GITHUB_HOST, leads_to_github
 
-GITHUB_HOST = "github.com"
 GH_API = ("gh", "api", "--hostname", GITHUB_HOST)
 GH_GET = (*GH_API, "--method", "GET")
 _STATUS = re.compile(r"HTTP (\d{3})")
@@ -64,8 +64,8 @@ def _git_env(repo_dir: Path) -> dict[str, str]:
 def _github_slug(url: str) -> str | None:
     if "://" not in url and "/" in url.split(":", 1)[0]:
         return None
-    host, owner, name = parse_repo_from_git_url(url)
-    if host.lower() != GITHUB_HOST or not owner or not name:
+    _, owner, name = parse_repo_from_git_url(url)
+    if not owner or not name or not leads_to_github(url):
         return None
     return f"{owner}/{name}"
 

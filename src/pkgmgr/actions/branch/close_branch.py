@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
+from pkgmgr.actions.repository.guards.github_rules import warn_of_pulls
+from pkgmgr.core.git import run
 from pkgmgr.core.git.commands import (
+    GitPushError,
     checkout,
     fetch,
     merge_no_ff,
@@ -11,6 +14,7 @@ from pkgmgr.core.git.commands import (
 from pkgmgr.core.prompt import confirmed
 
 from .tips import (
+    after_refused_push,
     delete_both,
     feature_branch,
     local_tip,
@@ -27,11 +31,14 @@ def _closable(name: str | None, base: str, cwd: str) -> tuple[str, str]:
 
     Raises:
         RuntimeError: as feature_branch raises it, or the base takes changes only
-            through a pull request.
+            through a pull request, or GitHub does not tell.
     """
     branch, base = feature_branch(name, base, cwd)
-    way = "Merge it there; 'pkgmgr branch cleanup --apply' removes merged branches."
-    refuse_closed_main(base, way, cwd)
+    way = (
+        "Merge it through a pull request; 'pkgmgr branch cleanup --apply' removes "
+        "merged branches."
+    )
+    refuse_closed_main(base, way, cwd, "origin", certain=True)
     return branch, base
 
 
@@ -51,9 +58,14 @@ def _merge_and_delete(branch: str, base: str, tip: str, cwd: str) -> None:
     require_pushed(base, tip, cwd)
     checkout(base, cwd=cwd)
     pull("origin", f"refs/heads/{base}", cwd=cwd)
+    before = run(["rev-parse", "FETCH_HEAD"], cwd=cwd)
     merge_no_ff(tip, f"Merge branch '{branch}' into {base}", cwd=cwd)
     require_merged(branch, tip, base, cwd)
-    push("origin", f"refs/heads/{base}", cwd=cwd)
+    try:
+        push("origin", f"refs/heads/{base}", cwd=cwd)
+    except GitPushError as exc:
+        way = after_refused_push(branch, base, before, cwd)
+        raise RuntimeError(f"{exc}\n{way}") from exc
 
     delete_both(branch, tip, remote, "merged and deleted", cwd)
 
@@ -69,16 +81,20 @@ def close_branch(
         name: the branch, or None for the one checked out.
         base_branch: the branch to merge into, as feature_branch takes it.
         cwd: any directory inside the repository.
-        force: skip the question.
+        force: skip the question, before which the open pull requests are named that
+            go into the branch.
 
     Raises:
         RuntimeError: the branch cannot be closed, or the answer was no; also
             when origin has commits of it that the local branch lacks, when
             either got some while closing, when the base has other commits that
             origin lacks, when the merge did not bring the branch into it, or
-            when the base takes changes only through a pull request.
+            when the base takes changes only through a pull request or GitHub
+            does not tell. A server that refuses the push of the base leaves the
+            merge here, and the text names what takes it back.
     """
     branch, base = _closable(name, base_branch, cwd)
+    warn_of_pulls(branch, "origin", cwd)
     if not force and not confirmed(
         f"Merge branch {branch!r} into {base!r} and delete it afterwards?"
     ):

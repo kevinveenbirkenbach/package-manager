@@ -9,6 +9,7 @@ from tests.support.mirrors import MirrorCase
 ONE = "git@one.example:me/proj.git"
 TWO = "git@two.example:me/proj.git"
 THREE = "git@three.example:me/proj.git"
+HIDING = "https://two.example/me/proj/../proj.git"
 
 
 class MirrorFileTests(MirrorCase):
@@ -192,6 +193,25 @@ class MirrorFileTests(MirrorCase):
             self._saved_entries()[0]["mirrors"],
             {"origin": ONE, "own": own, "backup": TWO},
         )
+
+    def test_setup_and_a_merge_know_an_address_of_the_config_by_any_name(self) -> None:
+        self.entry["mirrors"] = {"origin": ONE, "own": HIDING}
+        both = {"origin": ONE, "own": HIDING, "two.example": HIDING}
+        for line, codes, merged in (
+            (HIDING, (0, 0), both),
+            (f"origin {HIDING}", (1, 1), None),
+            (HIDING.replace("two", "three"), (1, 1), None),
+        ):
+            with self.subTest(line=line):
+                self.config.unlink(missing_ok=True)
+                self.file.write_text(f"{line}\n", encoding="utf-8")
+
+                setup, _, _ = self.pkgmgr("mirror", "setup", "proj")
+                merge, _, err = self._merge("file", "config", "proj")
+
+                self.assertEqual((setup, merge), codes, err)
+                saved = self.config.exists() and self._saved_entries()[0]["mirrors"]
+                self.assertEqual(saved or None, merged)
 
     def test_an_entry_with_only_a_directory_is_found_again(self) -> None:
         self.file.write_text(f"backup {TWO}\n", encoding="utf-8")

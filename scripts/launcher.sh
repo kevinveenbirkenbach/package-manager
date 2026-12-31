@@ -34,9 +34,6 @@ if ! command -v nix >/dev/null 2>&1; then
   exit 1
 fi
 
-# ---------------------------------------------------------------------------
-# Primary path: use Nix flake if available (with GitHub 403 retry)
-# ---------------------------------------------------------------------------
 # shellcheck source=./scripts/nix/lib/retry_403.sh
 source "${RETRY_LIB}"
 built="$(run_with_github_403_retry nix build "${FLAKE_DIR}#pkgmgr^out" --no-link --print-out-paths)"

@@ -42,8 +42,8 @@ for line in "${lines[@]}"; do
 done
 
 cd "$(mktemp -d)"
-bash "${here}/show-and-run.sh" "${first[@]}"
+bash "${here}/show-and-run.sh" "${first[@]}" 3>&1
 if [[ "${in_new_terminal}" == "1" ]]; then
   echo "[readme] A new terminal opens."
-  bash -i "${here}/show-and-run.sh" "${second[@]}"
+  bash -i "${here}/show-and-run.sh" "${second[@]}" 3>&1 >&2
 fi

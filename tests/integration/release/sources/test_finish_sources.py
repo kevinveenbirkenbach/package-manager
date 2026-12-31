@@ -70,7 +70,7 @@ class FinishSourcesTests(PullRequestCase):
 
         code, out = self.finish()
 
-        self.assertEqual((code, self._tip(self.canonical, TAGGED)), (1, completed), out)
+        self.assertEqual((code, self._tip(self.canonical, TAGGED)), (0, completed), out)
         self.assertIn(first[:10], out)
         self.assertIn("1 newer commit(s)", out)
         self.assertEqual(self._text_of_the_tag(), f"{TEXT}\n\nOther")

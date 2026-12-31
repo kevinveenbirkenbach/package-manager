@@ -26,21 +26,39 @@ asks for one.
 `close` merges the branch into the base with a merge commit, pushes the
 base and deletes the branch locally and on origin. It takes the current
 branch when no name is given. The base is `main`, or `master` when there
-is no `main`. It asks before it starts; `-f` skips the question.
+is no `main`. It asks before it starts; `-f` skips the question. Before that it
+names the open pull requests on GitHub that go into the branch, because GitHub can
+close them once the branch is deleted. `-f` goes on all the same.
 
 A base given with `--base` must exist. `open`, `close` and `drop` stop with
 exit code 1 when it does not, and change nothing.
 
 `close` stops before it changes anything when the file
 `.github/repository.yml` of the repository closes the base branch for every
-push. Merge the branch through a pull request then. It stops as well when your
-local base has other commits that origin does not have, because it would push
-them too. When git merges without an error but the branch is not in the base,
-`close` pushes and deletes nothing.
+push. Merge the branch through a pull request then. For a repository on GitHub
+it asks whether a ruleset takes changes of the base only through a pull request.
+It stops when you may not bypass that ruleset, and also when GitHub does not
+answer, answers with an error or does not say whether you may. The answer counts
+for the account of the token, so `close` also stops when the push surely goes out
+as another account, and names both. A private repository needs a
+[token](../github/credentials.md#access-tokens) for that, and so does a public one
+with such a ruleset.
+
+It stops as well when your local base has other commits that origin does not have,
+because it would push them too. When git merges without an error but the branch
+is not in the base, `close` pushes and deletes nothing.
+
+pkgmgr asks GitHub only about pull requests. The older branch protection is not
+part of the answer, so name it in `.github/repository.yml`. When another rule
+refuses the push, such as one about signatures, a linear history or status
+checks, the branch stays and the merge is still in your local base. `close` then
+names the commands that take it back.
 
 `drop` deletes the branch locally and on origin without merging it. It
 refuses the base branch, and a branch with commits that exist only on this
-computer. Its question says how many commits are on no other branch or tag.
+computer. Its question says how many commits are on no other branch or tag. Like
+`close` it names the open pull requests that go into the branch. `release --close`
+does not name them.
 `-f` skips the question, not the checks.
 
 When origin has several push addresses, `close`, `drop` and `cleanup` delete the
@@ -79,12 +97,18 @@ These branches always stay:
   still clean up where only others may not delete
 - every `--merged-into` REF
 - a branch below `archive/`
-- a branch with an open pull request
+- a branch with an open pull request, or one that an open pull request goes into
 
-When pkgmgr cannot read the pull requests of a GitHub repository, for example
-without a token, it cannot see the open ones. Then it deletes only a local
-branch that has no upstream and no copy on a remote, and whose commits are in
-the default branch.
+pkgmgr asks GitHub about each repository with the
+[token of its owner](../github/credentials.md#access-tokens). Without a token it
+cannot see the open pull requests. Then it deletes only a local branch that has
+no upstream and no copy on a remote, and whose commits are in the default
+branch. When it asks and GitHub does not answer, or answers with an error, it
+deletes nothing in that repository. An address such as
+`git@github-work:owner/tool.git` counts as GitHub too, when *github-work* is an
+alias for it in your ssh settings. pkgmgr asks `ssh -G` for that, which connects
+to nothing. It does not see an alias that only a file of another ssh command
+names, such as one after `ssh -F`.
 
 | Option | Meaning |
 | --- | --- |
@@ -102,7 +126,8 @@ is something else, such as a tag or a sha, is refused. One without that REF gets
 a warning.
 
 Every branch is read again right before it is deleted. One that changed since
-the plan is skipped.
+the plan is skipped. It is no failure when GitHub does not answer: nothing of
+that repository is in the plan then, and a warning says so.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -322,6 +347,9 @@ pkgmgr branch tree --format yaml --output ~/branches.yml
 `tree` writes the branches and worktrees of every managed repository with
 their cleanup state. It does not fetch. `--format` is `json` (default) or
 `yaml`. `--output FILE` writes to the file atomically instead of stdout.
+
+The pull requests on GitHub are read with the token that the keyring has for the
+owner of each repository, and without one with the token that names no owner.
 
 Every item carries `flow`: `{"pull", "push", "source"}`, or `null` without
 a worktree or a flow. Flow warnings join the `warnings` of the repository.

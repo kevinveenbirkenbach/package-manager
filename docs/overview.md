@@ -72,3 +72,16 @@ The diagram shows the state of 12 December 2025. The current version is at
 pkgmgr holds code that an operator can run without an agent. The
 [agent skills](https://github.com/kevinveenbirkenbach/skills) wrap its
 commands. [AGENTS.md](../AGENTS.md) describes the split.
+
+These skills come with pkgmgr itself, in `src/pkgmgr/skills/`. The first two are
+for people who do not read its code:
+
+| Skill | For |
+| --- | --- |
+| `kvb-pkgmgr-install-refused` | what a refusal means, and the one next step |
+| `kvb-pkgmgr-pin-key` | an entry that takes only what the owner signed |
+| `kvb-pkgmgr-gc` | merged branches and worktrees, and cleanups by risk |
+| `kvb-pkgmgr-branch-cleanup` | merged branches outside worktrees |
+| `kvb-pkgmgr-worktree-cleanup` | merged or pushed clean worktrees |
+| `kvb-pkgmgr-worktree-orphans` | abandoned branches and worktrees |
+| `kvb-pkgmgr-worktree-up` | a branch in a worktree of its own |

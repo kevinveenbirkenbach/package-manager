@@ -23,6 +23,7 @@ from .errors import RotationError
 HTTP_TIMEOUT = 15
 PROBE_SCHEME = "https"
 USER_AGENT = "pkgmgr"
+NOT_STARTED = (FileNotFoundError, PermissionError)
 
 
 @dataclass(frozen=True)
@@ -111,7 +112,8 @@ class SystemIO:
 
         Returns:
             The exit code and captured stdout; stderr is captured and dropped
-            so no tool output reaches the terminal unfiltered.
+            so no tool output reaches the terminal unfiltered. A command that is
+            missing or may not be started exits 127.
         """
         child_env = {**os.environ, **env} if env else None
         try:
@@ -123,7 +125,7 @@ class SystemIO:
                 text=True,
                 check=False,
             )
-        except FileNotFoundError:
+        except NOT_STARTED:
             return RunResult(127, "")
         return RunResult(proc.returncode, proc.stdout)
 
@@ -132,7 +134,7 @@ class SystemIO:
             raise RotationError(f"'{argv[0]}' needs the operator's terminal (TTY).")
         try:
             return subprocess.run(list(argv), check=False).returncode
-        except FileNotFoundError:
+        except NOT_STARTED:
             return 127
 
     def open_url(self, url: str) -> None:
@@ -142,7 +144,7 @@ class SystemIO:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-        except FileNotFoundError:
+        except NOT_STARTED:
             self.say("xdg-open is not available; open the URL yourself.")
 
     def http_status(

@@ -61,14 +61,10 @@ class FinishTests(PullRequestCase):
 
         code, out = self.finish("--expect-tree", self._tree(merge))
 
-        self.assertEqual((code, self.uploads), (1, []), out)
+        self.assertEqual((code, self.uploads), (0, ["main"]), out)
         self.assertEqual(self._tip(self.canonical, TAGGED), merge)
-        self.assertIn(f"git -C {self.repo} switch --detach v0.0.1", out)
 
-        git(self.repo, "switch", "-q", "--detach", "v0.0.1")
-        code, out = self.pkgmgr("publish")
-
-        self.assertEqual((code, self.uploads), (0, ["HEAD"]), out)
+        self.assert_uploaded_again_from_the_tag()
 
     def test_the_audited_commit_of_a_rebased_pull_request_gets_the_tag(self) -> None:
         self.assertEqual(self.prepare()[0], 0)

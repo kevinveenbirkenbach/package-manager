@@ -45,6 +45,14 @@ If present, the following files are updated automatically:
 
 Missing files are skipped gracefully.
 
+Where the folder `docs/changelog/` exists, `CHANGELOG.md` keeps the newest seven
+releases. Each older one moves into `docs/changelog/MMM.mmm.ppp-YYYY-MM-DD.md`
+in the same commit, and a list at the end of `CHANGELOG.md` names these files.
+There the text of a release has
+[a form](../../../../docs/commands/releases/release.md#the-form-of-the-text), and
+[requirement 017](../../../../docs/requirements/017-older-releases-in-files-of-their-own.md)
+holds the reasons.
+
 ---
 
 ## Git Safety Rules
@@ -134,13 +142,19 @@ What to expect:
   your main is not the main of the server, or when `pyproject.toml` or a
   packaging file names another version. Correct that through a second pull
   request: the tag then marks the first commit whose files agree
+- Where `docs/changelog/` exists, `--finish` stops without a tag when the entry
+  does not have the form that goes with it. Correct that through a second pull
+  request too
 - When two pull requests each brought an entry, `--finish` names both versions
   and tags neither, also when they are the same. Join the entries under the
   higher version; the tag then marks the merge that did it. Two entries that are
   equal word for word become one in the merge, so give each a text of its own
-- When main has moved on since the merge, the tag still marks the merge. The
-  package is not uploaded then, because the checkout would build something else;
-  the output names the two commands that do it
+- When main has moved on since the merge, the tag still marks the merge, and the
+  package is built from the files of the tag. Your checkout stays as it is. Where
+  the package goes stands in the `MIRRORS` file of the tagged commit. When that
+  file cannot be used, or names another project than `pyproject.toml` there,
+  `--finish` stops without a tag; correct that through a second pull request too.
+  When the upload fails, the output names the commands that repeat it
 - A later pull request that changes the text of the entry moves the tag to its
   own merge, with everything that was merged in between
 - When GitHub rebases a pull request, its commits reach main one by one, and the
@@ -341,9 +355,14 @@ v
 - Clear separation of concerns:
   - `workflow.py`: orchestration
   - `finish.py`: the release of a merged version
+  - `checks/`: what has to be right before a version gets its tag
   - `push/`: the push, `--retry`, and the way on after a refusal
   - `undo/`: takes back what a failed run has made
   - `closing.py`: `--close`
+  - `files/`: the text of each file
+  - `../changelog/`: `docs/changelog/`. `entries.py` reads the releases,
+    `refusals.py` names what would get lost, `older.py` moves them, `tracked.py`
+    asks git, `form.py` checks a text
   - `git_ops.py`: Git operations
   - `prompts.py`: user interaction
   - `versioning.py`: SemVer logic

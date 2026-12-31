@@ -50,6 +50,18 @@ class ReadmeBlockTests(unittest.TestCase):
             ],
         )
 
+    def test_the_greeting_of_a_new_shell_is_no_output_of_the_lines(self) -> None:
+        wheel = self.root / "the wheel"
+        wheel.write_text("built\n", encoding="utf-8")
+        (self.root / ".bashrc").write_text("echo 'Welcome back.'\n", encoding="utf-8")
+
+        result = self._follow(1, wheel)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Welcome back.", result.stdout)
+        self.assertIn("Welcome back.", result.stderr)
+        self.assertIn("hello from a new terminal", result.stdout)
+
     def test_a_change_of_the_folder_counts_for_the_next_line(self) -> None:
         folder = self.root / "clone"
         folder.mkdir()

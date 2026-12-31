@@ -22,7 +22,12 @@ def _in_config(repo: Repository, target: PyPITarget) -> bool:
 
 
 def ensure_chosen_project(
-    repo: Repository, repo_dir: str, identifier: str, *, can_ask: bool, preview: bool
+    repo: Repository,
+    repo_dir: str,
+    identifier: str,
+    *,
+    can_ask: bool,
+    preview: bool,
 ) -> None:
     """
     Args:
@@ -34,12 +39,33 @@ def ensure_chosen_project(
 
     Raises:
         MirrorsFileError: As pypi_target raises it.
-        ProjectNotChosenError: It would be built and uploaded, but its config entry
-            does not name the PyPI project of its MIRRORS file, and nobody said yes.
+        ProjectNotChosenError: As ensure_chosen_target raises it.
     """
     target = pypi_target(repo_dir)
-    if target is None or not head_semver_tags(cwd=repo_dir):
-        return
+    if target is not None and head_semver_tags(cwd=repo_dir):
+        ensure_chosen_target(repo, target, identifier, can_ask=can_ask, preview=preview)
+
+
+def ensure_chosen_target(
+    repo: Repository,
+    target: PyPITarget,
+    identifier: str,
+    *,
+    can_ask: bool,
+    preview: bool,
+) -> None:
+    """
+    Args:
+        repo: as ensure_chosen_project takes it.
+        target: the PyPI project that its MIRRORS file names.
+        identifier: as ensure_chosen_project takes it.
+        can_ask: as ensure_chosen_project takes it.
+        preview: as ensure_chosen_project takes it.
+
+    Raises:
+        ProjectNotChosenError: It would be built and uploaded, but its config entry
+            does not name that project, and nobody said yes.
+    """
     if _in_config(repo, target):
         return
     project = f"{target.project} on {target.host}"

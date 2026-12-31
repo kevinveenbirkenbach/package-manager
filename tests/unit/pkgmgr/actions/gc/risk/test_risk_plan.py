@@ -62,6 +62,14 @@ class TestRiskRules(RiskPlanFixture, unittest.TestCase):
         self.assertEqual(done["pr"], "unknown")
         self.assertEqual(done["skip"], "forge unavailable")
 
+    def test_a_forge_that_gave_no_answer_leaves_nothing_low(self) -> None:
+        self.forge = ForgeFacts(unavailable="GitHub API failed", unanswered=True)
+        _, printed, _ = self.run_gc(level="high")
+        done = self.entry(printed, self.wt["done"])
+
+        self.assertEqual((done["risk"], done["steps"]), ("medium", []))
+        self.assertEqual(done["skip"], "forge did not answer")
+
     def test_forge_absence_never_hides_a_worktree_hold(self) -> None:
         self.forge = ForgeFacts(unavailable="no GitHub token")
         git(self.repo, "worktree", "lock", "--reason", "kept", self.wt["done"])

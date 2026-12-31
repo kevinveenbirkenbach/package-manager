@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any, NamedTuple
 
@@ -21,7 +21,7 @@ from pkgmgr.core.repository.verify import (
     _pins,
     _signing_key,
 )
-from pkgmgr.core.version.semver import is_semver_tag
+from pkgmgr.core.version.semver import SemVer, is_semver_tag
 
 
 class StepBackError(GitRunError):
@@ -75,6 +75,21 @@ def _version_tags(repo_dir: str) -> list[AnnotatedTag]:
     ]
 
 
+def _shared_version_tags(
+    repo_dir: str, released: Mapping[str, str]
+) -> list[AnnotatedTag]:
+    """
+    Args:
+        repo_dir: Directory of the checkout.
+        released: The tags of a server with the commits they mark.
+
+    Returns:
+        As _version_tags, without those that the server has not, or elsewhere.
+    """
+    tags = _version_tags(repo_dir)
+    return [tag for tag in tags if released.get(tag.name) == tag.commit]
+
+
 def _is_signed(read: Callable[..., str], keys: list[str]) -> bool:
     """
     Args:
@@ -120,8 +135,25 @@ def _first_signed(
     return None
 
 
+def _versions_on(released: Mapping[str, str], commits: set[str]) -> list[str]:
+    """
+    Args:
+        released: The tags of a server with the commits they mark.
+        commits: Some commits.
+
+    Returns:
+        The versions that mark one of these commits, the highest first.
+    """
+    marking = (tag for tag, commit in released.items() if commit in commits)
+    return sorted(filter(is_semver_tag, marking), key=SemVer.parse, reverse=True)
+
+
 def left_behind(
-    repo_dir: str, before: str, tip: str, keys: list[str], unsigned: bool = False
+    repo_dir: str,
+    before: str,
+    tip: str,
+    keys: list[str],
+    released: Mapping[str, str] | None = None,
 ) -> list[str]:
     """
     Args:
@@ -129,7 +161,10 @@ def left_behind(
         before: A state of the main branch.
         tip: The commit of a version that was finished on a branch of its own.
         keys: The pinned key ids, none when nobody pinned one.
-        unsigned: Versions that none of these keys signed count too.
+        released: The tags of the server with the commits they mark. Every version
+            among them counts then, whoever signed it, and none that only the
+            checkout has. Without them, the versions of the checkout count that
+            one of the keys signed.
 
     Returns:
         The names of what the state contains and the tip does not: the newest
@@ -138,17 +173,23 @@ def left_behind(
     Raises:
         GitBaseError: As _is_signed, or git could not list the commits or tags.
     """
-    tags = _version_tags(repo_dir)
+    tags = (
+        _version_tags(repo_dir)
+        if released is None
+        else _shared_version_tags(repo_dir, released)
+    )
     state = _first_signed(repo_dir, before, keys, tags) if keys else None
     lost = set(run(["rev-list", before, f"^{tip}", "--"], cwd=repo_dir).split())
     names = []
     if state is not None and state.commit in lost:
         names.append(state.name())
         lost.remove(state.commit)
+    if released is not None:
+        return names + _versions_on(released, lost)
     return names + [
         tag.name
         for tag in tags
-        if tag.commit in lost and (unsigned or _is_tag_signed(repo_dir, tag, keys))
+        if tag.commit in lost and _is_tag_signed(repo_dir, tag, keys)
     ]
 
 

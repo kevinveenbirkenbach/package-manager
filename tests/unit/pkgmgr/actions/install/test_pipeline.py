@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from pkgmgr.actions.install.context import RepoContext
 from pkgmgr.actions.install.installers.base import BaseInstaller
+from pkgmgr.actions.install.installers.makefile import MakefileInstaller
+from pkgmgr.actions.install.installers.nix import NixFlakeInstaller
+from pkgmgr.actions.install.installers.os_packages import DebianControlInstaller
 from pkgmgr.actions.install.layers import CliLayer
 from pkgmgr.actions.install.pipeline import InstallationPipeline
 
@@ -282,6 +285,34 @@ class TestInstallationPipeline(unittest.TestCase):
         ctx, create_ink = self._install_with_declared_command("")
         create_ink.assert_called_once()
         self.assertEqual(ctx.repo["command"], "/opt/bin/tool")
+
+    def test_an_installer_that_writes_into_a_shared_folder_waits_for_its_turn(
+        self,
+    ) -> None:
+        for shared in (True, False):
+            steps = MagicMock()
+            installer = DummyInstaller("installer", layer=CliLayer.PYTHON.value)
+            ctx = _minimal_context()
+            with (
+                self.subTest(shared=shared),
+                patch.object(installer, "is_shared", return_value=shared),
+                patch.object(installer, "run", steps.install),
+                patch("pkgmgr.actions.install.pipeline.wait_for_turn", steps.wait),
+                patch("pkgmgr.actions.install.pipeline.create_ink"),
+                patch(
+                    "pkgmgr.actions.install.pipeline.resolve_command_for_repo",
+                    return_value=None,
+                ),
+            ):
+                InstallationPipeline([installer]).run(ctx)
+                waited = [call.wait()] if shared else []
+                self.assertEqual(steps.mock_calls, [*waited, call.install(ctx)])
+
+    def test_every_installer_but_the_one_of_python_counts_as_shared(self) -> None:
+        self.assertTrue(DummyInstaller("unknown").is_shared(_minimal_context()))
+        for installer in (MakefileInstaller, NixFlakeInstaller, DebianControlInstaller):
+            with self.subTest(installer.__name__):
+                self.assertTrue(installer().is_shared(_minimal_context()))
 
 
 if __name__ == "__main__":

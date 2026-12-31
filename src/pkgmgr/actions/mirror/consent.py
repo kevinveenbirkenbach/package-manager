@@ -34,6 +34,20 @@ def _replaced(ctx: RepoMirrorContext, name: str) -> str:
     return declared if lost else ""
 
 
+def is_declared(ctx: RepoMirrorContext, name: str) -> bool:
+    """
+    Args:
+        ctx: the mirrors of a repository.
+        name: a mirror of its MIRRORS file.
+
+    Returns:
+        Whether the config has the address of that mirror, under whatever name, and
+        loses no other git address when the file gives this name to it.
+    """
+    known = ctx.file_mirrors[name] in ctx.config_mirrors.values()
+    return known and not _replaced(ctx, name)
+
+
 def _only_in_file(repo: Repository, ctx: RepoMirrorContext) -> MirrorMap:
     """
     Returns:

@@ -1,0 +1,8 @@
+#!/bin/sh
+[ "$1" = "-G" ] || exit 255
+for name in "$@"; do :; done
+echo "host ${name}"
+case "${name}" in
+github-work | GitHub-Work) echo "hostname ssh.github.com" ;;
+*) echo "hostname ${name}" ;;
+esac
