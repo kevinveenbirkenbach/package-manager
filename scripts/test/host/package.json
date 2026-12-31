@@ -3,7 +3,7 @@
   "private": true,
   "description": "The Markdown linter that the tests start without a container",
   "dependencies": {
-    "markdownlint-cli2": "0.18.1"
+    "markdownlint-cli2": "0.25.0"
   },
   "overrides": {
     "markdownlint-cli2@0.18.1": {
