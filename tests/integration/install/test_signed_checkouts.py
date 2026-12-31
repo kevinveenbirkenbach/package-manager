@@ -74,14 +74,45 @@ class SignedCheckoutTests(SignedStateCase):
         self._refresh_to(second)
 
     def test_a_merge_cannot_lead_a_new_checkout_back(self) -> None:
-        self._swap(self._release())
+        newest = self._swap(self._release())
+        tip = git(self.owner.repo, "rev-parse", "main")
+
+        for argv, commit in (
+            (("clone", "tool"), newest),
+            (("clone", "--clone-mode", "shallow", "tool"), newest),
+            (("clone", "tool", "-a", "--depth", "2"), newest),
+            (("install", "tool"), newest),
+            (("update", "tool"), newest),
+            (("clone", "tool", "--no-verification"), tip),
+            (("install", "tool", "--silent", "--no-verification"), tip),
+        ):
+            with self.subTest(argv=argv):
+                code, out, err = self._again(*argv)
+
+                self.assertEqual((code, self._head()), (0, commit), out + err)
+                self.assertIn("v1.1.0", out)
+
+    def test_a_merge_cannot_keep_an_old_checkout_back(self) -> None:
+        old = self._release()
+        self.pkgmgr("clone", "tool")
+
+        self._refresh_to(self._swap(old))
+
+    def test_a_version_that_lacks_a_merged_one_is_not_taken(self) -> None:
+        self._release()
+        fix = self.owner.finish_apart("fix", "main", "v1.0.1", self.key)
+        self.owner.finish_apart("next", "main", "v1.1.0", self.key)
+        self.owner.join("fix")
+        self._publish()
+        self.pkgmgr("clone", "tool")
+        self.owner.join("next")
+        self._publish()
+
+        self._stays_at(fix, ("pull", "update"), "lacks commits of v1.0.1")
 
         for argv in (
             ("clone", "tool"),
             ("clone", "--clone-mode", "shallow", "tool"),
-            ("clone", "tool", "-a", "--depth", "2"),
-            ("install", "tool"),
-            ("update", "tool"),
             ("clone", "tool", "--no-verification"),
             ("install", "tool", "--silent", "--no-verification"),
         ):
@@ -89,16 +120,40 @@ class SignedCheckoutTests(SignedStateCase):
                 code, out, err = self._again(*argv)
 
                 self.assertEqual(code, 1, out)
-                self.assertIn("v1.1.0", err)
+                self.assertIn("lacks commits of v1.0.1", err)
                 self.assertFalse(self.tool.exists())
                 self.assertFalse(self.installed.exists())
 
-    def test_a_merge_cannot_keep_an_old_checkout_back(self) -> None:
-        old = self._release()
-        self.pkgmgr("clone", "tool")
-        self._swap(old)
+    def test_a_clone_with_a_part_of_the_history_finds_the_version(self) -> None:
+        self._release()
+        newest = self.owner.finish_apart("next", "main", "v1.1.0", self.key)
+        self.owner.join("next")
+        self._publish()
 
-        self._stays_at(old, ("pull", "update"), "v1.1.0")
+        code, out, err = self.pkgmgr("clone", "tool", "-a", "--depth", "2")
+
+        self.assertEqual((code, self._head()), (0, newest), out + err)
+
+    def test_a_version_beside_a_newer_checkout_is_not_mixed_in(self) -> None:
+        self._release()
+        self.owner.finish_apart("next", "main", "v1.1.0", self.key)
+        newer = self.owner.commit("later")
+        self._publish()
+        self.pkgmgr("clone", "tool", "--no-verification")
+        tip = self.owner.join("next")
+        self._publish()
+
+        for rebase in ("false", "true"):
+            with self.subTest(rebase=rebase):
+                git(str(self.tool), "config", "pull.rebase", rebase)
+
+                code, out, err = self.pkgmgr("pull", "tool")
+
+                self.assertEqual((code, self._head()), (1, newer), out)
+                self.assertIn("nothing is merged", out + err)
+
+        code, out, _ = self.pkgmgr("pull", "tool", "--no-verification")
+        self.assertEqual((code, self._head()), (0, tip), out)
 
     def test_an_old_shallow_checkout_finds_the_state_below_it(self) -> None:
         self._release()

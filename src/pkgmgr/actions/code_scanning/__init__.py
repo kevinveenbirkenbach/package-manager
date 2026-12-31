@@ -12,11 +12,13 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
+from pkgmgr.core.lock import write_atomic
 from pkgmgr.github.workflow_runs import WorkflowRunError, validate_repo
 
 
@@ -128,11 +130,18 @@ def download_code_scanning(
     repo_name = repo.rstrip("/").split("/")[-1]
 
     if output_dir is None:
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-        output_dir = os.path.join("/tmp", repo_name, "code-scanner", timestamp)
+        timestamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+        try:
+            output_dir = tempfile.mkdtemp(
+                prefix=f"{repo_name}-code-scanner-{timestamp}-"
+            )
+        except OSError as exc:
+            raise CodeScanningError(
+                f"cannot make a directory for the output (check TMPDIR): {exc}"
+            ) from exc
     output_dir = os.path.abspath(os.path.expanduser(output_dir))
     os.makedirs(output_dir, exist_ok=True)
-    generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    generated_at = datetime.now(UTC).isoformat(timespec="seconds")
 
     alerts = _fetch_json(
         f"repos/{repo}/code-scanning/alerts",
@@ -143,8 +152,7 @@ def download_code_scanning(
 
     def _write(name: str, content: str) -> None:
         path = os.path.join(output_dir, name)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(content)
+        write_atomic(path, content, mode=0o600)
         files.append(path)
 
     _write("alerts.json", json.dumps(alerts, indent=2, ensure_ascii=False) + "\n")

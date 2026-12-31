@@ -2,16 +2,12 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tomllib
 import unittest
 from pathlib import Path
 
 from pkgmgr.actions.repository.create import create_repo
 from tests.support.git_sandbox import git, isolated_root
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    import tomli as tomllib
 
 AUTHOR = {
     "GIT_AUTHOR_NAME": "Sam",

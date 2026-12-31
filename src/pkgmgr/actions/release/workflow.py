@@ -7,6 +7,7 @@ from collections.abc import Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
 
+from pkgmgr.actions.repository._trusted import push_remote
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
 from pkgmgr.actions.repository.push import refuse_unsafe_config, sign_unpushed
 from pkgmgr.core.git import run
@@ -261,19 +262,16 @@ def _commit_and_tag(prepared: _Prepared, undo: Undo, preview: bool) -> None:
     tag_annotated(prepared.tag, prepared.tag_message, commit, preview=preview)
 
 
-def _refuse_closed_main(branch: str, options: ReleaseOptions) -> None:
+def _refuse_closed_main(branch: str, options: ReleaseOptions, asks: bool) -> None:
     """
     Raises:
-        RuntimeError: this release would push the main branch, which takes
-            changes only through a pull request.
+        RuntimeError: this release would push a branch that takes changes only
+            through a pull request, as far as is known here or GitHub is asked.
     """
-    way = (
-        f"Run 'pkgmgr release {options.release_type} --prepare' on the branch of the "
-        "pull request and 'pkgmgr release --finish' after its merge."
-    )
+    way = options.in_two_steps()
     if branch in MAIN_BRANCHES:
-        refuse_closed_main(branch, way, ".")
-    refuse_closed_target(branch, options, way)
+        refuse_closed_main(branch, way, ".", push_remote(".", branch) if asks else "")
+    refuse_closed_target(branch, options, way, asks)
 
 
 def _release_impl(options: ReleaseOptions) -> Released:
@@ -281,9 +279,9 @@ def _release_impl(options: ReleaseOptions) -> Released:
     print(f"Releasing on branch: {branch}")
 
     refuse_unsafe_config(".")
-    _refuse_closed_main(branch, options)
+    _refuse_closed_main(branch, options, asks=not options.preview)
     ensure_clean_and_synced(preview=options.preview)
-    _refuse_closed_main(branch, options)
+    _refuse_closed_main(branch, options, asks=False)
     ensure_tree("HEAD", options.expect_tree)
 
     with taken_back(options) as undo:

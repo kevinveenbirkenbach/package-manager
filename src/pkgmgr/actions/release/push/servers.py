@@ -7,11 +7,34 @@ from pkgmgr.core.git import run
 from pkgmgr.core.git.urls import redact_urls, url_allowed
 from pkgmgr.core.text import visible
 
-from ..git_ops import can_name, server_refs
+from ..git_ops import can_name, git_here, server_refs
 
 
 def shown(addresses: list[str]) -> str:
     return ", ".join(redact_urls(visible(address)) for address in addresses)
+
+
+def tags_of_server(branch: str, head: str) -> dict[str, str]:
+    """
+    Args:
+        branch: the main branch, which is checked out.
+        head: its commit here.
+
+    Returns:
+        Every tag of the server with the commit it marks.
+
+    Raises:
+        RuntimeError: the main branch here is not the one of the server.
+    """
+    main = f"refs/heads/{branch}"
+    commits = server_refs("origin", main, "refs/tags/*")
+    if commits.pop(main, None) != head:
+        raise RuntimeError(
+            f"Your {branch} is not the {branch} of the server, so nothing was "
+            f"tagged. Run '{git_here()} pull --ff-only' and repeat. Commits that "
+            "only you have get there through a pull request."
+        )
+    return {ref.removeprefix("refs/tags/"): commit for ref, commit in commits.items()}
 
 
 def _addresses(remote: str) -> tuple[str, list[str]]:

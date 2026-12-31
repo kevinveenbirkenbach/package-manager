@@ -2,12 +2,8 @@ from __future__ import annotations
 
 import os
 import re
+import tomllib
 from collections.abc import Sequence
-
-try:
-    import tomllib
-except ImportError:
-    import tomli as tomllib  # type: ignore
 
 from pkgmgr.core.text import visible
 from pkgmgr.core.version.source import dynamic_version_source, version_literal

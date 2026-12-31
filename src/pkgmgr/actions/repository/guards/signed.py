@@ -171,6 +171,28 @@ def check_out_signed(
     return state is not None
 
 
+def _refuse_beside(repo_dir: str, tip: str, state: SignedState) -> None:
+    """
+    Args:
+        repo_dir: the checkout.
+        tip: the fetched commit of the branch.
+        state: its newest signed state, which the checkout does not have.
+
+    Raises:
+        NoSignedStateError: the checkout has commits of the branch that the state
+            lacks, so git would join both into something nobody signed.
+    """
+    beside = ["rev-list", "--count", "HEAD", f"^{state.commit}"]
+    own = run([*beside, f"^{tip}", "--"], cwd=repo_dir)
+    if run([*beside, "--"], cwd=repo_dir) != own:
+        raise NoSignedStateError(
+            f"The newest signed state is {state.name()}, and the checkout has newer "
+            "commits of the branch that this state lacks, so nothing is merged. "
+            "--no-verification takes the newest commit. The next version that is "
+            "signed on the branch as it is now brings the checkout forward."
+        )
+
+
 def signed_incoming(
     repo: Repository, repo_dir: str, tips: list[str], newest: bool
 ) -> tuple[list[str], str]:
@@ -186,7 +208,8 @@ def signed_incoming(
         the user.
 
     Raises:
-        NoSignedStateError: no signed state exists.
+        NoSignedStateError: no signed state exists, or it lacks commits of the
+            branch that the checkout has.
         GitBaseError: git or gpg failed.
     """
     commits, notes = [], []
@@ -196,6 +219,7 @@ def signed_incoming(
             continue
         ahead = ["rev-list", "--max-count=1", state.commit, "^HEAD", "--"]
         if run(ahead, cwd=repo_dir):
+            _refuse_beside(repo_dir, tip, state)
             commits.append(state.commit)
             notes.append(f"Takes {state.name()}.{_left_out(state)}")
         else:

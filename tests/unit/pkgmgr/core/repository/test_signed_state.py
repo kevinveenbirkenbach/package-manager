@@ -142,14 +142,104 @@ class NewestSignedStateTests(unittest.TestCase):
     def test_a_merge_cannot_lead_back_to_an_older_version(self) -> None:
         old = self.history.commit("old", self.key)
         self.history.tag("v1.9.0", self.key)
-        self.history.commit("new", self.key)
+        newest = self.history.commit("new", self.key)
         self.history.tag("v1.10.0", self.key)
         self.history.commit("later")
         git(self.history.repo, "checkout", "-b", "swapped", old)
         git(self.history.repo, "merge", "--no-ff", "-m", "Merge main", "main")
 
-        with self.assertRaisesRegex(GitBaseError, "v1.9.0.*v1.10.0.*step back"):
+        self.assertEqual(self._newest(), SignedState(newest, 1, "v1.10.0"))
+
+    def _release_apart(self, on_main: str) -> str:
+        """
+        Args:
+            on_main: the key that signs what main gets meanwhile, "" for none.
+
+        Returns:
+            The commit of the version v2.0.0, which was finished on a branch of its
+            own and then merged into main.
+        """
+        self.history.tag("v1.0.0", self.key)
+        git(self.history.repo, "checkout", "-b", "release")
+        git(self.history.repo, "commit", "--allow-empty", "-m", "tested")
+        tested = git(self.history.repo, "rev-parse", "HEAD")
+        self.history.tag("v2.0.0", self.key)
+        git(self.history.repo, "commit", "--allow-empty", "-m", "after the tag")
+        self.history.tag("v3.0.0", self.foreign)
+        git(self.history.repo, "checkout", "main")
+        self.history.commit("meanwhile", on_main)
+        git(self.history.repo, "merge", "--no-ff", "-m", "Merge release", "release")
+        self.history.commit("later")
+        return tested
+
+    def test_a_version_from_a_branch_of_its_own_is_taken(self) -> None:
+        tested = self._release_apart("")
+
+        self.assertEqual(self._newest(), SignedState(tested, 3, "v2.0.0"))
+
+    def test_a_version_that_lacks_a_signed_state_of_main_stops(self) -> None:
+        self._release_apart(self.key)
+
+        with self.assertRaisesRegex(GitBaseError, "v2.0.0.*lacks commits.*step back"):
             self._newest()
+
+    def test_the_first_signed_version_may_come_from_a_merge(self) -> None:
+        history = SignedHistory(os.path.join(self.root, "first"))
+        history.commit("unsigned")
+        first = history.finish_apart("first", "main", "v1.0.0", self.key)
+        history.finish_apart("theirs", "main", "v3.0.0", self.foreign)
+        history.finish_apart("second", "main", "v2.0.0", self.key)
+        history.join("theirs")
+        head = history.join("first")
+
+        found = newest_signed_state(history.repo, head, [self.key])
+        self.assertEqual(found, SignedState(first, 2, "v1.0.0"))
+
+        head = history.join("second")
+        with self.assertRaisesRegex(GitBaseError, "v2.0.0.*lacks commits of v1.0.0"):
+            newest_signed_state(history.repo, head, [self.key])
+
+    def _fix_and_next(self) -> tuple[str, str]:
+        """
+        Returns:
+            The commits of v1.0.1 on the branch `fix` and of v1.1.0 on the branch
+            `next`. Both begin at v1.0.0, so neither contains the other.
+        """
+        self.history.tag("v1.0.0", self.key)
+        return (
+            self.history.finish_apart("fix", "main", "v1.0.1", self.key),
+            self.history.finish_apart("next", "main", "v1.1.0", self.key),
+        )
+
+    def test_a_version_that_lacks_one_that_was_merged_before_stops(self) -> None:
+        fix, _ = self._fix_and_next()
+        self.history.join("fix")
+        self.assertEqual(self._newest(), SignedState(fix, 1, "v1.0.1"))
+        self.history.join("next")
+
+        with self.assertRaisesRegex(GitBaseError, "v1.1.0.*lacks commits of v1.0.1"):
+            self._newest()
+
+        git(self.history.repo, "checkout", "-b", "both")
+        both = self.history.finish_apart("healed", "both", "v1.2.0", self.key)
+        self.history.join("healed")
+        self.assertEqual(self._newest(), SignedState(both, 1, "v1.2.0"))
+
+    def test_a_lower_version_that_is_merged_later_changes_nothing(self) -> None:
+        _, newest = self._fix_and_next()
+        self.history.join("next")
+        self.history.join("fix")
+
+        self.assertEqual(self._newest(), SignedState(newest, 2, "v1.1.0"))
+
+    def test_a_foreign_version_that_was_merged_before_does_not_stop(self) -> None:
+        self.history.tag("v1.0.0", self.key)
+        self.history.finish_apart("theirs", "main", "v1.0.1", self.foreign)
+        newest = self.history.finish_apart("next", "main", "v1.1.0", self.key)
+        self.history.join("theirs")
+        self.history.join("next")
+
+        self.assertEqual(self._newest(), SignedState(newest, 2, "v1.1.0"))
 
     def test_a_merged_fix_of_an_older_version_leaves_the_state(self) -> None:
         self.history.commit("old", self.key)

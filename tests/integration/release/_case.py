@@ -35,6 +35,7 @@ class ReleaseCase(SignedRemotesCase):
     Attributes:
         uploads: the branch that was checked out at each upload, HEAD when none
             was.
+        pinned: the ids of the keys that the config pins for the repository.
     """
 
     def setUp(self) -> None:
@@ -52,6 +53,7 @@ class ReleaseCase(SignedRemotesCase):
         git(self.repo, "commit", "-q", "-S", "-m", "project")
         git(self.repo, "push", "-q", "-u", "origin", "feat")
         self.uploads: list[str] = []
+        self.pinned: list[str] = []
         upload = patch(
             "pkgmgr.actions.publish.workflow._upload",
             side_effect=lambda *_args: self.uploads.append(self.branch()),
@@ -175,6 +177,7 @@ class ReleaseCase(SignedRemotesCase):
             "account": "me",
             "repository": "proj",
             "directory": self.repo,
+            "verified": {"gpg_keys": self.pinned},
         }
         ctx = context_of([entry], os.path.join(self.root, "base"), self.root)
         code, out, err = run_cli(list(argv), ctx, Terminal(typed) if typed else "")

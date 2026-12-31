@@ -4,8 +4,9 @@ import shlex
 from dataclasses import dataclass, replace
 
 from pkgmgr.actions.branch import close_branch_at
-from pkgmgr.actions.repository._trusted import try_git
+from pkgmgr.actions.repository._trusted import push_remote, try_git
 from pkgmgr.actions.repository.guards.closed_main import refuse_closed_main
+from pkgmgr.actions.repository.guards.github_rules import refuse_closed_on_github
 from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.queries import get_current_branch, resolve_base_branch
 
@@ -79,19 +80,27 @@ def retry_command(tag: str, options: ReleaseOptions) -> str:
     return options.command("--retry")
 
 
-def refuse_closed_target(branch: str, options: ReleaseOptions, way: str) -> None:
+def refuse_closed_target(
+    branch: str, options: ReleaseOptions, way: str, asks: bool = False
+) -> None:
     """
     Args:
         branch: the released branch.
         options: whether it is to be closed.
         way: what works instead.
+        asks: ask GitHub too, about the branch itself as well.
 
     Raises:
         RuntimeError: closing it would push the main branch, which takes changes
-            only through a pull request.
+            only through a pull request; or GitHub says so about the branch.
     """
-    if options.close and branch not in MAIN_BRANCHES:
-        refuse_closed_main(resolve_base_branch(*MAIN_BRANCHES), way, ".")
+    if branch in MAIN_BRANCHES:
+        return
+    if asks:
+        refuse_closed_on_github(branch, push_remote(".", branch), way, ".")
+    if options.close:
+        base = resolve_base_branch(*MAIN_BRANCHES)
+        refuse_closed_main(base, way, ".", "origin" if asks else "")
 
 
 def preview_closing(branch: str, options: ReleaseOptions) -> None:

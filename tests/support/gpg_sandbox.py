@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from tests.support.git_sandbox import git
 from tests.support.programs import needs_programs
@@ -136,7 +136,31 @@ class SignedHistory:
         git(self.repo, "checkout", "-b", name)
         self.commit(name, key)
         git(self.repo, "checkout", "main")
-        git(self.repo, "merge", "--no-ff", "-m", f"Merge {name}", name)
+        return self.join(name)
+
+    def finish_apart(self, name: str, start: str, version: str, key: str) -> str:
+        """
+        Args:
+            name: a new branch, with one commit that changes no file.
+            start: where it begins.
+            version: the tag of that commit.
+            key: the ID of the key that signs the tag.
+
+        Returns:
+            The hash of the commit; main is checked out again.
+        """
+        git(self.repo, "checkout", "-b", name, start)
+        git(self.repo, "commit", "--allow-empty", "-m", name)
+        self.tag(version, key)
+        git(self.repo, "checkout", "main")
+        return git(self.repo, "rev-parse", name)
+
+    def join(self, branch: str) -> str:
+        """
+        Returns:
+            The hash of the unsigned merge that brings the branch into main.
+        """
+        git(self.repo, "merge", "--no-ff", "-m", f"Merge {branch}", branch)
         return git(self.repo, "rev-parse", "HEAD")
 
     def tag(self, name: str, key: str, *commit: str) -> str:

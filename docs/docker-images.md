@@ -31,6 +31,15 @@ Every tag of one build points at the same image.
 `stable` moves only after "Mark stable commit" has moved the git tag
 `stable`. That workflow does so after every test of the release passed.
 
+A release that was [finished on a branch of its own](commands/releases/release.md)
+needs a green run with exactly its files. Its pull request is one, unless main
+already had other work when it ran. Then test the version itself and repeat the
+workflow:
+
+```bash
+gh workflow run ci.yml --ref vX.Y.Z
+```
+
 Two releases are rebuilt on the newest base image every day at 03:00 UTC,
 after the daily 00:00 UTC build of base-images, and on demand through the
 manual trigger of the workflow:
@@ -81,6 +90,18 @@ image, replace the pinned one for a local build:
 
 ```bash
 BASE_IMAGE=<image> PKGMGR_DISTRO=debian make build
+```
+
+## Nix in the images
+
+The images hold Nix, but no channel of nixpkgs, so `<nixpkgs>` names nothing
+there. pkgmgr takes its packages from the flake of a repository and needs none.
+Arch images never had one. In a running container this adds it:
+
+```bash
+bin="$(dirname "$(readlink -f "$(command -v nix)")")"
+"${bin}/nix-channel" --add https://channels.nixos.org/nixpkgs-unstable nixpkgs
+"${bin}/nix-channel" --update
 ```
 
 ## Running an image

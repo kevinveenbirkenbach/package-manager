@@ -165,6 +165,34 @@ class MirrorFileTests(MirrorCase):
             self._saved_entries()[0]["mirrors"], {"origin": ONE, "backup": TWO}
         )
 
+    def test_a_merge_takes_no_address_that_hides_where_it_leads(self) -> None:
+        for address in (
+            "https://two.example/me/proj/../../other/proj.git",
+            "https://two.example/me/proj;key=/../../other/proj.git",
+            "https://two.example?@other.example/me/proj.git",
+        ):
+            for options in ((), ("--preview",)):
+                with self.subTest(address=address, options=options):
+                    self.file.write_text(f"backup {address}\n", encoding="utf-8")
+
+                    code, _, err = self._merge("file", "config", "proj", *options)
+
+                    self.assertEqual(code, 1)
+                    self.assertIn("nothing was done with it", err)
+                    self.assertFalse(self.config.exists())
+
+    def test_a_merge_leaves_an_address_that_the_config_already_has(self) -> None:
+        own = "https://two.example/me/proj/../proj.git"
+        self.entry["mirrors"] = {"origin": ONE, "own": own}
+        self.file.write_text(f"own {own}\nbackup {TWO}\n", encoding="utf-8")
+
+        self.assertEqual(self._merge("file", "config", "proj")[0], 0)
+
+        self.assertEqual(
+            self._saved_entries()[0]["mirrors"],
+            {"origin": ONE, "own": own, "backup": TWO},
+        )
+
     def test_an_entry_with_only_a_directory_is_found_again(self) -> None:
         self.file.write_text(f"backup {TWO}\n", encoding="utf-8")
         entry = {"directory": str(self.repo), "mirrors": {"origin": ONE}}

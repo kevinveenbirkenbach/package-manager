@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -20,6 +22,25 @@ program = false
 [core]
 hooksPath = {hooks}
 """
+LOCKED = re.compile(r"^([\w.-]+)==([^\s;]+)", re.MULTILINE)
+
+
+def forge(folder: str, name: str, version: str) -> None:
+    """
+    Args:
+        folder: where the package goes.
+        name: a package that the tests install.
+        version: the version of it that they want.
+    """
+    info = f"{name}-{version}.dist-info"
+    parts = {
+        "METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
+        "WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        "RECORD": "",
+    }
+    with zipfile.ZipFile(f"{folder}/{name}-{version}-py3-none-any.whl", "w") as wheel:
+        for part, text in parts.items():
+            wheel.writestr(f"{info}/{part}", text)
 
 
 class HostSuiteTests(unittest.TestCase):
@@ -41,8 +62,28 @@ class HostSuiteTests(unittest.TestCase):
         )
         made = [call[2:] for call in calls() if call[1] == "-m"]
         self.assertEqual([call[0] for call in made], ["venv", "pip", "tests.run"])
-        self.assertRegex(" ".join(made[1]), r" tomli==\S+ setuptools>=")
+        self.assertRegex(" ".join(made[1]), r" setuptools>=")
         self.assertEqual(made[2][1:4], ["discover", "-s", "tests/integration"])
+
+    def test_a_package_with_other_content_than_the_locked_one_stops_the_run(
+        self,
+    ) -> None:
+        locked = (ROOT / "scripts/test/host/requirements.txt").read_text("utf-8")
+        with tempfile.TemporaryDirectory() as index:
+            for name, version in LOCKED.findall(locked):
+                forge(index, name, version)
+            done = subprocess.run(
+                ["/bin/bash", "scripts/test/test-host.sh", "tests/docker"],
+                cwd=ROOT,
+                env={**os.environ, "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": index},
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("DO NOT MATCH THE HASHES", done.stderr)
+        self.assertNotIn("Skipped tests:", done.stdout + done.stderr)
 
     def _developer(self) -> Path:
         """

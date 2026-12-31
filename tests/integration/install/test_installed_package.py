@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SMALLTOOL = Path(__file__).with_name("smalltool")
 BUILT_FROM = ("pyproject.toml", "README.md", "LICENSE")
 BYTECODE = shutil.ignore_patterns("__pycache__", "*.egg-info")
-LENT = ["yaml", "jinja2", "markupsafe"] + ["tomli"] * (sys.version_info < (3, 11))
+LENT = ["yaml", "jinja2", "markupsafe"]
 
 
 def _folders(modules: list[str]) -> set[str]:

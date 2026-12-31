@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import tomllib
 from collections.abc import Callable
 
 import yaml
@@ -86,11 +87,6 @@ def pyproject_version(path: str, read: Callable[[str], str]) -> str | None:
     Raises:
         ValueError: the file is not TOML.
     """
-    try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib  # type: ignore
-
     data = tomllib.loads(read(path))
     version = (data.get("project") or {}).get("version")
     if version:
@@ -140,11 +136,6 @@ def read_pyproject_project_name(repo_dir: str) -> str | None:
         return None
 
     try:
-        import tomllib  # Python 3.11+
-    except ImportError:
-        import tomli as tomllib  # type: ignore
-
-    try:
         with open(path, "rb") as f:
             data = tomllib.load(f)
         project = data.get("project") or {}
@@ -164,14 +155,8 @@ def read_pkgbuild_version(repo_dir: str) -> str | None:
     -> 1.2.3-1
     """
     paths = resolve_repo_paths(repo_dir)
-    path = paths.arch_pkgbuild
-    if not path or not os.path.isfile(path):
-        return None
-
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except (OSError, UnicodeDecodeError):
+    text = _text_of(paths.arch_pkgbuild)
+    if text is None:
         return None
 
     ver_match = re.search(r"^pkgver\s*=\s*(.+)$", text, re.MULTILINE)
@@ -236,14 +221,8 @@ def read_spec_version(repo_dir: str) -> str | None:
     -> 1.2.3-1
     """
     paths = resolve_repo_paths(repo_dir)
-    path = paths.rpm_spec
-    if not path or not os.path.isfile(path):
-        return None
-
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except (OSError, UnicodeDecodeError):
+    text = _text_of(paths.rpm_spec)
+    if text is None:
         return None
 
     ver_match = re.search(r"^Version:\s*(.+)$", text, re.MULTILINE)
@@ -259,6 +238,23 @@ def read_spec_version(repo_dir: str) -> str | None:
             return f"{version}-{release}"
 
     return version or None
+
+
+def _text_of(path: str | None) -> str | None:
+    """
+    Args:
+        path: a file of a repository, None when it has none.
+
+    Returns:
+        Its text, None when it is missing or cannot be read.
+    """
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def _yaml_mapping(path: str) -> dict:
@@ -304,11 +300,6 @@ def read_cargo_version(repo_dir: str) -> str | None:
     path = os.path.join(repo_dir, "Cargo.toml")
     if not os.path.isfile(path):
         return None
-
-    try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib  # type: ignore
 
     try:
         with open(path, "rb") as f:

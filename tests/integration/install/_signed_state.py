@@ -124,16 +124,20 @@ class SignedStateCase(MirrorCase):
         attributes.write_text("* filter=spy\n", encoding="utf-8")
         return marker
 
-    def _swap(self, old: str) -> None:
+    def _swap(self, old: str) -> str:
         """
         Args:
             old: The hash of v1.0.0, which a merge without a signature names as its
                 first parent; the second one lies above v1.1.0.
+
+        Returns:
+            The hash of v1.1.0.
         """
-        self.owner.commit("second", self.key)
+        newest = self.owner.commit("second", self.key)
         self.owner.tag("v1.1.0", self.key)
         self.owner.commit("later")
         git(self.owner.repo, "branch", "-m", "main", "ahead")
         git(self.owner.repo, "checkout", "-b", "main", old)
         git(self.owner.repo, "merge", "--no-ff", "-m", "Merge", "ahead")
         self._publish()
+        return newest

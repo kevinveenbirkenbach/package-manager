@@ -48,20 +48,24 @@ def locked(path: str) -> Iterator[None]:
         os.close(fd)
 
 
-def write_atomic(path: str, text: str) -> None:
+def write_atomic(path: str, text: str, mode: int | None = None) -> None:
     """
     Args:
-        path: the file to replace; an existing file keeps its permissions,
-            a new one gets 0600.
+        path: the file to replace; a new one gets 0600, and an existing one
+            keeps its permissions unless mode is given.
         text: the complete new content, written to a temporary file in the
             same folder, flushed to disk, then renamed over path, so an
             interrupted write leaves the old file whole.
+        mode: when given, the permission bits the new file gets, whatever is
+            at path already; for content that must stay for its owner alone.
     """
     folder, name = os.path.split(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.")
     try:
-        if os.path.exists(path):
+        if mode is not None:
+            os.fchmod(fd, stat.S_IMODE(mode))
+        elif os.path.exists(path):
             os.fchmod(fd, stat.S_IMODE(os.stat(path).st_mode))
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)

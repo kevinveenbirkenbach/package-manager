@@ -67,11 +67,20 @@ def _missing(request: TokenRequest) -> NoCredentialsError:
 
 @dataclass(frozen=True)
 class ResolutionOptions:
-    """Controls token resolution behavior."""
+    """
+    Controls token resolution behavior.
+
+    Attributes:
+        interactive: somebody can answer a prompt.
+        allow_prompt: ask for a token that no source has.
+        save_prompt_token_to_keyring: keep the answer in the keyring.
+        quiet: do not warn that the keyring cannot be read.
+    """
 
     interactive: bool = True
     allow_prompt: bool = True
     save_prompt_token_to_keyring: bool = True
+    quiet: bool = False
 
 
 class TokenResolver:
@@ -150,7 +159,7 @@ class TokenResolver:
 
         return prompt_res
 
-    def _stored(self, request: TokenRequest) -> TokenResult | None:
+    def _stored(self, request: TokenRequest, quiet: bool) -> TokenResult | None:
         """
         Returns:
             The keyring token of the owner, else the one without an owner,
@@ -163,7 +172,8 @@ class TokenResolver:
                 if found and _accepted(request, found):
                     return found
         except KeyringUnavailableError as exc:
-            self._warn_keyring_unavailable(exc)
+            if not quiet:
+                self._warn_keyring_unavailable(exc)
         except KeyringOperationError:
             return None
         return None
@@ -186,7 +196,9 @@ class TokenResolver:
         if gh_res and _accepted(request, gh_res):
             return gh_res
 
-        found = self._stored(request) or self._prompt_and_maybe_store(request, opts)
+        found = self._stored(request, opts.quiet) or self._prompt_and_maybe_store(
+            request, opts
+        )
         if found:
             return found
 

@@ -35,7 +35,8 @@ pkgmgr hides the login in an address it prints. Of one with `?` or `#` before th
 server, so the rest would name a wrong one.
 
 `pkgmgr mirror merge file config mytool` takes the addresses of the file into
-your own config. After that the question is gone.
+your own config. After that the question is gone. Neither the question nor the
+merge accepts an address that does not show where it leads.
 
 ## list, diff, check
 

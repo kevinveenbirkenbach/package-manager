@@ -16,6 +16,9 @@ build/*
 *.egg-info/
 package-manager-*
 
+# Packages of the tests without a container
+scripts/test/host/node_modules/
+
 # Editor files
 .vscode/
 .idea/

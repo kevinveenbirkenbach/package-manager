@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..gh import DBUS_ADDRESS, NO_KEYRING, env_api, env_token, runtime_env, token_of
@@ -167,7 +167,7 @@ def check_expiry(
     if ends is None:
         report.line("WARN", f"{owner}: token expiry {raw!r} not parseable")
         return
-    days = (ends - datetime.now(timezone.utc)).total_seconds() / SECONDS_PER_DAY
+    days = (ends - datetime.now(UTC)).total_seconds() / SECONDS_PER_DAY
     if days <= 0:
         report.check(False, f"{owner}: token expired at {raw}: {rotate}")
     elif days <= warn_days:

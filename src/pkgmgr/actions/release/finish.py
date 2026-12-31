@@ -7,6 +7,7 @@ from pkgmgr.actions.repository.push import refuse_unsafe_config
 from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.commands import tag_annotated
 from pkgmgr.core.git.queries import get_current_branch, get_upstream_remote
+from pkgmgr.core.repository.signed_state import left_behind
 from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import SemVer, find_latest_version
 from pkgmgr.core.version.source import pyproject_version
@@ -19,11 +20,11 @@ from .git_ops import (
     ensure_tree,
     git_here,
     local_tags,
-    server_refs,
     tagging,
 )
 from .options import ReleaseOptions
 from .push import push_finished
+from .push.servers import tags_of_server
 from .versioning import packaged_versions, text_at
 
 PREPARE_FIRST = (
@@ -54,29 +55,6 @@ def sync_main(preview: bool) -> None:
                 "Release in a clone of the repository itself."
             )
     ensure_clean_and_synced(preview=preview)
-
-
-def _tags_of_server(branch: str, head: str) -> dict[str, str]:
-    """
-    Args:
-        branch: the main branch, which is checked out.
-        head: its commit here.
-
-    Returns:
-        Every tag of the server with the commit it marks.
-
-    Raises:
-        RuntimeError: the main branch here is not the one of the server.
-    """
-    main = f"refs/heads/{branch}"
-    commits = server_refs("origin", main, "refs/tags/*")
-    if commits.pop(main, None) != head:
-        raise RuntimeError(
-            f"Your {branch} is not the {branch} of the server, so nothing was "
-            f"tagged. Run '{git_here()} pull --ff-only' and repeat. Commits that "
-            "only you have get there through a pull request."
-        )
-    return {ref.removeprefix("refs/tags/"): commit for ref, commit in commits.items()}
 
 
 def _has_entry(commit: str, entry: tuple[SemVer, str], changelog_path: str) -> bool:
@@ -138,6 +116,46 @@ def _commits_since(entry: tuple[SemVer, str], changelog_path: str) -> list[str]:
             f"{first[:10]} brought it, so that commit does not get the tag."
         )
     return commits
+
+
+def _merged_tips(
+    commits: list[str], entry: tuple[SemVer, str], changelog_path: str
+) -> dict[str, str]:
+    """
+    Args:
+        commits: commits of the main branch.
+        entry: the version and the text of the newest changelog entry.
+        changelog_path: that changelog.
+
+    Returns:
+        The tips of the branches that these commits merged, as far as they have
+        the entry as it is now, each with the state of main before its merge.
+    """
+    if not commits:
+        return {}
+    listed = run(["rev-list", "--no-walk=unsorted", "--parents", *commits])
+    merges = [line.split()[1:] for line in listed.splitlines()]
+    return {
+        tip: before
+        for before, *tips in filter(None, merges)
+        for tip in tips
+        if _has_entry(tip, entry, changelog_path)
+    }
+
+
+def _refuse_step_back(tip: str, before: str, keys: tuple[str, ...]) -> None:
+    """
+    Raises:
+        RuntimeError: main had a version or a state signed with one of the keys
+            before the merge that the tip lacks.
+    """
+    lost = ", ".join(left_behind(".", before, tip, [*keys], unsigned=True))
+    if lost:
+        raise RuntimeError(
+            f"The tested branch lacks {lost}, which main had before the merge, so an "
+            "installation would lose it. Merge main into the branch, test it again, "
+            "bring it back through a pull request and name the new tree."
+        )
 
 
 def _refuse_two_entries(changelog: str, tags: dict[str, str]) -> None:
@@ -231,10 +249,12 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
 
     Returns:
         The first commit of the main branch that has this entry, the audited
-        tree and files that agree.
+        tree and files that agree. When main went on while the release was tested
+        on a branch of its own, only the merged tip of that branch has the tree.
 
     Raises:
-        RuntimeError: none is like that, or the entry has no text.
+        RuntimeError: none is like that, the entry has no text, or the tip lacks
+            what main had.
     """
     version, text = entry
     if not text:
@@ -244,7 +264,10 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
         )
     commits = _commits_since(entry, options.changelog_path)
     expected = options.expect_tree
+    tips: dict[str, str] = {}
     if expected is not None:
+        tips = _merged_tips(commits, entry, options.changelog_path)
+        commits += tips
         trees = run(["rev-parse", *(f"{commit}^{{tree}}" for commit in commits)])
         pairs = zip(commits, trees.split())
         commits = [commit for commit, tree in pairs if tree == expected]
@@ -259,6 +282,8 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
         except RuntimeError as exc:
             problem = f"{exc} Correct that through a pull request."
         else:
+            if commit in tips:
+                _refuse_step_back(commit, tips[commit], options.pinned)
             return commit
     raise RuntimeError(problem)
 
@@ -266,15 +291,15 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
 def _refuse_foreign(commit: str, tag: str) -> None:
     """
     Raises:
-        RuntimeError: the main branch never had what the commit holds.
+        RuntimeError: no state of the main branch was what the commit holds.
     """
     listed = run(["log", "--first-parent", "--no-show-signature", "--format=%H %T"])
     tree = run(["rev-parse", f"{commit}^{{tree}}"])
     if {commit, tree} & {*listed.split()}:
         return
     raise RuntimeError(
-        f"{tag} marks {commit} on the server, and the main branch never had the files "
-        "of that commit. Look at what differs with:\n"
+        f"{tag} marks {commit} on the server, and no state of the main branch had "
+        "exactly the files of that commit. Look at what differs with:\n"
         f"  {git_here()} diff HEAD {commit}\n"
         "If that is what you want to release, repeat with "
         f"'pkgmgr release --finish --expect-tree {tree}'. If not, take the tag off the "
@@ -343,7 +368,7 @@ def finish_release(options: ReleaseOptions) -> Released:
             one, and nothing was pushed; or a server refused the push.
     """
     branch, head = current_branch(), run(["rev-parse", "HEAD"])
-    tags = _tags_of_server(branch, head)
+    tags = tags_of_server(branch, head)
     changelog = text_at("HEAD", options.changelog_path)
     entry = newest_entry(changelog)
     if entry is None:

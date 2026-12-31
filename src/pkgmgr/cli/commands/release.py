@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
@@ -21,6 +22,7 @@ from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.output.errors import INTERRUPTED, fail, fail_without_selection
 from pkgmgr.core.repository.dir import resolve_repo_dir
 from pkgmgr.core.repository.identifier import get_repo_identifier
+from pkgmgr.core.repository.signed_state import followed_keys
 from pkgmgr.core.text import visible
 
 Repository = dict[str, Any]
@@ -182,7 +184,7 @@ def _release_repo(args, repo: Repository, repo_dir: str, identifier: str) -> boo
       found out before anything changes, when a step of the release failed, when
       the package could not be uploaded, or when --close kept the branch.
     """
-    options = _release_options(args)
+    options = replace(_release_options(args), pinned=tuple(followed_keys(repo)))
     action_label = "retry-release" if options.retry else "release"
     print(f"[pkgmgr] Running {action_label} for repository {identifier}...")
 

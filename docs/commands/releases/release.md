@@ -52,12 +52,20 @@ These stop a release before its first change:
   `--no-publish` is given
 - a `.github/repository.yml` that closes the main branch for every push, when
   the release would push there
+- a ruleset on GitHub that takes changes of the branch only through a pull
+  request, when you may not bypass it. With `--close` the main branch counts too
 - a changelog entry that `markdownlint-cli2` refuses, when that is installed
 
 That check applies the rules of the repository, but starts no program of it. Of
 a `.markdownlint-cli2.jsonc` it takes the part `config` alone. Where the rules
 are a program themselves, such as `.markdownlint.cjs`, a few rules of pkgmgr
 apply instead, and a warning says so.
+
+pkgmgr asks GitHub for these rulesets just before a real release. `--preview`,
+`--prepare`, `--finish` and `--retry` do not ask. Only a token shows whether you
+may bypass a ruleset. Without one, pkgmgr says that GitHub may refuse the push and
+goes on. It also goes on when GitHub does not answer. The older branch protection
+is not part of the answer, so name it in `.github/repository.yml`.
 
 The next version follows the highest version tag of the server and of the commits
 of your branch. When your checkout has that tag already, the version is left out.
@@ -98,6 +106,20 @@ pkgmgr release --finish
 2. After the merge, run `--finish` on the main branch. It puts the version tag
    on the merged commit, pushes only that tag, moves `latest` and publishes.
    Version and text come from `CHANGELOG.md`.
+
+The main branch can stay open while you test a release on a branch of its own.
+Merge that branch with a merge commit, and name the tree you tested:
+
+```bash
+pkgmgr release --finish --expect-tree TREE
+```
+
+The tag then marks the tip of the merged branch, without the other work that
+main got meanwhile. A squash or a rebase loses that commit. When main had a
+version before the merge that the tested branch lacks, there is no tag, because
+an installation would lose that version. The same counts for a state of main
+that is signed with a key your config pins for the repository. Merge main into
+the branch and test again.
 
 A version tag that somebody else has put on a commit outside of main stops
 `--finish`. Compare that commit, then name its tree with `--expect-tree`.

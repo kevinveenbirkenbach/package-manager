@@ -97,7 +97,7 @@ PROXY_HELP: dict[str, ProxyHelp] = {
             "After a failed ssh clone pkgmgr asks whether to try https. A new clone "
             "is compared with the `verified` commit or keys of its config "
             "entry. When it does not match, pkgmgr asks; without a yes the "
-            "clone stays where it is and the exit code is 1. "
+            "clone is removed again and the exit code is 1. "
             "--no-verification skips that check. Without any signed version of "
             "a repository that pins keys no clone stays, also with "
             "--no-verification."

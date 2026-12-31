@@ -21,10 +21,13 @@ PATH="${scratch}/venv/bin:${PATH}"
 copy_to_build_in="${scratch}/source"
 mkdir "${copy_to_build_in}"
 cp -R pyproject.toml README.md src "${copy_to_build_in}"
-for_the_tests_without_tomllib="tomli==2.2.1"
+python3 -I -m pip install --quiet --require-hashes --only-binary :all: \
+  --requirement scripts/test/host/requirements.txt
 for_the_tests_that_build_a_wheel="setuptools>=77"
-python3 -m pip install --quiet "${copy_to_build_in}" \
-  "${for_the_tests_without_tomllib}" "${for_the_tests_that_build_a_wheel}"
+python3 -m pip install --quiet --no-index --no-deps --no-build-isolation \
+  "${for_the_tests_that_build_a_wheel}" \
+  --editable "${copy_to_build_in}"
+python3 -I -m pip check
 
 if [[ -z "${DOCKER_CONFIG+set}" ]]; then
   export DOCKER_CONFIG="${HOME}/.docker"

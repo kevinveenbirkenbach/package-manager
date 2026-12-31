@@ -6,11 +6,10 @@ import shutil
 import tempfile
 from collections.abc import Iterator
 from contextvars import ContextVar
-from typing import Optional
 
 from pkgmgr.core.text import visible
 
-Texts = dict[str, list[Optional[bytes]]]
+Texts = dict[str, list[bytes | None]]
 _NOTES: ContextVar[Texts | None] = ContextVar("pkgmgr_release_notes", default=None)
 
 

@@ -20,8 +20,9 @@ def add_code_scanning_subparser(subparsers: argparse._SubParsersAction) -> None:
             "Fetch all code scanning alerts (plus analysis metadata) for a "
             "repository via the gh CLI and write them, with a readable "
             "summary, into a timestamped directory. Defaults to the current "
-            "repository and /tmp/<repo>/code-scanner/<YYYYMMDDHHMMSS>. Needs "
-            "the gh CLI with a login that may read the alerts."
+            "repository and a new directory "
+            "/tmp/<repo>-code-scanner-<YYYYMMDDHHMMSS>-<random> that only you "
+            "can open. Needs the gh CLI with a login that may read the alerts."
         ),
         epilog=examples(
             "pkgmgr code-scanning",
@@ -42,7 +43,8 @@ def add_code_scanning_subparser(subparsers: argparse._SubParsersAction) -> None:
         "-o",
         default=None,
         help=(
-            "Directory to write to. Default: /tmp/<repo>/code-scanner/<YYYYMMDDHHMMSS>."
+            "Directory to write to. Default: a new "
+            "/tmp/<repo>-code-scanner-<YYYYMMDDHHMMSS>-<random>."
         ),
     )
     parser.add_argument(

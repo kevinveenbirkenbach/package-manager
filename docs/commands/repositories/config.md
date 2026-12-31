@@ -227,15 +227,21 @@ pkgmgr looks at the commits that were the state of the branch. A signed commit
 in the middle of a merged branch does not count.
 
 The state never lies behind a version that the branch already contains. When a
-merge brings in a higher signed version than the state has, the commands take
-neither and name both. The owner then signs a version of the branch as it is.
+merge brings in a higher signed version, as after a release that was finished on
+a branch of its own, the commands take that version. It has to contain the state.
+It also has to contain every signed version that the branch had before the merge,
+such as an urgent repair. When it lacks one of them, the commands take nothing and
+name what is missing. The owner then signs a version of the branch as it is.
+
+A checkout that `--no-verification` brought to a newer commit can have commits
+that such a version lacks. `pull` then merges nothing and says so.
 
 Without any signed state nothing is checked out, merged or installed. The four
 commands ask nothing and exit 1, also with `--silent` and `--no-verification`,
 and no new clone stays. Only `clone` leaves a checkout that is there already
 alone and exits 0. The message says that a signed version is missing. The owner
-has to sign one. The same holds when the state would lie behind a version, and
-when pkgmgr cannot tell, for example without `gpg`.
+has to sign one. The same holds when neither the state nor a higher version
+contains the other, and when pkgmgr cannot tell, for example without `gpg`.
 
 Where a signed state exists, `--no-verification` takes the newest commit in its
 place.

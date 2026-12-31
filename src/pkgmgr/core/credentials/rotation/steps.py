@@ -92,8 +92,8 @@ def set_github_secret(ctx: RotationContext, name: str, value: str) -> None:
 
 def _parse_time(text: str) -> datetime | None:
     try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except (AttributeError, ValueError):
+        return datetime.fromisoformat(text)
+    except (TypeError, ValueError):
         return None
 
 

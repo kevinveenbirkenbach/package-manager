@@ -146,6 +146,10 @@ What to expect:
 - When GitHub rebases a pull request, its commits reach main one by one, and the
   tag marks the one with the version. Write the version last, or name the tree
   you tested with `--expect-tree`: then the commit with that tree gets the tag
+- When main went on while the release was tested on a branch of its own, no
+  commit of main has the tested tree. With `--expect-tree` the tag then marks the
+  tip of the merged branch. That needs a merge commit, and only the tip counts,
+  not a commit in the middle of the branch
 - After a failed push, run `--finish` again: it sends the same tag, also to a
   mirror that failed, moves `latest` and publishes. When only `latest` cannot
   be moved, the release is done, and the output names the two commands that do
@@ -155,6 +159,8 @@ What to expect:
 - When `.github/repository.yml` closes the main branch for everybody, the
   one-step release, `--close` and `pkgmgr branch close` stop there before they
   change anything. Where it exempts somebody, the server decides
+- When a ruleset on GitHub takes changes of the branch only through a pull
+  request and you may not bypass it, the one-step release stops there too
 - When only the server refuses main, the one-step release leaves its commit and
   tag in your checkout and prints the commands that bring them through a pull
   request

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sys
-from typing import Callable
+from collections.abc import Callable
 
 from pkgmgr.core.git.urls import api_repository, redact_urls
 from pkgmgr.core.remote_provisioning import (
