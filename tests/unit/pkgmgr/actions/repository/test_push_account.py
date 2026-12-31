@@ -11,7 +11,7 @@ from pkgmgr.actions.repository.guards.github_rules import account as guard
 from pkgmgr.core.git import run
 from pkgmgr.core.remote_provisioning.http.client import HttpResponse
 from pkgmgr.core.remote_provisioning.http.errors import HttpError
-from tests.support.git_sandbox import git
+from tests.support.git_sandbox import git, isolated_root
 from tests.support.programs import all_gone, heed_ctrl_c, pressed
 
 SIGN_IN = Path(__file__).with_name("sign_in")
@@ -41,20 +41,15 @@ class UsersOfGithub:
 
 class PushAccountTests(unittest.TestCase):
     def setUp(self) -> None:
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.home = folder.name
+        self.home = os.path.join(isolated_root(self, {}), "home")
         self.repo = os.path.join(self.home, "repo")
         self.pid = Path(self.home, "pid")
-        variables = {"HOME": self.home, "PID_FILE": str(self.pid)}
         for patcher in (
-            patch.dict(os.environ, variables),
+            patch.dict(os.environ, {"PID_FILE": str(self.pid)}),
             patch("pkgmgr.core.git.run._passwd_home", return_value=self.home),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
-        for name in [name for name in os.environ if name.startswith("GIT_")]:
-            del os.environ[name]
         run(["init", "-q", self.repo])
         self.github = UsersOfGithub()
 

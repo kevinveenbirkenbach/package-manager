@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,6 +11,7 @@ from pkgmgr.actions.mirror.io import (
     read_mirrors_file,
 )
 from pkgmgr.core.git import run
+from tests.support.git_sandbox import isolated_root
 
 ADDRESS = "ssh://git@example.com/me/proj.git"
 AUTHOR = ("-c", "user.name=t", "-c", "user.email=t@example.com")
@@ -19,9 +19,7 @@ AUTHOR = ("-c", "user.name=t", "-c", "user.email=t@example.com")
 
 class MirrorsOfACommitTests(unittest.TestCase):
     def setUp(self) -> None:
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.repo = folder.name
+        self.repo = isolated_root(self, {})
         self.file = Path(self.repo, MIRRORS)
         run(["init", "-q"], cwd=self.repo)
 

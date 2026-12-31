@@ -3,7 +3,6 @@ from __future__ import annotations
 import io
 import json
 import re
-import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
@@ -18,7 +17,7 @@ from pkgmgr.core.credentials.types import NoCredentialsError
 from pkgmgr.core.remote_provisioning.github_rules import GITHUB_API
 from pkgmgr.core.remote_provisioning.http.client import HttpResponse
 from pkgmgr.core.remote_provisioning.http.errors import HttpError
-from tests.support.git_sandbox import git
+from tests.support.git_sandbox import git, isolated_root
 from tests.unit.pkgmgr.actions.branch.test_gc_protected import FakeGithub
 from tests.unit.pkgmgr.core.git.ssh_alias import with_ssh_alias
 
@@ -131,9 +130,7 @@ def on_github(github: RulesOfGithub, token: str | None):
 
 class ClosedOnGithubTests(unittest.TestCase):
     def setUp(self) -> None:
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.repo = folder.name
+        self.repo = isolated_root(self, {})
         git(self.repo, "init", "-q")
         git(self.repo, "remote", "add", "origin", GITHUB)
 
