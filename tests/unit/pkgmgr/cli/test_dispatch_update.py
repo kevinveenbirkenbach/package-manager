@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from pkgmgr.cli.context import CLIContext
 from pkgmgr.cli.dispatch import dispatch_command
+from pkgmgr.cli.parser import create_parser
 
 MANAGER = "pkgmgr.actions.update.UpdateManager"
 
@@ -43,6 +44,7 @@ class UpdateEmptySelectionTests(unittest.TestCase):
             dependencies=False,
             clone_mode="ssh",
             silent=False,
+            jobs=1,
         )
 
     def test_a_name_or_filter_that_matches_nothing_fails_without_an_update(self):
@@ -73,6 +75,24 @@ class UpdateEmptySelectionTests(unittest.TestCase):
         with patch(MANAGER) as manager:
             dispatch_command(self._args([], system=True, everything=True), self._ctx())
         manager.return_value.run.assert_called_once()
+
+    def test_the_limit_is_an_option_with_the_number_of_cpus_as_default(self):
+        for cpus, options, expected in (
+            (3, [], 3),
+            (64, [], 8),
+            (None, [], 4),
+            (3, ["--jobs", "5"], 5),
+            (3, ["-j", "1"], 1),
+        ):
+            with (
+                self.subTest(cpus=cpus, options=options),
+                patch("os.cpu_count", return_value=cpus),
+                patch(MANAGER) as manager,
+            ):
+                parser = create_parser("pkgmgr")
+                args = parser.parse_args(["update", "--system", "--all", *options])
+                dispatch_command(args, self._ctx())
+                manager.assert_called_once_with(expected)
 
 
 if __name__ == "__main__":

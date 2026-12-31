@@ -3,11 +3,15 @@ from __future__ import annotations
 import os
 import shlex
 
-from pkgmgr.actions.publish.git_tags import head_semver_tags
+from pkgmgr.actions.publish.git_tags import (
+    chosen_tag,
+    head_semver_tags,
+    tags_beside,
+)
 from pkgmgr.actions.repository._trusted import push_remote, refuse_unsafe_config
 from pkgmgr.core.git import run
 from pkgmgr.core.text import visible
-from pkgmgr.core.version.semver import SemVer, find_latest_version
+from pkgmgr.core.version.semver import find_latest_version
 
 from ..closing import (
     Released,
@@ -15,28 +19,52 @@ from ..closing import (
     refuse_closed_target,
     released_branch,
 )
+from ..files import newest_entry
 from ..git_ops import ensure_tree, git_here, here, own_tags
 from ..options import ReleaseOptions
+from ..versioning import text_at
 from .send import push_release
 from .servers import ask
 from .way_on import by_hand
 
 
-def _unsent(remote: str) -> str:
+def _version_of(commit: str, tags: list[str], options: ReleaseOptions) -> str:
+    """
+    Args:
+        commit: a commit of the branch.
+        tags: its version tags.
+        options: name the one to take, or none, and the changelog.
+
+    Returns:
+        That one, else the version of the newest changelog entry of the commit, else
+        the highest.
+
+    Raises:
+        PublishError: as chosen_tag raises it.
+    """
+    if options.version_tag or len(tags) == 1:
+        return chosen_tag(tags, options.version_tag)
+    entry = newest_entry(text_at(commit, options.changelog_path))
+    released = entry[0].to_tag() if entry else ""
+    return chosen_tag(tags, released if released in tags else "")
+
+
+def _unsent(remote: str, options: ReleaseOptions) -> str:
     """
     Returns:
-        The newest version tag on an earlier commit of the branch itself when the
-        servers have none of that name, else empty.
+        The version of the newest tagged commit before HEAD on the branch itself when
+        the servers have no tag of that name, else empty.
     """
     newest = find_latest_version(tag for tag in own_tags() if tag.startswith("v"))
     if newest is None:
         return ""
+    tag = _version_of(f"refs/tags/{newest[0]}", tags_beside(newest[0], "."), options)
     try:
-        answers = ask(newest[0], remote)
+        answers = ask(tag, remote)
     except RuntimeError:
         return ""
     known = answers.is_anywhere() or answers.taken or not answers.missing
-    return "" if known else newest[0]
+    return "" if known else tag
 
 
 def _refuse_untagged(branch: str, options: ReleaseOptions) -> None:
@@ -47,7 +75,7 @@ def _refuse_untagged(branch: str, options: ReleaseOptions) -> None:
     """
     said = "No version tag on HEAD, so there is nothing to retry."
     remote = push_remote(".", branch)
-    tag = _unsent(remote)
+    tag = _unsent(remote, options)
     if not tag:
         raise RuntimeError(
             f"{said} Run 'pkgmgr release <type>' in {here()} to create a release."
@@ -67,16 +95,16 @@ def retry_release(options: ReleaseOptions) -> Released:
     """
     Args:
         options: the pyproject.toml of the repository, whether this is a preview,
-            the tree HEAD must have, and what is to follow. The version is the one HEAD
-            is tagged with; no file is written and no version tag is set.
+            the tree HEAD must have, and what is to follow. The version is one that
+            HEAD is tagged with; no file is written and no version tag is set.
 
     Returns:
         That version, and the branch it went out with.
 
     Raises:
-        RuntimeError: HEAD has no version tag or another tree, or the branch cannot
-            be closed as asked, and nothing was pushed; or a server refused the
-            push.
+        RuntimeError: HEAD has no version tag, not the one that is named or another
+            tree, or the branch cannot be closed as asked, and nothing was pushed; or
+            a server refused the push.
     """
     branch = released_branch()
     print(f"Retrying release push on branch: {branch}")
@@ -91,7 +119,9 @@ def retry_release(options: ReleaseOptions) -> Released:
     if not tags:
         _refuse_untagged(branch, options)
     ensure_tree("HEAD", options.expect_tree)
-    tag = max(tags, key=SemVer.parse)
+    tag = _version_of("HEAD", tags, options)
+    if len(tags) > 1:
+        print(f"[INFO] HEAD has {', '.join(tags)}; --release names the one to take.")
     print(f"Re-pushing existing tag: {tag}")
 
     released = Released(tag, branch)

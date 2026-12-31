@@ -118,6 +118,22 @@ def _build_summary(repo: str, generated_at: str, alerts: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _write(path: str, content: str) -> None:
+    """
+    Args:
+        path: a file of the report.
+        content: its complete text, which only the owner can read.
+
+    Raises:
+        CodeScanningError: the file cannot be written; it names path.
+    """
+    try:
+        write_atomic(path, content, mode=0o600)
+    except OSError as exc:
+        reason = exc.strerror or exc
+        raise CodeScanningError(f"cannot write {path}: {reason}") from exc
+
+
 def download_code_scanning(
     repo: str | None = None,
     output_dir: str | None = None,
@@ -148,24 +164,18 @@ def download_code_scanning(
         params=[f"state={state}"] if state else None,
     )
 
-    files: list[str] = []
-
-    def _write(name: str, content: str) -> None:
-        path = os.path.join(output_dir, name)
-        write_atomic(path, content, mode=0o600)
-        files.append(path)
-
-    _write("alerts.json", json.dumps(alerts, indent=2, ensure_ascii=False) + "\n")
-    _write("summary.md", _build_summary(repo, generated_at, alerts))
+    names = ("alerts.json", "summary.md", "analyses.json")
+    files = [os.path.join(output_dir, name) for name in names]
+    alerts_file, summary_file, analyses_file = files
+    _write(alerts_file, json.dumps(alerts, indent=2, ensure_ascii=False) + "\n")
+    _write(summary_file, _build_summary(repo, generated_at, alerts))
 
     try:
         analyses = _fetch_json(f"repos/{repo}/code-scanning/analyses")
-        _write(
-            "analyses.json", json.dumps(analyses, indent=2, ensure_ascii=False) + "\n"
-        )
     except CodeScanningError as exc:
-        _write("analyses.json", json.dumps({"error": str(exc)}, indent=2) + "\n")
+        _write(analyses_file, json.dumps({"error": str(exc)}, indent=2) + "\n")
         raise CodeScanningError(f"{exc}; the alerts are in {output_dir}") from exc
+    _write(analyses_file, json.dumps(analyses, indent=2, ensure_ascii=False) + "\n")
 
     return CodeScanningResult(
         repo=repo,

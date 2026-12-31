@@ -57,7 +57,9 @@ exits depends on the command:
 ## pull
 
 `pull` runs `git pull` in each selected repository, several at the same
-time. `-j N` sets how many; the default is the number of CPUs, at most 8.
+time. `-j N` sets how many; the default is the number of CPUs, at most 8. When
+git or ssh asks for a password, one repository asks at a time, as with
+[`update`](../repositories/install.md#update).
 
 A config entry can name a `verified` commit or GPG keys. pkgmgr then fetches
 first, checks the fetched commit and merges exactly that one. When it does not
@@ -89,7 +91,8 @@ one remote. That is the remote git is set to push the branch to, else the one
 of its upstream, else `origin`. Tags stay local. Pass them on when you want
 them there, for example with `-a --follow-tags`. Git hooks do not run.
 
-`-j N` sets how many repositories are pushed at the same time.
+`-j N` sets how many repositories are pushed at the same time. One of them asks
+for a password at a time, as with `pull`.
 
 ### Signing
 

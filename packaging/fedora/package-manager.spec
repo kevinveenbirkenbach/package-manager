@@ -1,5 +1,5 @@
 Name:           package-manager
-Version:        2.27.0
+Version:        2.28.0
 Release:        1%{?dist}
 Summary:        Wrapper that runs Kevin's package-manager via Nix flake
 
@@ -68,6 +68,50 @@ echo ">>> package-manager removed. Nix itself was not removed."
 /usr/lib/package-manager/
 
 %changelog
+* Thu Dec 31 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.28.0-1
+- Updates run on several repositories at once, and their output never mixes.
+
+- ✨ Added:
+
+- - Update: works on several repositories at once; *--jobs* says on how many
+- - Release: *docs/changelog/* takes each release beyond the newest seven
+- - Release: with that folder a text needs a form, and what differs is named
+- - Release, Publish: *--release TAG* takes another version tag of HEAD
+- - Skills: one explains why an install was refused, one pins an owner's key
+
+- 🔧 Changed:
+
+- - Pull, Push: one repository at a time asks for a password and is named
+- - Release: *--finish* builds the package from the tag, not the checkout
+- - Release: *--retry* takes the version that the changelog names first
+- - Release: refuses when *MIRRORS* and *pyproject.toml* name two projects
+- - Release: *--close* keeps the branch when GitHub gives no clear answer
+- - Branch: *close* stops when GitHub does not say if you may push the base
+- - Branch: *close*, *drop* name open pull requests that go into the branch
+- - Branch, Worktree: *cleanup* keeps what an open pull request goes into
+
+- 🐛 Fixed:
+
+- - Branch: *cleanup* asks GitHub with the token of each owner
+- - Branch: *cleanup* deletes nothing while GitHub does not answer
+- - Branch: an ssh alias for GitHub counts as GitHub
+- - Release: *--finish* counts versions that only the server has a tag for
+- - Mirror: *merge* takes an unclear address that your config has already
+- - Nix: a download that breaks off is tried again, up to three times
+- - Worktree: Ctrl-C stops a hook with every program it started
+- - Code scanning: a report that cannot be written is named
+
+- ⬆️ Upgrade notes:
+
+- - *update --jobs 1* is for a *make install* that starts pkgmgr itself
+- - *branch close* on a private GitHub repository needs a token now
+- - *branch cleanup*: take out a remote whose GitHub repository is gone
+- - A *docs/changelog/* you have already turns on the form for releases
+
+- 👥 Contributors:
+
+- - [Kevin Veen-Birkenbach](https://veen.world): all changes
+
 * Tue Dec 29 2026 Kevin Veen-Birkenbach <kevin@veen.world> - 2.27.0-1
 - A release is tested on a branch of its own, and main stays open meanwhile.
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 
 from pkgmgr.core.git.commands import (
     GitDeleteRemoteBranchError,
@@ -235,6 +236,58 @@ def origin_tip(branch: str, tip: str, cwd: str) -> str | None:
             f"{branch!r} and try again."
         ) from exc
     return remote
+
+
+def _is_out(branch: str, cwd: str) -> bool:
+    """
+    Args:
+        branch: a local branch.
+        cwd: any directory inside the repository.
+
+    Returns:
+        Whether a push address of origin has the commit of the branch as its tip.
+        One that cannot be read counts as one that has not.
+    """
+    ref, tip = f"refs/heads/{branch}", local_tip(branch, cwd)
+    urls = run(["remote", "get-url", "--push", "--all", "origin"], cwd=cwd)
+    for url in urls.splitlines():
+        try:
+            listed = run(["ls-remote", "--", url, ref], cwd=cwd)
+        except GitRunError:
+            continue
+        if f"{tip}\t{ref}" in listed.splitlines():
+            return True
+    return False
+
+
+def after_refused_push(branch: str, base: str, before: str, cwd: str) -> str:
+    """
+    Args:
+        branch: the branch that was merged into the base here.
+        base: the base, whose push a server has refused.
+        before: the commit that the base had on origin before.
+        cwd: any directory inside the repository.
+
+    Returns:
+        What that leaves, with the commands that take the merge back unless a server
+        has it. They stop when something is staged, because git would drop it
+        without a word.
+    """
+    left = f"Branch {branch!r} stays, nothing was deleted."
+    if _is_out(base, cwd):
+        return (
+            f"{left} A push address of origin has the merge already, so it stays in "
+            f"your local {base!r} too. Solve what stopped the push, then close the "
+            "branch again."
+        )
+    here = f"git -C {shlex.quote(os.path.abspath(cwd))}"
+    return (
+        f"{left} Your local {base!r} still has the merge. To bring the branch there "
+        "through a pull request instead, take it back:\n"
+        f"  {here} switch {shlex.quote(visible(base))} &&\n"
+        f"  {here} diff --cached --stat --exit-code &&\n"
+        f"  {here} reset --keep {before}"
+    )
 
 
 def only_here(branch: str, tip: str, pushed: str | None, cwd: str) -> int:

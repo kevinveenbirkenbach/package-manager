@@ -8,12 +8,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from pkgmgr.core.git import GitRunError, run
 from pkgmgr.core.git.urls import redact_urls
 from pkgmgr.core.lock import write_atomic
 
 from .types import MirrorMap, Repository
 
 MIRRORS = "MIRRORS"
+PLAIN_FILE = "100"
 
 
 class MirrorsFileError(RuntimeError):
@@ -37,6 +39,13 @@ def load_config_mirrors(repo: Repository) -> MirrorMap:
     return {str(name): str(url) for name, url in pairs if name and url}
 
 
+def _no_plain_file(path: str) -> MirrorsFileError:
+    return MirrorsFileError(
+        f"{path} is a link or no plain file, so pkgmgr does not use it. Replace "
+        "it with a plain text file."
+    )
+
+
 def _exists(path: str) -> bool:
     """
     Args:
@@ -54,10 +63,7 @@ def _exists(path: str) -> bool:
     except FileNotFoundError:
         return False
     if not stat.S_ISREG(mode):
-        raise MirrorsFileError(
-            f"{path} is a link or no plain file, so pkgmgr does not use it. Replace "
-            "it with a plain text file."
-        )
+        raise _no_plain_file(path)
     return True
 
 
@@ -96,6 +102,34 @@ def _entries(path: str, text: str) -> Iterator[tuple[int, str, str]]:
         yield number, words[0] if len(words) == 2 else "", words[-1]
 
 
+def _named_mirrors(path: str, text: str) -> MirrorMap:
+    """
+    Args:
+        path: the MIRRORS file, for the error.
+        text: its content.
+
+    Returns:
+        As read_mirrors_file.
+
+    Raises:
+        MirrorsFileError: It gives two mirrors the same name, or as _entries.
+    """
+    entries = list(_entries(path, text))
+    lines: dict[str, int] = {}
+    for number, name, _url in entries:
+        if name in lines:
+            raise MirrorsFileError(
+                f"{path}: lines {lines[name]} and {number} both use the name "
+                f"{redact_urls(name)}. Give every mirror its own name."
+            )
+        if name:
+            lines[name] = number
+    mirrors: MirrorMap = {}
+    for _number, name, url in entries:
+        mirrors[name or _name_from(url, {*lines, *mirrors})] = url
+    return mirrors
+
+
 def read_mirrors_file(repo_dir: str) -> MirrorMap:
     """
     Args:
@@ -118,20 +152,32 @@ def read_mirrors_file(repo_dir: str) -> MirrorMap:
         text = Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise MirrorsFileError(f"{path} cannot be read: {exc}") from exc
-    entries = list(_entries(path, text))
-    lines: dict[str, int] = {}
-    for number, name, _url in entries:
-        if name in lines:
-            raise MirrorsFileError(
-                f"{path}: lines {lines[name]} and {number} both use the name "
-                f"{redact_urls(name)}. Give every mirror its own name."
-            )
-        if name:
-            lines[name] = number
-    mirrors: MirrorMap = {}
-    for _number, name, url in entries:
-        mirrors[name or _name_from(url, {*lines, *mirrors})] = url
-    return mirrors
+    return _named_mirrors(path, text)
+
+
+def read_mirrors_at(repo_dir: str, commit: str) -> MirrorMap:
+    """
+    Args:
+        repo_dir: directory of the checkout.
+        commit: a commit, or the full name of a tag, which need not be checked out.
+
+    Returns:
+        The mirrors of the MIRRORS file in that commit, as read_mirrors_file.
+
+    Raises:
+        MirrorsFileError: As read_mirrors_file raises it.
+    """
+    path = f"{os.path.join(repo_dir, MIRRORS)} in {commit}"
+    try:
+        listed = run(["ls-tree", commit, "--", MIRRORS], cwd=repo_dir)
+        if not listed:
+            return {}
+        if not listed.startswith(PLAIN_FILE):
+            raise _no_plain_file(path)
+        text = run(["cat-file", "blob", f"{commit}:./{MIRRORS}"], cwd=repo_dir)
+    except (GitRunError, UnicodeDecodeError) as exc:
+        raise MirrorsFileError(f"{path} cannot be read: {exc}") from exc
+    return _named_mirrors(path, text)
 
 
 MirrorsInput = Mapping[str, str] | Iterable[str]

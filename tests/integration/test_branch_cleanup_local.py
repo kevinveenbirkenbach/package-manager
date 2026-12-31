@@ -727,7 +727,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
             capture_output=True,
         )
         if made.returncode:
-            self.skipTest("git without reftable support")
+            self.skipTest("git without reftable support, which came with git 2.45")
         git(rt, "remote", "add", "origin", f"file://{self.origin}")
         git(rt, "fetch", "origin")
         git(rt, "branch", "feat", "origin/done")
@@ -999,7 +999,7 @@ class TestBranchCleanupLocal(unittest.TestCase):
             capture_output=True,
         )
         if made.returncode:
-            self.skipTest("git without reftable support")
+            self.skipTest("git without reftable support, which came with git 2.45")
         git(rt, "remote", "add", "origin", f"file://{self.origin}")
         git(rt, "fetch", "origin")
         git(rt, "branch", "feat", "origin/done")

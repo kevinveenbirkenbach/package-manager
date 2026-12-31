@@ -19,6 +19,7 @@ STARTS_TESTS = re.compile(
     re.MULTILINE,
 )
 FAKE_PROGRAMS = Path(__file__).with_name("fake_programs")
+NEWEST_PYTHON = "3.x"
 SKIPS_A_TESTED_TREE = "${{ !cancelled() && !needs.tested-before.outputs.tree }}"
 
 
@@ -199,13 +200,15 @@ class CiRunsEveryTestTests(unittest.TestCase):
             {Path(*Path(folder).parts[:2]) for folder in started},
         )
 
-    def test_the_oldest_python_runs_both_suites(self) -> None:
+    def test_the_oldest_and_the_newest_python_run_both_suites(self) -> None:
         settings = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         (oldest,) = re.findall(r'\nrequires-python = ">=([\d.]+)"', settings)
         job = workflow("test-unit.yml")["jobs"]["test-python"]
-        its = [one for one in machines(job) if one["python"] == oldest]
-        started = set().union(*(self._started_by(job, one) for one in its))
-        self.assertEqual(started, {"tests/unit", "tests/integration"})
+        for python in (oldest, NEWEST_PYTHON):
+            with self.subTest(python=python):
+                its = [one for one in machines(job) if one["python"] == python]
+                started = set().union(*(self._started_by(job, one) for one in its))
+                self.assertEqual(started, {"tests/unit", "tests/integration"})
 
     def test_no_test_job_is_switched_off(self) -> None:
         silenced = {name: switched_off(job) for name, job in jobs_that_test().items()}

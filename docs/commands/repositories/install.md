@@ -104,9 +104,40 @@ take the newest signed state and never go back. A repository that is not on
 disk yet is cloned by the install step, so `update --all` clones every
 repository of the config that is missing, the default list included.
 
-A repository that fails does not stop the others. At the end pkgmgr lists
-the failures and exits 1, unless `--silent` is given. When a signed version is
-missing it exits 1 with `--silent` too. `--quiet` also leaves out that list.
+Several repositories are updated at the same time: `--jobs` (`-j`) says how
+many, by default as many as there are CPUs, at most 8. `--jobs 1` goes one by
+one. The output of a repository is not mixed with that of another one, and
+the output, the questions and the list of failures have the same order in every
+run.
+
+What writes into a folder that others use too goes one by one in that order:
+
+- `make install`, packages of the distribution and of Nix, and the `pip` of
+  `PKGMGR_PIP` or of a virtual environment that you have activated,
+- every `pip`, when your settings of pip name a `target`, a `prefix` or a `python`,
+- repositories with the same name or alias, with the same checkout, with one
+  checkout inside the other, or with worktrees or folders of the same repository.
+
+The repository whose turn it is has the terminal, as with `--jobs 1`. A program
+of a later one that asks for a password there, such as git, ssh or pip, waits
+with its question for its turn. Only the question for a user name, and that of
+`sudo`, can stand there earlier. Then pkgmgr says which repository waits for an
+answer. When the repository whose turn it is writes nothing for 10 seconds, a
+later one may ask first, because it can hold what the other one waits for. An
+ssh agent or a credential helper spares you the wait. The pinentry of GPG belongs
+to an agent outside pkgmgr and does not know this order. Started with `&`, or as
+the first program of a container, `update` works on one repository after the
+other, because it cannot pass the terminal on there.
+
+This order holds only inside one pkgmgr. When the `make install` of a repository
+starts pkgmgr itself, that one does not know which others are pulled or installed
+at the same moment, and can change a checkout that `update` is working on. Use
+`--jobs 1` for such a repository.
+
+A repository that fails does not stop the others, nor does one whose process
+is killed. At the end pkgmgr lists the failures and exits 1, unless `--silent`
+is given. When a signed version is missing it exits 1 with `--silent` too.
+`--quiet` also leaves out that list.
 
 When a repository was installed by Nix, its checkout is gone and the clone
 fails, the installed package stays as it is. pkgmgr names it, together with the

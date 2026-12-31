@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pkgmgr.core.git.errors import GitRunError
+from pkgmgr.core.git.errors import GitBaseError, GitRunError
 from pkgmgr.core.git.queries import GitBaseBranchNotFoundError
 from pkgmgr.core.git.run import END_OF_OPTIONS
 
@@ -223,3 +223,21 @@ def _tree_default(
         if _sha(repo_root, f"{ref}^{{commit}}"):
             return _git(["rev-parse", "--abbrev-ref=strict", ref], repo_root) or ref
     raise NoTreeDefaultError(warnings)
+
+
+def upstream_default(root: str, remotes: list[str]) -> str | None:
+    """
+    Args:
+        root: main worktree root of the repository.
+        remotes: the configured remote names.
+
+    Returns:
+        The default branch of the remote upstream, None without that remote or when
+        git cannot tell.
+    """
+    if "upstream" not in remotes:
+        return None
+    try:
+        return remote_default_ref(root, "upstream")
+    except (GitBaseError, OSError):
+        return None

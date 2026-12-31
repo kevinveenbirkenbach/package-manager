@@ -86,7 +86,7 @@ def _run_update(args, ctx: CLIContext, selected: list[dict[str, Any]]) -> None:
     if not selected and (_names_repositories(args) or not args.system):
         report_empty_selection("update", args)
         return
-    UpdateManager().run(
+    UpdateManager(args.jobs).run(
         selected_repos=selected,
         repositories_base_dir=ctx.repositories_base_dir,
         bin_dir=ctx.binaries_dir,

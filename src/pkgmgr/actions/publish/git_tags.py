@@ -14,6 +14,29 @@ from pkgmgr.core.version.semver import SemVer, is_semver_tag
 from .types import PublishError
 
 
+def semver_tags_at(ref: str, cwd: str) -> list[str]:
+    """
+    Args:
+        ref: what names a commit.
+        cwd: the repository to read.
+
+    Returns:
+        The version tags on that commit, the highest one last.
+
+    Raises:
+        GitRunError: git could not read them, or one has a name that is no UTF-8.
+    """
+    try:
+        tags = get_tags_at_ref(ref, cwd=cwd)
+    except UnicodeDecodeError as exc:
+        raise GitRunError(
+            f"A tag on {ref} has a name that is no UTF-8, so its versions cannot be "
+            "read. Give that tag another name."
+        ) from exc
+    tags = [t for t in tags if is_semver_tag(t) and t.startswith("v")]
+    return sorted(tags, key=SemVer.parse)
+
+
 def head_semver_tags(cwd: str = ".") -> list[str]:
     """
     Args:
@@ -23,17 +46,57 @@ def head_semver_tags(cwd: str = ".") -> list[str]:
         The version tags on HEAD, the highest one last.
 
     Raises:
-        GitRunError: git could not read them, or one has a name that is no UTF-8.
+        GitRunError: As semver_tags_at raises it.
+    """
+    return semver_tags_at("HEAD", cwd)
+
+
+def chosen_tag(tags: list[str], wanted: str) -> str:
+    """
+    Args:
+        tags: the version tags of the commit that is checked out.
+        wanted: the one to take, empty for the highest.
+
+    Raises:
+        PublishError: that commit does not have the wanted one.
+    """
+    if not wanted:
+        return max(tags, key=SemVer.parse)
+    if wanted not in tags:
+        raise PublishError(
+            f"{visible(wanted)} is no version tag of the commit that is checked out."
+        )
+    return wanted
+
+
+def tags_beside(tag: str, cwd: str) -> list[str]:
+    """
+    Args:
+        tag: a version tag.
+        cwd: the repository that has it.
+
+    Returns:
+        The version tags on its commit, the highest one last; the tag alone when git
+        does not know it.
     """
     try:
-        tags = get_tags_at_ref("HEAD", cwd=cwd)
-    except UnicodeDecodeError as exc:
-        raise GitRunError(
-            "A tag on HEAD has a name that is no UTF-8, so its versions cannot be "
-            "read. Give that tag another name."
-        ) from exc
-    tags = [t for t in tags if is_semver_tag(t) and t.startswith("v")]
-    return sorted(tags, key=SemVer.parse)
+        return semver_tags_at(f"refs/tags/{tag}^{{commit}}", cwd)
+    except RuntimeError:
+        return [tag]
+
+
+def publish_command(tag: str, cwd: str) -> str:
+    """
+    Args:
+        tag: a version tag.
+        cwd: the repository that has it.
+
+    Returns:
+        The command that uploads its version when its commit is checked out. It names
+        the tag when that commit has a higher one, which publish would take.
+    """
+    is_highest = tags_beside(tag, cwd)[-1] == tag
+    return "pkgmgr publish" if is_highest else f"pkgmgr publish --release {tag}"
 
 
 def _server_address(repo_dir: str) -> str | None:

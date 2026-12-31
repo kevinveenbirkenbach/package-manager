@@ -4,14 +4,20 @@ import functools
 import importlib
 import os
 import shutil
+import signal
 import tempfile
+import time
 import unittest
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Thread
 from typing import Any, TypeVar
 from unittest.mock import patch
 
 CALL_END = "\x1e"
+TRIES = 200
+PAUSE_S = 0.05
 Test = TypeVar("Test", bound=Callable)
 
 needs_normal_user = unittest.skipIf(
@@ -115,3 +121,59 @@ def patch_in(module: str, name: str, **options: Any) -> Any:
         The patcher.
     """
     return patch.object(importlib.import_module(module), name, **options)
+
+
+def heed_ctrl_c(case: unittest.TestCase) -> None:
+    """
+    Args:
+        case: the test in which Ctrl-C raises KeyboardInterrupt, also when what
+            started the tests ignores it.
+    """
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    case.addCleanup(signal.signal, signal.SIGINT, before)
+
+
+def _press(pid_file: Path, times: int) -> None:
+    for _try in range(TRIES):
+        if pid_file.exists() and pid_file.read_text():
+            break
+        time.sleep(PAUSE_S)
+    for _time in range(times):
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(PAUSE_S * 10)
+
+
+@contextmanager
+def pressed(case: unittest.TestCase, pid_file: Path, times: int) -> Iterator[None]:
+    """
+    Args:
+        case: the test, which expects the interruption.
+        pid_file: gets the numbers of the programs that are started inside, and
+            Ctrl-C comes once they are there.
+        times: how often it is pressed.
+    """
+    pid_file.unlink(missing_ok=True)
+    user = Thread(target=_press, args=(pid_file, times))
+    user.start()
+    with case.assertRaises(KeyboardInterrupt):
+        try:
+            yield
+        finally:
+            while user.is_alive():
+                user.join(PAUSE_S)
+
+
+def all_gone(pid_file: Path) -> bool:
+    """
+    Args:
+        pid_file: holds the numbers of some programs.
+
+    Returns:
+        Whether every one of them has ended, soon at the latest.
+    """
+    stats = [Path("/proc", pid, "stat") for pid in pid_file.read_text().split()]
+    for _try in range(TRIES):
+        if not any(stat.exists() and ") Z " not in stat.read_text() for stat in stats):
+            return True
+        time.sleep(PAUSE_S)
+    return False

@@ -6,6 +6,7 @@ from pkgmgr.actions.release.files.changelog_md import _insert_after_h1, newest_e
 from pkgmgr.core.version.semver import SemVer
 
 ENTRY = "## [1.0.0] - 2026-09-18\n\nOfficial Release\n\n"
+LINKS = "[1.0.0]: https://example.org/1.0.0\n[docs]: <https://example.org>\n"
 
 
 class TestInsertAfterH1(unittest.TestCase):
@@ -47,6 +48,7 @@ class TestNewestEntry(unittest.TestCase):
             ("# Changelog\n\nNo release yet.\n", None),
             (f"# Changelog\n\n## [v1.0.0]\n\n{older}", (first, "")),
             (f"# Changelog\n\n{ENTRY}{older}", (first, "Official Release")),
+            (f"# Changelog\n\n{ENTRY}{LINKS}", (first, "Official Release")),
             (
                 f"# Changelog\n\n## [Unreleased]\n\n- soon\n\n{ENTRY}### Notes\n\n- one\n",
                 (first, "Official Release\n\n### Notes\n\n- one"),

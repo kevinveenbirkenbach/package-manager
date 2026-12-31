@@ -10,6 +10,7 @@ from pkgmgr.core.text import visible
 from ..changes import digest
 from ..model import (
     DOCKER_UNAVAILABLE,
+    FORGE_UNANSWERED,
     FORGE_UNAVAILABLE,
     IGNORED_UNREADABLE,
     LOCK_PID,
@@ -45,10 +46,13 @@ def _forge_skip(repo: Repo, item: Item, tree: Worktree | None) -> str | None:
         tree: the worktree holding its branch, or None.
 
     Returns:
-        FORGE_UNAVAILABLE when the forge was not read, except for a branch that
-        no worktree holds, without upstream and remote branch, merged into the
-        default by ancestry; None otherwise.
+        FORGE_UNANSWERED when the forge was asked in vain, whatever the item is.
+        FORGE_UNAVAILABLE when it was not asked, for want of a token, except for
+        a branch that no worktree holds, without upstream and remote branch,
+        merged into the default by ancestry; None otherwise.
     """
+    if repo.forge.unanswered:
+        return FORGE_UNANSWERED
     if not repo.forge.unavailable:
         return None
     local = tree is None and item.upstream is None and not item.remotes
@@ -106,10 +110,18 @@ def _tree_skip(c: Candidate, tree: Worktree) -> str | None:
     )
 
 
+def _pull_skip(repo: Repo, branch: str | None) -> str | None:
+    if branch in repo.forge.open_heads:
+        return f"open-pr #{repo.forge.open_heads[branch]}"
+    if branch in repo.forge.open_bases:
+        return f"open-pr #{repo.forge.open_bases[branch]} goes into it"
+    return None
+
+
 def _skip(c: Candidate) -> str | None:
-    number = c.repo.forge.open_heads.get(c.item.branch) if c.item.branch else None
-    if number:
-        return f"open-pr #{number}"
+    pull = _pull_skip(c.repo, c.item.branch)
+    if pull:
+        return pull
     forge = _forge_skip(c.repo, c.item, c.tree)
     if c.tree is None:
         return forge

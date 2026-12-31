@@ -40,6 +40,11 @@ The entry point sources small, focused modules from *scripts/nix/lib/*:
   helpers. With `PKGMGR_BUILDS_IMAGE` set the installer adds no channel of
   nixpkgs: pkgmgr reads none, and an image would keep its half gigabyte
 
+The command `pkgmgr` itself sources *retry_403.sh*. It starts Nix again when GitHub
+limits its API, and up to three times when the connection of a download, for example
+from a binary cache, times out or breaks off. Every other error of Nix, such as a
+failed build, ends the command at once.
+
 Each library file includes a simple guard to prevent double-sourcing.
 
 ---

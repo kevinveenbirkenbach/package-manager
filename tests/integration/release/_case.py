@@ -288,5 +288,13 @@ class PullRequestCase(ReleaseCase):
         self.commit()
         return self.merge()
 
+    def assert_uploaded_again_from_the_tag(self) -> None:
+        before = [*self.uploads]
+        git(self.repo, "switch", "-q", "--detach", "v0.0.1")
+
+        code, out = self.pkgmgr("publish")
+
+        self.assertEqual((code, self.uploads), (0, [*before, "HEAD"]), out)
+
     def assert_not_released(self) -> None:
         self.assertEqual((self.uploads, self._tip(self.canonical, TAG)), ([], ""))

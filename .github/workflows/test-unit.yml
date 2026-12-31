@@ -31,9 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.11", "3.x"]
-        suite: [tests/unit]
-        include:
-          - {python: "3.11", suite: tests/integration}
+        suite: [tests/unit, tests/integration]
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

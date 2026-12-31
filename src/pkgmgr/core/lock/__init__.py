@@ -63,11 +63,11 @@ def write_atomic(path: str, text: str, mode: int | None = None) -> None:
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.")
     try:
-        if mode is not None:
-            os.fchmod(fd, stat.S_IMODE(mode))
-        elif os.path.exists(path):
-            os.fchmod(fd, stat.S_IMODE(os.stat(path).st_mode))
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            if mode is not None:
+                os.fchmod(fd, stat.S_IMODE(mode))
+            elif os.path.exists(path):
+                os.fchmod(fd, stat.S_IMODE(os.stat(path).st_mode))
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())

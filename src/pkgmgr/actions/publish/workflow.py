@@ -6,14 +6,18 @@ import sys
 import tempfile
 from pathlib import Path
 
-from pkgmgr.actions.mirror.io import MIRRORS, MirrorsFileError, read_mirrors_file
+from pkgmgr.actions.mirror.io import (
+    MIRRORS,
+    MirrorsFileError,
+    read_mirrors_at,
+    read_mirrors_file,
+)
 from pkgmgr.actions.mirror.types import Repository
 from pkgmgr.core.credentials.resolver import ResolutionOptions, TokenResolver
 from pkgmgr.core.credentials.types import CredentialError
 from pkgmgr.core.text import visible
-from pkgmgr.core.version.semver import SemVer
 
-from .git_tags import head_semver_tags, tagged_checkout
+from .git_tags import chosen_tag, head_semver_tags, tagged_checkout
 from .pypi_url import belongs_to, has_version, parse_pypi_project_url
 from .types import PublishError, PyPITarget
 
@@ -100,10 +104,12 @@ def _run_tool(module: str, *arguments: str, cwd: str, env: dict[str, str]) -> No
         ) from exc
 
 
-def pypi_target(repo_dir: str) -> PyPITarget | None:
+def pypi_target(repo_dir: str, commit: str = "") -> PyPITarget | None:
     """
     Args:
         repo_dir: directory of the repository.
+        commit: a commit, or the full name of a tag, whose files count; those of
+            the checkout without one.
 
     Returns:
         The PyPI project its MIRRORS file names, None when it names none.
@@ -111,11 +117,15 @@ def pypi_target(repo_dir: str) -> PyPITarget | None:
     Raises:
         MirrorsFileError: The file cannot be used, or names several of them.
     """
-    urls = read_mirrors_file(repo_dir).values()
-    targets = [target for url in urls if (target := parse_pypi_project_url(url))]
+    mirrors = (
+        read_mirrors_at(repo_dir, commit) if commit else read_mirrors_file(repo_dir)
+    )
+    found = map(parse_pypi_project_url, mirrors.values())
+    targets = [target for target in found if target]
     if len(targets) > 1:
+        place = f" in {commit}" if commit else ""
         raise MirrorsFileError(
-            f"{os.path.join(repo_dir, MIRRORS)} names several PyPI projects, so "
+            f"{os.path.join(repo_dir, MIRRORS)}{place} names several PyPI projects, so "
             "pkgmgr cannot tell where to publish. Keep one of them."
         )
     return targets[0] if targets else None
@@ -125,22 +135,23 @@ def publish(
     repo: Repository,
     repo_dir: str,
     *,
+    version_tag: str = "",
     preview: bool = False,
-    interactive: bool = True,
-    allow_prompt: bool = True,
+    **asking: bool,
 ) -> None:
     """
     Args:
         repo: the repository entry.
         repo_dir: its checkout.
+        version_tag: the tag on HEAD to publish, empty for the highest one.
         preview: only say what would be uploaded.
-        interactive: allow interactive token resolution.
-        allow_prompt: allow prompting for the token.
+        asking: whether somebody can be asked for the token, as interactive and
+            allow_prompt of ResolutionOptions; both are so when they are left out.
 
     Raises:
         MirrorsFileError: As pypi_target raises it.
-        GitRunError: As tagged_checkout raises it.
-        PublishError: The package could not be built or uploaded.
+        PublishError: HEAD does not have the version tag.
+        GitRunError, PublishError: As publish_tag raises them.
     """
     target = pypi_target(repo_dir)
     if target is None:
@@ -148,23 +159,36 @@ def publish(
         return
 
     tags = head_semver_tags(cwd=repo_dir)
-    if not tags:
+    if not (tags or version_tag):
         print("[INFO] No version tag on HEAD. Skipping publish.")
         return
 
-    tag = max(tags, key=SemVer.parse)
+    tag = chosen_tag(tags, version_tag)
     print(f"[INFO] Publishing {target.project} for tag {tag}")
 
     if preview:
         print("[PREVIEW] Would build and upload to PyPI.")
         return
 
+    options = ResolutionOptions(save_prompt_token_to_keyring=True, **asking)
+    publish_tag(target, tag, repo_dir, options)
+
+
+def publish_tag(
+    target: PyPITarget, tag: str, repo_dir: str, options: ResolutionOptions
+) -> None:
+    """
+    Args:
+        target: the project that its files name.
+        tag: a version tag, also of a commit that is not checked out.
+        repo_dir: a checkout that has the tag.
+        options: how the token may be looked up.
+
+    Raises:
+        GitRunError: As tagged_checkout raises it.
+        PublishError: The package could not be built or uploaded.
+    """
     root = os.path.abspath(repo_dir)
-    options = ResolutionOptions(
-        interactive=interactive,
-        allow_prompt=allow_prompt,
-        save_prompt_token_to_keyring=True,
-    )
     with tempfile.TemporaryDirectory() as work:
         source = os.path.join(work, "source", os.path.basename(root))
         tagged_checkout(root, tag, source)

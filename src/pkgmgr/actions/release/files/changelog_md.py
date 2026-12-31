@@ -4,6 +4,13 @@ import os
 import re
 from datetime import datetime
 
+from pkgmgr.actions.changelog.entries import without_links
+from pkgmgr.actions.changelog.form import (
+    refusal_of,
+    refuse_other_form,
+    refused_by_form,
+)
+from pkgmgr.actions.changelog.older import move_older
 from pkgmgr.core.version.semver import SemVer
 
 from .changelog_lint import (
@@ -28,10 +35,11 @@ def newest_entry(changelog: str) -> tuple[SemVer, str] | None:
         changelog: the text of a Markdown changelog.
 
     Returns:
-        The version of its newest release and the text of that entry, or None
+        The version of its newest release and the text of that entry without the
+        addresses of links at the end of the changelog, or None
         when it names no release.
     """
-    found = RELEASE_RE.search(changelog)
+    found = RELEASE_RE.search(without_links(changelog)[0])
     return (SemVer.parse(found.group(1)), found.group(2).strip()) if found else None
 
 
@@ -139,6 +147,9 @@ def ask_changelog_text(changelog_path: str, new_version: str) -> str | None:
     Returns:
         What the user wrote in the editor, in the style of the changelog, None
         when that is nothing; the editor opens again until the entry is clean.
+
+    Raises:
+        ChangelogFormError: that is nothing, and the repository needs a text.
     """
     changelog = _read_existing(changelog_path) or ""
     attempt: str | None = None
@@ -150,10 +161,14 @@ def ask_changelog_text(changelog_path: str, new_version: str) -> str | None:
         )
         raw = _open_editor_for_changelog(attempt, rejected)
         attempt, entry = _entry_for(raw, new_version)
-        rejected = _findings_for(changelog_path, changelog, entry)
-        if not rejected:
-            return attempt if transform_changelog_message(raw).strip() else None
-        _print_findings(rejected)
+        rejected = refused_by_form(changelog_path, raw and attempt)
+        if rejected:
+            print(f"\n[ERROR] {refusal_of(rejected)}\n")
+        else:
+            rejected = _findings_for(changelog_path, changelog, entry)
+            if not rejected:
+                return attempt if transform_changelog_message(raw).strip() else None
+            _print_findings(rejected)
         _wait_for_reader()
 
 
@@ -172,8 +187,10 @@ def _clean_entry(
 
     Raises:
         ChangelogLintError: that would not be clean markdown.
+        ChangelogFormError: it has another form than the repository asks for.
     """
     body, entry = _entry_for(message, version)
+    refuse_other_form(changelog_path, body)
     findings = _findings_for(changelog_path, changelog, entry)
     if findings:
         _print_findings(findings)
@@ -201,7 +218,12 @@ def update_changelog(
 
     Raises:
         ChangelogLintError: the message is not clean markdown; nothing changed.
+        ChangelogFormError: it has another form than the repository asks for; nothing
+            changed.
+        ChangelogArchiveError: an older release cannot get a file of its own; nothing
+            changed.
     """
+    refuse_other_form(changelog_path, message)
     existing = _read_existing(changelog_path)
     changelog = existing or ""
     if message is None:
@@ -217,11 +239,13 @@ def update_changelog(
         print("[WARN] CHANGELOG.md is unreadable and stays unchanged.")
         return body
 
+    text = _insert_after_h1(changelog, entry)
+    text = move_older(changelog_path, text, preview, write_text)
     if preview:
         print(f"[PREVIEW] Would insert new entry for {new_version} into CHANGELOG.md")
         return body
 
-    write_text(changelog_path, _insert_after_h1(changelog, entry))
+    write_text(changelog_path, text)
 
     print(f"Updated CHANGELOG.md with version {new_version}")
     return body

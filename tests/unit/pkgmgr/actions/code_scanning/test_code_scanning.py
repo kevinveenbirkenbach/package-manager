@@ -114,6 +114,16 @@ class TestDownloadCodeScanning(unittest.TestCase):
         self.assertEqual(alerts, _ALERTS)
         self.assertIn("app.py:10", summary)
 
+    def test_a_file_that_cannot_be_written_is_named(self) -> None:
+        for name in ("alerts.json", "summary.md", "analyses.json"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                blocked = Path(tmp, name)
+                blocked.mkdir()
+                with self.assertRaises(CodeScanningError) as failed:
+                    self._download_to(Path(tmp))
+
+                self.assertIn(f"{blocked}: ", str(failed.exception))
+
     def test_writes_alerts_summary_and_analyses(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with (

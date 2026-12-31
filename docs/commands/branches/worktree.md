@@ -216,7 +216,8 @@ worktree in it.
   it, because nothing checks those commits
 - a rebase, merge, cherry-pick, revert or bisect stopped half way in it
 - its compose stack is not stopped, or has containers outside the worktree
-- a program runs in it, or its branch has an open pull request
+- a program runs in it
+- its branch has an open pull request, or one goes into it
 - it is locked. A lock that names a process (`pid N`) counts only while that
   process runs
 - the pull requests of its GitHub repository cannot be read, for example

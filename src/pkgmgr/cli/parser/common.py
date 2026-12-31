@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from typing import NoReturn
 
 from pkgmgr.cli.output.helptext import (
@@ -18,6 +19,7 @@ __all__ = [
     "SortedSubParsersAction",
     "add_identifier_arguments",
     "add_install_update_arguments",
+    "add_jobs_argument",
 ]
 
 PREVIEW_HELP = (
@@ -208,6 +210,26 @@ def add_identifier_arguments(subparser: argparse.ArgumentParser) -> None:
         nargs=argparse.REMAINDER,
         default=[],
         help=ARGS_HELP,
+    )
+
+
+def add_jobs_argument(subparser: argparse.ArgumentParser, verb: str) -> None:
+    """
+    Args:
+        subparser: the parser of a command that can work on several repositories
+            at once.
+        verb: what the command does with them, for the help.
+    """
+    subparser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=min(os.cpu_count() or 4, 8),
+        help=(
+            f"How many repositories to {verb} at the same time. "
+            "Default: the number of CPUs, at most 8. Use 1 to go one "
+            "by one."
+        ),
     )
 
 

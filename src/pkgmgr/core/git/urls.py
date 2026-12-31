@@ -269,8 +269,9 @@ def _host_and_path(text: str) -> tuple[str, str]:
     if "://" in text:
         parsed = _split(text)
         return parsed.hostname or "", parsed.path
-    if "@" in text and ":" in text:
-        server = text.split("@", 1)[1]
+    head, colon, _ = text.partition(":")
+    if colon and ("@" in head or "/" not in head):
+        server = text.split("@", 1)[1] if "@" in head else text
         host, _, path = server.partition("]:" if server.startswith("[") else ":")
         return host.lstrip("["), path
     host, _, path = text.partition("/")
@@ -331,8 +332,8 @@ def shown_in_full(url: str) -> bool:
 def parse_repo_from_git_url(url: str) -> tuple[str, str | None, str | None]:
     """
     Args:
-        url: an ssh or http(s) URL, `git@host:owner/repo` or `host/owner/repo`,
-            with or without `.git`.
+        url: an ssh or http(s) URL, `git@host:owner/repo`, the same without the user
+            or `host/owner/repo`, with or without `.git`.
 
     Returns:
         The host, the owner and the name of the repository; owner and name are

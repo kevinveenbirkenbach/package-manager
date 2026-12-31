@@ -19,6 +19,8 @@ class ReleaseOptions:
       close: merge the current branch into the main branch and delete it after
         the release.
       retry: re-deploy the existing HEAD release instead of bumping.
+      version_tag: with retry the version tag on HEAD that goes out, empty for the
+        one of its changelog.
       prepare: only write the version into the files and stage them.
       finish: only tag the version that a pull request brought to the main
         branch.
@@ -39,6 +41,7 @@ class ReleaseOptions:
     force: bool = False
     close: bool = False
     retry: bool = False
+    version_tag: str = ""
     prepare: bool = False
     finish: bool = False
     no_publish: bool = False
@@ -56,7 +59,9 @@ class ReleaseOptions:
         """
         anew = stage not in ("--retry", "--finish")
         audited = self.retry or stage != "--retry"
+        named = self.version_tag and stage == "--retry"
         given = {
+            f"--release {self.version_tag}": named,
             "--close": self.close,
             "--force": self.force and (self.close or anew),
             "--no-publish": self.no_publish,

@@ -15,6 +15,8 @@ from pkgmgr.core.remote_provisioning.github_rules import (
     LEFT_OUT,
     api_headers,
     bypass_mode,
+    failure_of,
+    leads_to_github,
 )
 from pkgmgr.core.remote_provisioning.http.client import HttpClient
 from pkgmgr.core.remote_provisioning.http.errors import HttpError
@@ -55,9 +57,13 @@ class ForgeFacts:
         merged_heads: head SHA of a merged PR -> the branch it was merged
             into -> PR number; only for the repositories in names.
         open_heads: head branch name of an open PR -> PR number.
+        open_bases: branch name that an open PR goes into -> PR number. When it is
+            deleted, GitHub can close that PR.
         protected: branch names protected on any of the remotes. A rule for
             all branches that leaves the user of the token out protects none.
         unavailable: why the facts could not be fetched, or None.
+        unanswered: whether GitHub was asked, and did not answer or answered
+            with an error.
         names: the repository of the first remote and those it is a fork of,
             in lower case; empty before the first facts are added.
         elsewhere: head SHA of a PR merged in any other repository -> the
@@ -66,8 +72,10 @@ class ForgeFacts:
 
     merged_heads: dict[str, dict[str, int]] = field(default_factory=dict)
     open_heads: dict[str, int] = field(default_factory=dict)
+    open_bases: dict[str, int] = field(default_factory=dict)
     protected: set[str] = field(default_factory=set)
     unavailable: str | None = None
+    unanswered: bool = False
     names: list[str] = field(default_factory=list)
     elsewhere: dict[str, dict[str, str]] = field(default_factory=dict)
 
@@ -83,8 +91,10 @@ class ForgeFacts:
         for sha, named in other.elsewhere.items():
             self.elsewhere.setdefault(sha, {}).update(named)
         self.open_heads.update(other.open_heads)
+        self.open_bases.update(other.open_bases)
         self.protected |= other.protected
         self.unavailable = self.unavailable or other.unavailable
+        self.unanswered |= other.unanswered
 
     def unrelated(self, tips: list[str], bases: set[str]) -> str:
         """
@@ -129,13 +139,8 @@ def first_facts(remote_urls: dict[str, str]) -> ForgeFacts:
 def github_slugs(remote_urls: dict[str, str]) -> list[tuple[str, str]]:
     slugs: list[tuple[str, str]] = []
     for url in remote_urls.values():
-        host, owner, name = parse_repo_from_git_url(url)
-        if (
-            host.lower() == GITHUB_HOST
-            and owner
-            and name
-            and (owner, name) not in slugs
-        ):
+        _, owner, name = parse_repo_from_git_url(url)
+        if owner and name and (owner, name) not in slugs and leads_to_github(url):
             slugs.append((owner, name))
     return slugs
 
@@ -155,7 +160,9 @@ def _pages(
         resp = http.request_json(
             "GET", f"{url}&per_page={PAGE_SIZE}&page={page}", headers=headers
         )
-        batch = json.loads(resp.text or "[]")
+        batch = json.loads(resp.text)
+        if not isinstance(batch, list):
+            raise TypeError("no list in the answer")
         items.extend(batch)
         if len(batch) < PAGE_SIZE:
             return items
@@ -260,26 +267,45 @@ def _left_open(
         return set()
 
 
+def _owner_tokens(slugs: list[tuple[str, str]]) -> dict[str, str]:
+    """
+    Args:
+        slugs: (owner, name) of each repository.
+
+    Returns:
+        Each owner with the token for the repositories of this owner.
+
+    Raises:
+        CredentialError: pkgmgr finds no token for one of them.
+    """
+    resolver = TokenResolver()
+    silent = ResolutionOptions(interactive=False, allow_prompt=False)
+    return {
+        owner: resolver.get_token("github", GITHUB_HOST, owner, silent).token
+        for owner in dict.fromkeys(owner for owner, _name in slugs)
+    }
+
+
 def fetch_forge_facts(remote_urls: dict[str, str]) -> ForgeFacts:
+    """
+    Args:
+        remote_urls: remote name -> URL, origin first.
+
+    Returns:
+        The facts of every repository on GitHub among them, or facts whose
+        unavailable says why there are none.
+    """
     facts = first_facts(remote_urls)
     slugs = github_slugs(remote_urls)
     if not slugs:
         return facts
 
     try:
-        token = (
-            TokenResolver()
-            .get_token(
-                "github",
-                GITHUB_HOST,
-                options=ResolutionOptions(interactive=False, allow_prompt=False),
-            )
-            .token
-        )
+        tokens = _owner_tokens(slugs)
     except CredentialError as exc:
         facts.unavailable = f"no GitHub token ({exc})"
         return facts
-    facts.add(facts_with_token(slugs, token))
+    facts.add(_facts(slugs, tokens))
     return facts
 
 
@@ -328,6 +354,7 @@ def _repository_facts(
             merged[pr["base"]["ref"]] = pr["number"]
         elif pr["state"] == "open":
             facts.open_heads[pr["head"]["ref"]] = pr["number"]
+            facts.open_bases[pr["base"]["ref"]] = pr["number"]
     branches = _pages(http, headers, f"{base}/branches?protected=true", deadline)
     facts.protected = {branch["name"] for branch in branches}
     if facts.protected.difference(ALWAYS_PROTECTED):
@@ -336,14 +363,12 @@ def _repository_facts(
     return facts
 
 
-def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
+def _facts(slugs: list[tuple[str, str]], tokens: dict[str, str]) -> ForgeFacts:
     """
-    Fetch the pull-request and protection facts of GitHub repositories.
-
     Args:
         slugs: (owner, name) of each repository. The merges of a later one
             count only when the first one is a fork of it.
-        token: the GitHub token sent as bearer.
+        tokens: each owner with the token sent as bearer for its repositories.
 
     Returns:
         The facts, or facts whose unavailable names the failing repository.
@@ -351,12 +376,23 @@ def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
     facts = ForgeFacts()
     http = HttpClient(timeout_s=TIMEOUT_S)
     deadline = time.monotonic() + BUDGET_S
-    headers = api_headers(token)
     for owner, name in slugs:
+        headers = api_headers(tokens[owner])
         try:
             facts.add(_repository_facts(http, headers, (owner, name), deadline))
         except (HttpError, ValueError, KeyError, TypeError) as exc:
-            return ForgeFacts(
-                unavailable=f"GitHub API failed for {owner}/{name}: {exc}"
-            )
+            why = failure_of((owner, name), exc)
+            return ForgeFacts(unavailable=why, unanswered=True)
     return facts
+
+
+def facts_with_token(slugs: list[tuple[str, str]], token: str) -> ForgeFacts:
+    """
+    Args:
+        slugs: (owner, name) of each repository, as _facts takes them.
+        token: the GitHub token sent as bearer for all of them.
+
+    Returns:
+        As _facts returns them.
+    """
+    return _facts(slugs, {owner: token for owner, _name in slugs})

@@ -99,7 +99,7 @@ flowchart TD
 - [ ] A green update of an action is on main without a click, and the run that
       publishes main is green afterwards.
 - [ ] A pull request for a new major starts its tests by itself.
-- [ ] A run of the workflow on another branch than main publishes nothing.
+- [x] A run of the workflow on another branch than main publishes nothing.
 
 ### package-manager
 

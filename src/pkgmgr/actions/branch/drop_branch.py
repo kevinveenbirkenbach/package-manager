@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shlex
 
+from pkgmgr.actions.repository.guards.github_rules import warn_of_pulls
 from pkgmgr.core.git.commands import checkout
 from pkgmgr.core.git.queries import get_current_branch
 from pkgmgr.core.prompt import confirmed
@@ -44,7 +45,8 @@ def drop_branch(
         base_branch: the branch that is never deleted, as feature_branch takes
             it.
         cwd: any directory inside the repository.
-        force: skip the question.
+        force: skip the question, before which the open pull requests are named that
+            go into the branch on origin.
 
     Raises:
         RuntimeError: the branch cannot be dropped, or the answer was no; also
@@ -61,6 +63,8 @@ def drop_branch(
             "or merge it first. To throw the work away: "
             f"git branch -D -- {visible(shlex.quote(branch))}"
         )
+    if remote:
+        warn_of_pulls(branch, "origin", cwd)
     if not force and not confirmed(
         _question(branch, remote, only_here(branch, tip, None, cwd))
     ):

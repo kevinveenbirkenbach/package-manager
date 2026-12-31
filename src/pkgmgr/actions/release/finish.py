@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import re
-
+from pkgmgr.actions.changelog.form import ChangelogFormError
+from pkgmgr.actions.changelog.tracked import every_version, refuse_form_at
+from pkgmgr.actions.publish import pypi_target
 from pkgmgr.actions.repository._trusted import push_remote
 from pkgmgr.actions.repository.push import refuse_unsafe_config
 from pkgmgr.core.git import GitRunError, run
@@ -12,6 +13,8 @@ from pkgmgr.core.text import visible
 from pkgmgr.core.version.semver import SemVer, find_latest_version
 from pkgmgr.core.version.source import pyproject_version
 
+from .checks.changelog_commits import commits_since, merged_tips
+from .checks.own_project import refuse_other_project
 from .closing import Released, current_branch
 from .files import named_versions, newest_entry
 from .git_ops import (
@@ -57,99 +60,21 @@ def sync_main(preview: bool) -> None:
     ensure_clean_and_synced(preview=preview)
 
 
-def _has_entry(commit: str, entry: tuple[SemVer, str], changelog_path: str) -> bool:
-    try:
-        return newest_entry(text_at(commit, changelog_path)) == entry
-    except RuntimeError:
-        return False
-
-
-def _commits_since(entry: tuple[SemVer, str], changelog_path: str) -> list[str]:
+def _refuse_step_back(
+    tip: str, before: str, keys: tuple[str, ...], tags: dict[str, str]
+) -> None:
     """
     Args:
-        entry: the version and the text of the newest changelog entry.
-        changelog_path: that changelog.
-
-    Returns:
-        The commits of the main branch, the oldest first, that have the entry as
-        it is now. The first one is the merge of the pull request that brought
-        its heading, or of a later one that changed its text.
+        tip: the tested tip of a merged branch.
+        before: the state of the main branch before that merge.
+        keys: the pinned key ids.
+        tags: the tags of the server with the commits they mark.
 
     Raises:
-        RuntimeError: the history here does not show it.
+        RuntimeError: main had a version of the server or a state signed with one
+            of the keys before the merge that the tip lacks.
     """
-    version = entry[0]
-    if run(["rev-parse", "--is-shallow-repository"]) == "true":
-        raise RuntimeError(
-            "This clone has only a part of the history, so it does not show which "
-            f"commit brought version {version}. Fetch all of it with "
-            f"'{git_here()} fetch --unshallow'."
-        )
-    heading = rf"^##[[:space:]]+\[v?{re.escape(str(version))}\]"
-    first = run(
-        [
-            "log",
-            "-1",
-            "--no-show-signature",
-            "--no-textconv",
-            "--first-parent",
-            "--diff-merges=first-parent",
-            "--no-patch",
-            "--format=%H",
-            "--pickaxe-regex",
-            f"-S{heading}",
-            "--",
-            changelog_path,
-        ]
-    )
-    if not first:
-        raise RuntimeError(f"No commit here brought the heading of version {version}.")
-    later = run(["rev-list", "--first-parent", "--reverse", f"{first}..HEAD"])
-    commits = [
-        commit
-        for commit in [first, *later.split()]
-        if _has_entry(commit, entry, changelog_path)
-    ]
-    if first not in commits:
-        print(
-            f"[INFO] The entry of version {version} was changed after commit "
-            f"{first[:10]} brought it, so that commit does not get the tag."
-        )
-    return commits
-
-
-def _merged_tips(
-    commits: list[str], entry: tuple[SemVer, str], changelog_path: str
-) -> dict[str, str]:
-    """
-    Args:
-        commits: commits of the main branch.
-        entry: the version and the text of the newest changelog entry.
-        changelog_path: that changelog.
-
-    Returns:
-        The tips of the branches that these commits merged, as far as they have
-        the entry as it is now, each with the state of main before its merge.
-    """
-    if not commits:
-        return {}
-    listed = run(["rev-list", "--no-walk=unsorted", "--parents", *commits])
-    merges = [line.split()[1:] for line in listed.splitlines()]
-    return {
-        tip: before
-        for before, *tips in filter(None, merges)
-        for tip in tips
-        if _has_entry(tip, entry, changelog_path)
-    }
-
-
-def _refuse_step_back(tip: str, before: str, keys: tuple[str, ...]) -> None:
-    """
-    Raises:
-        RuntimeError: main had a version or a state signed with one of the keys
-            before the merge that the tip lacks.
-    """
-    lost = ", ".join(left_behind(".", before, tip, [*keys], unsigned=True))
+    lost = ", ".join(left_behind(".", before, tip, [*keys], released=tags))
     if lost:
         raise RuntimeError(
             f"The tested branch lacks {lost}, which main had before the merge, so an "
@@ -158,10 +83,10 @@ def _refuse_step_back(tip: str, before: str, keys: tuple[str, ...]) -> None:
         )
 
 
-def _refuse_two_entries(changelog: str, tags: dict[str, str]) -> None:
+def _refuse_two_entries(named: list[SemVer], tags: dict[str, str]) -> None:
     """
     Args:
-        changelog: the text of the changelog on the main branch.
+        named: every version that the changelog on the main branch names.
         tags: the tags of the server.
 
     Raises:
@@ -169,7 +94,6 @@ def _refuse_two_entries(changelog: str, tags: dict[str, str]) -> None:
             pull requests that each prepared one.
     """
     released = find_latest_version(tags)
-    named = named_versions(changelog)
     waiting = [v for v in named if released is None or v > released[1]]
     if len(waiting) > 1:
         raise RuntimeError(
@@ -241,11 +165,14 @@ def _refuse_other_versions(
         )
 
 
-def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
+def _choose_commit(
+    entry: tuple[SemVer, str], options: ReleaseOptions, tags: dict[str, str]
+) -> str:
     """
     Args:
         entry: the version and the text of the newest changelog entry.
         options: the files and the audited tree.
+        tags: the tags of the server with the commits they mark.
 
     Returns:
         The first commit of the main branch that has this entry, the audited
@@ -262,11 +189,11 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
             f"CHANGELOG.md says nothing about version {version}, and the tag needs a "
             "text. Add it through a pull request."
         )
-    commits = _commits_since(entry, options.changelog_path)
+    commits = commits_since(entry, options.changelog_path)
     expected = options.expect_tree
     tips: dict[str, str] = {}
     if expected is not None:
-        tips = _merged_tips(commits, entry, options.changelog_path)
+        tips = merged_tips(commits, entry, options.changelog_path)
         commits += tips
         trees = run(["rev-parse", *(f"{commit}^{{tree}}" for commit in commits)])
         pairs = zip(commits, trees.split())
@@ -279,11 +206,13 @@ def _choose_commit(entry: tuple[SemVer, str], options: ReleaseOptions) -> str:
         packaged = packaged_versions(commit)
         try:
             _refuse_other_versions(commit, version, options, packaged)
+            target = None if options.no_publish else pypi_target(".", commit)
+            refuse_other_project(target, commit, options.pyproject_path)
         except RuntimeError as exc:
             problem = f"{exc} Correct that through a pull request."
         else:
             if commit in tips:
-                _refuse_step_back(commit, tips[commit], options.pinned)
+                _refuse_step_back(commit, tips[commit], options.pinned, tags)
             return commit
     raise RuntimeError(problem)
 
@@ -316,8 +245,9 @@ def _check_tagged(commit: str, version: SemVer, options: ReleaseOptions) -> None
 
     Raises:
         RuntimeError: it is not here or not the audited one, the main branch does
-            not have it and no tree was named, or its changelog or its
-            pyproject.toml names another version.
+            not have it and no tree was named, its changelog or its pyproject.toml
+            names another version, or its MIRRORS file does not show where its
+            package goes.
     """
     try:
         run(["cat-file", "-e", f"{commit}^{{commit}}"])
@@ -337,6 +267,8 @@ def _check_tagged(commit: str, version: SemVer, options: ReleaseOptions) -> None
         raise RuntimeError(f"{wrong}: {exc}") from exc
     if options.expect_tree is None:
         _refuse_foreign(commit, version.to_tag())
+    if not options.no_publish:
+        pypi_target(".", commit)
 
 
 def _create_tag(tag: str, text: str, commit: str, preview: bool) -> None:
@@ -354,6 +286,35 @@ def _create_tag(tag: str, text: str, commit: str, preview: bool) -> None:
         )
 
 
+def _choose_formed(
+    entry: tuple[SemVer, str], options: ReleaseOptions, tags: dict[str, str]
+) -> str:
+    """
+    Args:
+        entry: as _choose_commit takes it.
+        options: the files and the audited tree.
+        tags: the tags of the server with the commits they mark.
+
+    Returns:
+        What _choose_commit returns.
+
+    Raises:
+        RuntimeError: as _choose_commit raises it, or the text of the entry does not
+            have the form of the repository; one message names both.
+    """
+    text = entry[1]
+    try:
+        commit = _choose_commit(entry, options, tags)
+    except RuntimeError as exc:
+        try:
+            refuse_form_at("HEAD", options.changelog_path, text)
+        except ChangelogFormError as form:
+            raise RuntimeError(f"{exc}\n{form}") from exc
+        raise
+    refuse_form_at(commit, options.changelog_path, text)
+    return commit
+
+
 def finish_release(options: ReleaseOptions) -> Released:
     """
     Args:
@@ -364,8 +325,9 @@ def finish_release(options: ReleaseOptions) -> Released:
         The version that got its tag, and the main branch.
 
     Raises:
-        RuntimeError: no commit is ready to be released, or none is the audited
-            one, and nothing was pushed; or a server refused the push.
+        RuntimeError: no commit is ready to be released, none is the audited one,
+            or its MIRRORS file does not fit an upload of its package, and nothing
+            was pushed; or a server refused the push.
     """
     branch, head = current_branch(), run(["rev-parse", "HEAD"])
     tags = tags_of_server(branch, head)
@@ -373,12 +335,13 @@ def finish_release(options: ReleaseOptions) -> Released:
     entry = newest_entry(changelog)
     if entry is None:
         raise RuntimeError(f"CHANGELOG.md names no version. {PREPARE_FIRST}")
-    _refuse_two_entries(changelog, tags)
+    named = every_version("HEAD", options.changelog_path, named_versions(changelog))
+    _refuse_two_entries(named, tags)
     version, text = entry
     tag = version.to_tag()
     commit = _tagged_commit(tags, version)
     if commit is None:
-        commit = _choose_commit(entry, options)
+        commit = _choose_formed(entry, options, tags)
     else:
         _check_tagged(commit, version, options)
 
@@ -390,5 +353,6 @@ def finish_release(options: ReleaseOptions) -> Released:
             f"{git_here()} log --first-parent {commit[:10]}..HEAD"
         )
     _create_tag(tag, text, commit, options.preview)
-    push_finished(Released(tag, branch), head, options)
-    return Released(tag, branch)
+    released = Released(tag, branch, commit if options.preview else "")
+    push_finished(released, head, options)
+    return released

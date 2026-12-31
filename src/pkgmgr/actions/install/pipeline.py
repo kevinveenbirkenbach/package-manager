@@ -14,6 +14,7 @@ from pkgmgr.actions.install.layers import (
 )
 from pkgmgr.core.command.ink import create_ink, venv_link
 from pkgmgr.core.command.resolve import command_names, resolve_command_for_repo
+from pkgmgr.core.command.turn import wait_for_turn
 
 
 @dataclass
@@ -216,6 +217,8 @@ class InstallationPipeline:
 
     @staticmethod
     def _run_installer(installer: BaseInstaller, ctx: RepoContext) -> bool:
+        if installer.is_shared(ctx):
+            wait_for_turn()
         try:
             installer.run(ctx)
             return True

@@ -75,18 +75,21 @@ def _default_branch(branch: str, cwd: str) -> str:
     return branch if name in ("", "HEAD", head) else name
 
 
-def refuse_closed_main(branch: str, way: str, cwd: str, remote: str = "") -> None:
+def refuse_closed_main(
+    branch: str, way: str, cwd: str, remote: str = "", certain: bool = False
+) -> None:
     """
     Args:
         branch: the main branch that a command is about to push.
         way: a sentence that names what works instead.
         cwd: any directory inside the repository.
         remote: where it goes, when GitHub is to be asked too.
+        certain: as refuse_closed_on_github takes it.
 
     Raises:
         RuntimeError: the repository's own declaration closes the branch, or
             GitHub does, so the server would refuse it after everything else was
-            done.
+            done; or as refuse_closed_on_github raises it.
     """
     declared = _declaration(cwd)
     settings = declared.get("repository") or {}
@@ -99,4 +102,4 @@ def refuse_closed_main(branch: str, way: str, cwd: str, remote: str = "") -> Non
                 f"{DECLARATION_PATH}. {way}"
             )
     if remote:
-        refuse_closed_on_github(branch, remote, way, cwd)
+        refuse_closed_on_github(branch, remote, way, cwd, certain)

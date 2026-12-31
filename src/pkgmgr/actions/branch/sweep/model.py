@@ -61,6 +61,7 @@ NOT_READ = (
     MOUNTS_UNREADABLE,
 )
 FORGE_UNAVAILABLE = "forge unavailable"
+FORGE_UNANSWERED = "forge did not answer"
 NOT_UTF8 = "refused: git output (ref, remote or path names) is not UTF-8"
 DELETE_MERGED_KEY = r"^branch\..*\.deletemerged$"
 SHARED_STORES = ("refs", "packed-refs", "reftable", "logs", "logs/refs")
@@ -113,6 +114,31 @@ class PlanOptions:
     hooks: dict[str, dict[str, list[str]]]
     fetch: bool = True
     forge_source: Callable[[dict[str, str]], ForgeFacts] | None = None
+
+
+def tree_options(
+    source: Callable[[dict[str, str]], ForgeFacts],
+    hooks: dict[str, dict[str, list[str]]],
+) -> PlanOptions:
+    """
+    Args:
+        source: remote name -> URL to forge facts.
+        hooks: as PlanOptions takes them; a scan runs none.
+
+    Returns:
+        The plan options of a tree scan: scope `all` with activity, no fetch,
+        no merged-into lines, sizes or age limit.
+    """
+    return PlanOptions(
+        merged_into=[],
+        sizes=False,
+        min_age=None,
+        scope="all",
+        activity=True,
+        hooks=hooks,
+        fetch=False,
+        forge_source=source,
+    )
 
 
 @dataclass(frozen=True)
@@ -179,8 +205,8 @@ class Item:
     def unchecked(self) -> bool:
         """
         Whether it stays because something could not be read, so that nobody
-        knows if it could go; not for a forge that did not answer, without
-        which a cleanup is meant to work.
+        knows if it could go; not for a forge that did not answer, because a
+        cleanup without a network is no failure.
         """
         if (self.skip or "").startswith((FETCH_FAILED, DOCKER_UNAVAILABLE)):
             return bool(self.actions)

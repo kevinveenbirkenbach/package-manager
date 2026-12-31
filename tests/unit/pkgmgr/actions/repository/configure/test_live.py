@@ -15,6 +15,7 @@ from pkgmgr.actions.repository.configure.live import (
     run_tool,
 )
 from tests.support.git_sandbox import git, isolated_root
+from tests.unit.pkgmgr.core.git.ssh_alias import with_ssh_alias
 
 from .fake_gh import Result
 
@@ -60,6 +61,30 @@ class TestOriginSlug(unittest.TestCase):
     def test_scp_like_origin_is_accepted(self) -> None:
         repo = self._clone("repo", "git@github.com:o/r.git")
         self.assertEqual(origin_slug(Path(repo)), "o/r")
+
+    def test_every_name_of_the_server_is_github_and_a_gist_is_no_repository(
+        self,
+    ) -> None:
+        for number, (url, slug) in enumerate(
+            (
+                ("ssh://git@ssh.github.com:443/o/r.git", "o/r"),
+                ("https://www.github.com/o/r.git", "o/r"),
+                ("https://gist.github.com/o/0a1b2c.git", None),
+            )
+        ):
+            with self.subTest(url=url):
+                repo = Path(self._clone(f"name-{number}", url))
+                if slug:
+                    self.assertEqual(origin_slug(repo), slug)
+                    continue
+                with self.assertRaises(LiveError):
+                    origin_slug(repo)
+
+    def test_an_ssh_alias_for_github_is_github(self) -> None:
+        with_ssh_alias(self)
+        repo = Path(self._clone("alias", "git@github-work:o/r.git"))
+
+        self.assertEqual(origin_slug(repo), "o/r")
 
 
 class TestGhGet(unittest.TestCase):
