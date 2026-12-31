@@ -223,7 +223,8 @@ class RefusalTests(RefusalCase):
     def test_folder_of_another_user(self) -> None:
         self._release()
         self._clone()
-        with patch.dict(os.environ, {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}):
+        foreign = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_NOSYSTEM": "1"}
+        with patch.dict(os.environ, foreign):
             self._refused(REFRESH)
         give_away(self, self.tool)
 

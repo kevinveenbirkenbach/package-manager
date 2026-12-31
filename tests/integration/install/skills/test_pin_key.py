@@ -153,7 +153,7 @@ class PinKeyTests(SignedStateCase):
         self.assertEqual(self._keys(), self.key)
 
     def test_the_entry_is_found_and_nothing_else_in_the_config_changes(self) -> None:
-        _place, *changed = self._pin().splitlines()
+        changed = self._pin().splitlines()[1:]
 
         self.assertEqual({line[:2] for line in changed}, {"> "})
         [entry] = yaml.safe_load("\n".join(line[2:] for line in changed))
