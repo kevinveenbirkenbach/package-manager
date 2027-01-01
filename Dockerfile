@@ -1,10 +1,10 @@
 ARG PKGMGR_DISTRO=none
 
-FROM ghcr.io/kevinveenbirkenbach/base-arch:latest@sha256:e1469f8813fcc36004c858a6b3abb0a9d1d0fc277fbe53d330eea5e199519f0e AS arch
-FROM ghcr.io/kevinveenbirkenbach/base-debian:latest@sha256:d2ecfa81ff055debaf14ffff5686cb87d77407457744c965de72260d8a917e12 AS debian
-FROM ghcr.io/kevinveenbirkenbach/base-ubuntu:latest@sha256:f7d58159a74fe42e6551ab7142e42d1922f6b9bbd10d12e3ef59703f414365c1 AS ubuntu
-FROM ghcr.io/kevinveenbirkenbach/base-fedora:latest@sha256:f9535bb0bda98231417ee824e413cb92acd194dd06a3751769a04570332053f1 AS fedora
-FROM ghcr.io/kevinveenbirkenbach/base-centos:latest@sha256:18a3ba423b78ebe1d9e16dc1754d607923c592801afb4204bde0705889df5b66 AS centos
+FROM ghcr.io/kevinveenbirkenbach/base-arch:latest@sha256:dc6f47a717968f1e6957d7bdfc0686e587e2315f2cb08e1fd2d16aa8b52baafa AS arch
+FROM ghcr.io/kevinveenbirkenbach/base-debian:latest@sha256:39713c89122dd9da64894868222e2f0f1d0be8e8890f9a2428a04fe04f6c2f9c AS debian
+FROM ghcr.io/kevinveenbirkenbach/base-ubuntu:latest@sha256:19b1f4b4fae34be75a24eb4091d7d2e5687f5b0cb19a7150f985763227798022 AS ubuntu
+FROM ghcr.io/kevinveenbirkenbach/base-fedora:latest@sha256:43832809122478b45dd7ac17ac727842590c7950e0019e500b1f85b7df87f856 AS fedora
+FROM ghcr.io/kevinveenbirkenbach/base-centos:latest@sha256:0535f5eb97796cd58dbb8eeddc1e9d8963203a2dc53358d26e5234bb03287d9b AS centos
 FROM scratch AS none
 
 FROM ${PKGMGR_DISTRO}
