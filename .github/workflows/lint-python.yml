@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   lint-python:
-    uses: infinito-nexus/quality/.github/workflows/tool.yml@26cb09ca30099e466359aeee56c67ba55d540611 # v1.9.0
+    uses: infinito-nexus/quality/.github/workflows/tool.yml@5447a4adde86a58e6a50027aae4d96c52d03a858 # v1.10.2
     with:
       tool: ruff
       args: check src tests
