@@ -8,14 +8,20 @@ import textwrap
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from tests.integration.install._signed_state import SignedStateCase
 from tests.integration.install.skills._skill import Skill, code_in
+from tests.support.cli import run_main
 from tests.support.git_sandbox import git
 from tests.support.gpg_sandbox import gpg, gpg_home, make_key
 
 SKILL = Skill("kvb-pkgmgr-install-refused")
 ADDRESS = "https://github.com/me/tool.git"
 LONG_AGO = "faked-system-time 20200101T000000"
+FRESH = ("clone", "install", "update")
+CLONED = ("install", "pull", "update")
+REFRESH = ("pull", "update")
 
 
 class RefusalCase(SignedStateCase):
@@ -23,15 +29,23 @@ class RefusalCase(SignedStateCase):
     Attributes:
         CASE: the case that every test of the class makes, "" where each test is
             named after its own.
+        name: what the commands get as the repository.
         other: the ID of a key that belongs to somebody else than the owner.
     """
 
     CASE = ""
+    name = "tool"
 
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
         cls.other, _ = make_key(cls.keyring, "somebody else")
+
+    def pkgmgr(self, *argv: str, typed: str = "") -> tuple[int, str, str]:
+        directories = {"repositories": str(self.base)}
+        config = {"directories": directories, "repositories": self.repos}
+        self.config.write_text(yaml.safe_dump(config), encoding="utf-8")
+        return run_main([*argv], self.config, typed)
 
     def _clone(self, *options: str) -> None:
         shutil.rmtree(self.tool, ignore_errors=True)
@@ -114,7 +128,7 @@ class RefusalCase(SignedStateCase):
         """
         Args:
             commands: as _refused_after takes them; a question gets a no.
-            arguments: what stands behind the name of the repository.
+            arguments: what stands behind self.name.
 
         Returns:
             What the last one printed.
@@ -129,25 +143,35 @@ class RefusalCase(SignedStateCase):
             typed: the answer to a question.
             commands: which commands refuse the repository. Each one has to change
                 nothing, and its message has to lead to the case of this test.
-            arguments: what stands behind the name of the repository.
+            arguments: what stands behind self.name.
 
         Returns:
             What the last one printed.
         """
         said = ""
         for command in commands:
-            with self.subTest(command=command, arguments=arguments):
+            argv = (command, self.name, *arguments)
+            with self.subTest(argv=argv):
                 before = self._state()
 
-                code, out, err = self.pkgmgr(command, "tool", *arguments, typed=typed)
+                code, out, err = self.pkgmgr(*argv, typed=typed)
 
                 said = out + err
                 self.assertNotEqual(code, 0, said)
                 self.assertEqual(self._state(), before, said)
-                narrow = textwrap.fill(said, 60, break_long_words=False)
-                for shown in (said, narrow):
+                narrow = [
+                    textwrap.fill(line, 60, break_long_words=False)
+                    for line in said.splitlines()
+                ]
+                for shown in (said, err + out, "\n".join(narrow)):
                     self.assertEqual(SKILL.case_of(shown).lower(), self._case(), shown)
         return said
+
+    def _refused_with_and_without_a_pin(self) -> None:
+        self._refused(REFRESH)
+        pinned = self.entry.pop("verified")
+        self._refused(REFRESH)
+        self.entry["verified"] = pinned
 
     def _next_step(self) -> list[str]:
         """
@@ -175,23 +199,23 @@ class RefusalCase(SignedStateCase):
         )
         return done.returncode, done.stdout
 
-    def _solved(self, *commands: str) -> None:
+    def _solved(self, *commands: str, **names: str) -> None:
         """
         Args:
             commands: which commands pkgmgr no longer refuses after the next step
                 that the skill names for the case of this test.
+            names: what stands in place of other words of that step.
         """
+        places = {**names, "FOLDER": str(self.tool), "NAME": self.name}
         for line in self._next_step():
-            words = [
-                word.replace("FOLDER", str(self.tool)).replace("NAME", "tool")
-                for word in shlex.split(line)
-            ]
-            if words[0] in ("mv", "git"):
-                subprocess.run(words, check=True, capture_output=True)
-            elif words[0] == "pkgmgr":
-                code, out, err = self.pkgmgr(*words[1:])
+            for word, place in places.items():
+                line = line.replace(word, place)
+            if line.startswith(("mv ", "git ")):
+                subprocess.run(["bash", "-c", line], cwd=self.root, check=True)
+            elif line.startswith("pkgmgr "):
+                code, out, err = self.pkgmgr(*shlex.split(line)[1:])
                 self.assertEqual(code, 0, out + err)
         for command in commands:
             with self.subTest(command=command, solved=True):
-                code, out, err = self.pkgmgr(command, "tool")
+                code, out, err = self.pkgmgr(command, self.name)
                 self.assertEqual(code, 0, out + err)

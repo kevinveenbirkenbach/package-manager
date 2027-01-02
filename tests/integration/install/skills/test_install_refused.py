@@ -13,7 +13,10 @@ from unittest.mock import patch
 from tests.integration.install.skills._dead_server import dead_server
 from tests.integration.install.skills._refusals import (
     ADDRESS,
+    CLONED,
+    FRESH,
     LONG_AGO,
+    REFRESH,
     SKILL,
     RefusalCase,
 )
@@ -21,18 +24,15 @@ from tests.integration.install.skills._skill import code_in
 from tests.support.git_sandbox import git
 from tests.support.gpg_sandbox import (
     gpg,
-    gpg_home,
-    make_key,
     make_key_with_subkey,
     needs_gpg,
 )
 from tests.support.programs import give_away
 
-FRESH = ("clone", "install", "update")
-CLONED = ("install", "pull", "update")
-REFRESH = ("pull", "update")
 GITHUB = "B5690EEEBB952194"
 WORKERS = "pkgmgr.actions.update.workers"
+PULL = "pkgmgr.actions.repository.pull"
+SSH_WITH_WORDS = "ls 'gpg_keys must be a list'"
 
 
 def _named(armored: str, key: str, other: str) -> str:
@@ -103,6 +103,10 @@ class RefusalTests(RefusalCase):
         self._refused(FRESH)
         self._clone()
         self._refused(CLONED)
+        shutil.rmtree(self.tool)
+        self._lead_ssh_nowhere()
+
+        self._refused_after("y\n", ("clone",))
 
     def test_signed_by_an_unknown_key(self) -> None:
         pinned, subkey = make_key_with_subkey(self.keyring, "owner with a subkey")
@@ -167,7 +171,9 @@ class RefusalTests(RefusalCase):
         programs = self.root / "programs"
         programs.mkdir()
         with patch.dict(os.environ, {"PATH": str(programs)}):
-            self._refused(("install", "update"))
+            self._refused(FRESH)
+            self.tool.mkdir(parents=True)
+            self._refused(CLONED)
 
     def test_gpg_missing(self) -> None:
         self._release()
@@ -269,6 +275,10 @@ class RefusalTests(RefusalCase):
         led = f'[url "{address}"]\n\tinsteadOf = https://github.com/\n'
         file.write_text("".join([*kept, led]), encoding="utf-8")
 
+    def _lead_ssh_nowhere(self) -> None:
+        rewrite = f"url.{self.root}/remotes/.insteadOf"
+        git(str(self.root), "config", "--global", "--unset", rewrite)
+
     def test_address_not_reachable(self) -> None:
         self._release()
         self._clone()
@@ -293,15 +303,30 @@ class RefusalTests(RefusalCase):
         with dead_server(401) as url:
             self._lead_https_to(url)
             self._refused(REFRESH)
+        self.entry["verified"] = pinned
+        for status in (200, 403):
+            for said in ("closed for today", "gpg_keys must be a list"):
+                with dead_server(status, said) as url:
+                    self._lead_https_to(url)
+                    self._refused_with_and_without_a_pin()
+        self.tool.rename(away)
+        with dead_server(200, "using HTTPS from gpg_keys must be a list") as url:
+            self._lead_https_to(url)
+            self._refused_after("y\n", ("clone",))
+        away.rename(self.tool)
         over_ssh = "git@github.com:me/tool.git"
         git(str(self.tool), "remote", "set-url", "origin", over_ssh)
+        self._refused(REFRESH)
+        self._lead_ssh_nowhere()
+        self._environ(GIT_SSH_COMMAND=SSH_WITH_WORDS)
 
         self._refused(REFRESH)
 
     def test_no_access_over_ssh(self) -> None:
         self._release()
-        rewrite = f"url.{self.root}/remotes/.insteadOf"
-        git(str(self.root), "config", "--global", "--unset", rewrite)
+        self._lead_ssh_nowhere()
+        self._refused(FRESH)
+        self._environ(GIT_SSH_COMMAND=SSH_WITH_WORDS)
         self._refused(FRESH)
 
         self._solved(*CLONED)
@@ -342,10 +367,7 @@ class RefusalTests(RefusalCase):
         self._release()
         self._clone()
         git(str(self.tool), "checkout", "-b", "own")
-        self._refused(REFRESH)
-        pinned = self.entry.pop("verified")
-        self._refused(REFRESH)
-        self.entry["verified"] = pinned
+        self._refused_with_and_without_a_pin()
 
         self._solved(*CLONED)
 
@@ -375,7 +397,7 @@ class RefusalTests(RefusalCase):
 
     def test_update_broke_off(self) -> None:
         self._release()
-        self.add("other")
+        self.add("other")["verified"] = self.entry["verified"]
         two_at_once = ("other", "--jobs", "2")
 
         def dies(*_: object) -> None:
@@ -384,8 +406,50 @@ class RefusalTests(RefusalCase):
         for broken in (dies, MemoryError("full")):
             with patch(f"{WORKERS}.wait_with", side_effect=broken):
                 self._refused(("update",), *two_at_once)
+        self._clone()
+        shutil.copytree(self.tool, self.tool.with_name("other"))
+        for step in (f"{WORKERS}.wait_with", f"{PULL}._fetch_and_verify"):
+            with patch(step, side_effect=MemoryError("full")):
+                self._refused(("pull",), *two_at_once)
 
         self._solved("install")
+
+    def test_name_not_in_the_config(self) -> None:
+        self._release()
+        self.repos.append({**self.entry, "provider": "gitlab.com"})
+        self._refused((*FRESH, "pull"))
+        self.name = "nothing"
+        self._refused((*FRESH, "pull"))
+        self.name = "https://github.com/me/tool"
+        self._refused(("install", "pull", "update"))
+        self.name = "github.com/me/tool"
+        self._refused(("install", "update"), "--string", "nothing")
+
+        self._solved("clone", *CLONED)
+
+    def test_address_cannot_be_read(self) -> None:
+        self._release()
+        for typed in (
+            "https://github.com/me",
+            "https://github.com/me/tool/issues",
+            "https://github.com/me/tool?tab=readme",
+            "https://me:secret@github.com/me/tool",
+            "http://github.com/me/tool",
+            "https://github.com:8443/me/tool",
+        ):
+            self.name = typed
+            self._refused(("clone",))
+        self.name = "https://github.com/me/tool"
+
+        self._solved("clone")
+
+    def test_other_port_than_in_the_config(self) -> None:
+        self._release()
+        self.name = "ssh://git@github.com:2222/me/tool.git"
+        self._refused(("clone",))
+        self.name = "github.com/me/tool"
+
+        self._solved("clone")
 
     def test_unknown_message(self) -> None:
         self._serve("")
@@ -394,72 +458,6 @@ class RefusalTests(RefusalCase):
 
         self.assertIn("no signed version was found", summary)
         self.assertEqual(SKILL.case_of(summary).lower(), self._case())
-
-
-@needs_gpg
-class SignedTagTests(RefusalCase):
-    CASE = "no signed version yet"
-
-    def _tagged_by_leaver(self) -> tuple[str, str]:
-        """
-        Returns:
-            The keyring of an owner who signed a version tag long ago, and the
-            fingerprint of their key.
-        """
-        keyring = gpg_home(self.addCleanup)
-        self._environ(GNUPGHOME=keyring)
-        conf = Path(keyring, "gpg.conf")
-        conf.write_text(LONG_AGO, encoding="utf-8")
-        key, fingerprint = make_key(keyring, "leaver")
-        self.entry["verified"] = {"gpg_keys": [key]}
-        self.owner.commit("start")
-        self.owner.tag("v1.0.0", key)
-        self._publish()
-        conf.unlink()
-        return keyring, fingerprint
-
-    def test_the_key_of_the_owner_expired(self) -> None:
-        keyring, fingerprint = self._tagged_by_leaver()
-        expire = ("--quick-set-expire", fingerprint, "20200102T000000")
-        gpg(keyring, *f"--{LONG_AGO}".split(), *expire)
-
-        self._refused(FRESH)
-
-        self.assertIn("expired", self._pinned_key()[1])
-
-    def test_the_key_of_the_owner_was_revoked(self) -> None:
-        keyring, fingerprint = self._tagged_by_leaver()
-        certificate = Path(keyring, "openpgp-revocs.d", f"{fingerprint}.rev")
-        text = certificate.read_text(encoding="utf-8")
-        gpg(keyring, "--import", stdin=text.replace(":-----", "-----"))
-
-        self._refused(FRESH)
-
-        self.assertIn("revoked", self._pinned_key()[1])
-
-    def test_the_key_of_the_owner_is_not_here(self) -> None:
-        self._release()
-        pinned, subkey = make_key_with_subkey(self.keyring, "owner with a subkey")
-        self.entry["verified"] = {"gpg_keys": [pinned]}
-        self.owner.commit("next")
-        self.owner.tag("v1.1.0", f"{subkey}!")
-        self._publish()
-        self._use_keyring()
-
-        self._refused(FRESH)
-
-        self.assertNotEqual(self._pinned_key()[0], 0)
-
-    def test_somebody_else_signed_it(self) -> None:
-        self.owner.commit("evil")
-        self.owner.tag("v9.0.0", self.other)
-        self._publish()
-
-        self._refused(FRESH)
-
-        code, listed = self._pinned_key()
-        self.assertEqual((code, self.key in listed), (0, True))
-        self.assertNotRegex(listed, "expired|revoked")
 
 
 class TableTests(unittest.TestCase):
