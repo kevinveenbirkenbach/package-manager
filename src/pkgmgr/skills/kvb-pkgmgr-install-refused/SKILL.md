@@ -112,8 +112,11 @@ on as if the message had come again.
 
 **Clone again:** `mv 'FOLDER' 'FOLDER.old'`, with another ending where there is a
 `FOLDER.old` already, then `pkgmgr clone 'NAME'`, or with the address once more when
-the refused command named that. pkgmgr takes the newest signed version, and
-everything that was in the folder stays in `FOLDER.old`.
+the refused command named that. Everything that was in the folder stays in
+`FOLDER.old`. When the entry pins a key, pkgmgr takes the newest signed version.
+Without an entry, or with one that has no `verified`, it checks no signature and
+takes what the server holds: say so before you ask for the yes, and offer to pin
+the key of the owner first with the `kvb-pkgmgr-pin-key` skill.
 
 **Ask the owner:** offer a text that names the address of the repository, the
 version or commit, the message and what is asked for. Whatever could be an attack

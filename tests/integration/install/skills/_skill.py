@@ -63,6 +63,14 @@ class Skill:
         [found] = [p for p in self.text.split("\n\n") if p.startswith(start)]
         return found
 
+    def code_below(self, start: str) -> list[str]:
+        """
+        Returns:
+            What stands between backticks in the only paragraph that starts like
+            this.
+        """
+        return code_in(self.paragraph(start))
+
     def case_of(self, said: str) -> str:
         """
         Args:

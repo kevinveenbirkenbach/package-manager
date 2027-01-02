@@ -91,7 +91,8 @@ order. KEY is the last 16 characters of the fingerprint, always in quotes:
 
 | The user config has | What is written |
 | --- | --- |
-| no entry of this repository | The whole entry, directly below the line `repositories:` and indented like the entries there, with every other key that `config add` printed, such as `clone_mode`. Where that line is missing, it comes to the end of the file, followed by the entry; `repositories: []` loses its brackets. |
+| no entry of this repository | The whole entry, directly below the line `repositories:` and indented like the entries there, with every other key that `config add` printed, such as `clone_mode`. Where the config has no `repositories` at all, that line comes to the end of the file, followed by the entry; `repositories: []` loses its brackets. |
+| `repositories: [` with entries behind it in the same brackets | The whole entry in braces, as the first one inside of these brackets. Never a second `repositories:`: only the last one of two counts, and the repositories of the other one would be gone. |
 | an entry of this repository, also one in other capital and small letters | Only `verified`, in place of an old `verified` with all that is in it. An entry in braces gets it inside of them. |
 | no entry, but `config show` prints one, which stands in a default file | `provider`, `account` and `repository` as `config show` prints them, and `verified`, as for a new entry. |
 
@@ -104,7 +105,7 @@ diff 'FETCHED/config.yaml' ~/.config/pkgmgr/config.yaml || true
 
 Lines without a mark, such as `2a3,7`, name the place. Every other one begins with
 `>` and is one that the person said yes to. A line with `<` is right only for an
-old `verified`, for an entry in braces and for `repositories: []`. With any other
+old `verified`, for an entry in braces and for `repositories:` with brackets. With any other
 one put the copy back and begin this step again:
 `cp 'FETCHED/config.yaml' ~/.config/pkgmgr/config.yaml`.
 

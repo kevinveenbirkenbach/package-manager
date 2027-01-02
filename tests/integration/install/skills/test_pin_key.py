@@ -12,7 +12,7 @@ from unittest.mock import patch
 import yaml
 
 from tests.integration.install._signed_state import SignedStateCase
-from tests.integration.install.skills._skill import Skill, code_in
+from tests.integration.install.skills._skill import Skill
 from tests.support.cli import run_main
 from tests.support.git_sandbox import git
 from tests.support.gpg_sandbox import gpg, gpg_home, make_key, needs_gpg
@@ -22,9 +22,7 @@ SKILL = Skill("kvb-pkgmgr-pin-key")
 FETCH, IMPORT, ENTRY, COPY, COMPARE, CHECK, CLONE = SKILL.blocks("bash")
 [PIN] = SKILL.blocks("yaml")
 [BACK] = [
-    code
-    for code in code_in(SKILL.paragraph("Lines without a mark"))
-    if code.startswith("cp ")
+    code for code in SKILL.code_below("Lines without a mark") if code.startswith("cp ")
 ]
 ADDRESS = "https://github.com/me/tool"
 CONFIG = """\
@@ -259,6 +257,27 @@ class PinKeyTests(SignedStateCase):
         entry = self._pinned()
         self.assertEqual(entry["verified"], {"gpg_keys": [self.key]})
         self.assertEqual(entry["clone_mode"], "https")
+
+    def test_a_list_in_brackets_gets_the_entry_and_keeps_the_others(self) -> None:
+        before = (
+            "repositories: [{provider: github.com, account: bob, repository: other}]\n"
+        )
+        new = (
+            "{provider: github.com, account: me, repository: tool, "
+            f'verified: {{gpg_keys: ["{self.key}"]}}}}'
+        )
+        self.config.write_text(before, encoding="utf-8")
+        _, fetched = self._fetch()
+        self._shell(COPY, FETCHED=fetched)
+        self.config.write_text(before.replace("[", f"[{new}, "), encoding="utf-8")
+
+        changed = self._shell(COMPARE, FETCHED=fetched).splitlines()
+
+        lost = [line for line in changed if line.startswith("< ")]
+        self.assertEqual(lost, [f"< {before.strip()}"])
+        self.assertEqual(self._pinned()["verified"], {"gpg_keys": [self.key]})
+        [(code, shown)] = self._pkgmgr("pkgmgr config show 'github.com/bob/other'")
+        self.assertEqual((code, "bob" in shown), (0, True), shown)
 
     def test_an_entry_of_a_default_file_gets_the_pin_in_the_user_config(self) -> None:
         default = self.config.parent / "mine.yml"
