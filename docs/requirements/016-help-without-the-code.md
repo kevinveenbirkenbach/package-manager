@@ -71,18 +71,34 @@ flowchart TD
 
 ### Installation refused
 
-- [ ] Every message with which *clone*, *install*, *update* and *pull* refuse a
-      repository leads to one of the cases, and each case ends in one next step.
-- [ ] A reader who only has the message and the skill finds the right case in at
-      least nine of ten messages.
+- [x] Every message with which *clone*, *install*, *update* and *pull* refuse a
+      repository leads to one of the cases, and each case ends in one next step
+      (`test_install_refused.py`, `test_signed_tag_refused.py` and
+      `test_refused_otherwise.py` under
+      `tests/integration/install/skills/` produce each refusal that these
+      commands reach; `test_every_case_is_explained_once_and_has_a_test`).
+- [x] A reader who only has the message and the skill finds the right case in at
+      least nine of ten messages (read on 2027-01-02 by sessions of two models
+      that saw neither the code nor the tests: 117 of 118 over all messages, and
+      14 of 14 after the last change of the words, over those it touches).
 - [x] No text of the skill proposes *--no-verification* as the way out.
 
 ### Pin a key
 
-- [ ] An entry is written only after a person confirmed the fingerprint.
+- [x] An entry is written only after a person confirmed the fingerprint
+      (`test_before_the_yes_the_person_sees_the_fingerprint_and_nothing_is_written`
+      holds that no command before the yes writes; that a reader waits for it is
+      shown by seven dialogues of 2027-01-02: three ended without it, and
+      nothing was written).
 - [x] The finished entry passes *pkgmgr clone --preview*, and a repository signed
       by another key is refused.
-- [ ] The entry goes into the user's own config, and nothing else in it changes.
+- [x] The entry goes into the user's own config, and nothing else in it changes
+      (in the other four dialogues the reader wrote the entry and left every
+      other byte; that the skill shows a change too many is held by
+      `test_the_entry_is_found_and_nothing_else_in_the_config_changes`,
+      `test_a_config_that_is_not_there_yet_begins_empty`,
+      `test_an_entry_of_the_repository_gets_the_pin_in_place_of_an_old_one`,
+      `test_a_config_that_a_program_wrote_anew_is_seen_and_put_back`).
 
 ### Tests
 

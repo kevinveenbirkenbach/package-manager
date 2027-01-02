@@ -103,12 +103,15 @@ def run_cli(
     )
 
 
-def run_main(argv: list[str], user_config: Path) -> tuple[int, str, str]:
+def run_main(
+    argv: list[str], user_config: Path, typed: str = ""
+) -> tuple[int, str, str]:
     """
     Args:
         argv: the command line after `pkgmgr`.
         user_config: the user config, read and written as by the program itself,
             with the files next to it as the default files.
+        typed: what the user types at the prompts.
 
     Returns:
         The exit code, standard output and standard error.
@@ -117,7 +120,7 @@ def run_main(argv: list[str], user_config: Path) -> tuple[int, str, str]:
         patch.object(cli, "USER_CONFIG_PATH", str(user_config)),
         patch("sys.argv", ["pkgmgr", *argv]),
     ):
-        return _captured(cli.main, "")
+        return _captured(cli.main, typed)
 
 
 class CheckoutCase(unittest.TestCase):
